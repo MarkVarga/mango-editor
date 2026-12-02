@@ -72,13 +72,20 @@ func Highlight(filename, text string) [][]Span {
 		return out
 	}
 	line, col := 0, 0
+	openQuote := false // an unterminated string started on this line
 	for tok := it(); tok != chroma.EOF; tok = it() {
 		st := toLipgloss(style.Get(tok.Type))
 		kind := kindOf(tok.Type)
+		if tok.Type == chroma.Error && (tok.Value == "\"" || tok.Value == "'" || tok.Value == "`") {
+			openQuote = true // the lexer gives a lone opening quote no string token
+		}
+		if openQuote && kind == TokenOther {
+			kind = TokenString
+		}
 		parts := strings.Split(tok.Value, "\n")
 		for i, part := range parts {
 			if i > 0 {
-				line, col = line+1, 0
+				line, col, openQuote = line+1, 0, false
 				if line >= len(out) {
 					return out // lexers may append a trailing newline
 				}

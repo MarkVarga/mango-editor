@@ -124,3 +124,19 @@ func TestKindAt(t *testing.T) {
 		t.Error("nil spans must be other")
 	}
 }
+
+// Completion asks for the kind of the rune before the anchor: at the end of a
+// comment line and inside an unterminated string that rune is still inside the
+// token, while the cell after the last rune (KindAt is half-open) is not.
+func TestKindBeforeCursorAtTokenEnd(t *testing.T) {
+	lines := Highlight("a.go", "// note \nvar s = \"abc ")
+	if got := lineKind(t, lines, 0, len("// note ")-1); got != TokenComment {
+		t.Errorf("last rune of a comment line = %d, want comment", got)
+	}
+	if got := lineKind(t, lines, 0, len("// note ")); got != TokenOther {
+		t.Errorf("cell after the comment = %d, want other (half-open)", got)
+	}
+	if got := lineKind(t, lines, 1, len("var s = \"abc ")-1); got != TokenString {
+		t.Errorf("last rune of an unterminated string = %d, want string", got)
+	}
+}

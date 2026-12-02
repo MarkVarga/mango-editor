@@ -47,6 +47,9 @@ type Model struct {
 	hoverSeq     int           // number of the newest hover request
 	hoverWant    defRequest    // where the editor was when it was sent
 	hover        *hoverBox     // open hover box; nil when closed
+	comp         *completion   // completion session; nil when none
+	compSeq      int           // number of the newest completion request
+	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
 	pick         *pickList     // open pick list (several definitions); nil when closed
 	back, fwd    []place       // navigation history (Alt+Left / Alt+Right)
@@ -65,7 +68,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, hoverTimeout: defaultHoverTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, hoverTimeout: defaultHoverTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -81,6 +84,7 @@ func (m Model) Init() tea.Cmd { return nil }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	m = next.(Model)
+	m.validateCompletion()
 	if sync := m.syncLSP(); sync != nil {
 		cmd = tea.Batch(cmd, sync)
 	}
@@ -109,6 +113,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case hoverMsg:
 		m.applyHover(msg)
+		return m, nil
+	case completionMsg:
+		m.applyCompletionReply(msg)
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
@@ -147,6 +154,7 @@ func (m *Model) pasted(text string) tea.Cmd {
 		m.status = ""
 	}
 	m.chordArmed = false
+	m.endCompletion() // a paste is not typing inside the word
 	cmd := m.paste(text)
 	m.dropStaleRequests()
 	return cmd

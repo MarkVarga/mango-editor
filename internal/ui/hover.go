@@ -253,6 +253,7 @@ func (m *Model) applyHover(msg hoverMsg) {
 		m.status = "no room for hover"
 	default:
 		m.status = ""
+		m.endCompletion()
 		m.hover = &hoverBox{tab: m.tab, version: m.buf.Version, parts: msg.parts}
 	}
 }

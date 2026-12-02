@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
 	"vsgo/internal/buffer"
+	"vsgo/internal/lsp"
 )
 
 // Keys are matched on their keystroke name ("ctrl+s", "shift+tab", "pgdown"),
@@ -212,7 +214,10 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	edited := false
 	var cmd tea.Cmd
 	before := m.cur
+	typed := "" // the one character typed, for completion
 	switch stroke {
+	case "ctrl+space", "ctrl+@": // NUL; terminals differ in the name they report
+		cmd = m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
 	case "ctrl+a":
 		last := b.LineCount() - 1
 		m.anchor, m.selecting = buffer.Pos{}, true
@@ -283,12 +288,16 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		// Alt+letter and other shortcuts don't, and leave a selection alone.
 		if insertable(text) {
 			edited = replace(func() bool { return m.insertText(text) })
+			if edited && utf8.RuneCountInString(text) == 1 {
+				typed = text
+			}
 		}
 	}
 	if !edited && m.cur != before {
 		b.BreakUndoGroup() // typing after a cursor move is a new undo step
 	}
 	m.scrollToCursor()
+	cmd = tea.Batch(cmd, m.completionAfterKey(typed, stroke == "backspace", hasSel, edited))
 	if edited {
 		return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
 	}
