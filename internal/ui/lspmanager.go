@@ -21,11 +21,12 @@ const (
 // the latest diagnostics per file. The maps are only touched from Update;
 // server starts run in tea.Cmd goroutines and coordinate through mu/closed.
 type lspManager struct {
-	root    string
-	resolve func(lsp.ServerSpec) (string, error)
-	clients map[string]*lsp.Client
-	state   map[string]string           // server name -> "starting", "ready", ...
-	diags   map[string][]lsp.Diagnostic // lsp.Canonical(path) -> diagnostics
+	root      string
+	resolve   func(lsp.ServerSpec) (string, error)
+	installer serverInstaller // nil: missing servers only get a hint
+	clients   map[string]*lsp.Client
+	state     map[string]string           // server name -> "starting", "ready", ...
+	diags     map[string][]lsp.Diagnostic // lsp.Canonical(path) -> diagnostics
 
 	ctx      context.Context // cancelled on quit: aborts starts in progress
 	cancel   context.CancelFunc
@@ -113,6 +114,8 @@ func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 	case diagnosticsMsg:
 		lm.diags[lsp.Canonical(lsp.URIToPath(msg.params.URI))] = msg.params.Diagnostics
 		return waitDiagnostics(msg.name, msg.client), true
+	case serverInstalledMsg:
+		return lm.handleInstalled(msg), true
 	case serverExitedMsg:
 		lm.state[msg.name] = "exited (log: " + lsp.LogPath(msg.name) + ")"
 		return nil, true
@@ -180,9 +183,13 @@ func (m *Model) syncLSP() tea.Cmd {
 		if _, seen := m.lsp.state[spec.Name]; seen {
 			return nil // starting, failed or not installed
 		}
-		exe, err := m.lsp.resolve(spec)
+		exe, err := m.lsp.find(spec)
 		if err != nil {
-			m.lsp.state[spec.Name] = "not installed: " + spec.InstallHint
+			if m.lsp.installer != nil && spec.Mason != "" {
+				m.lsp.state[spec.Name] = stateMissing // the status bar asks
+			} else {
+				m.lsp.state[spec.Name] = "not installed: " + spec.InstallHint
+			}
 			return nil
 		}
 		m.lsp.state[spec.Name] = "starting"
@@ -222,7 +229,9 @@ func (m Model) serverStatus() string {
 	if !ok {
 		return ""
 	}
-	if st := m.lsp.state[spec.Name]; st != "" {
+	if st := m.lsp.state[spec.Name]; st == stateMissing {
+		return spec.Name + " is not installed. Alt+I install · Alt+N not now"
+	} else if st != "" {
 		return spec.Name + ": " + st
 	}
 	return ""

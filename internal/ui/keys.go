@@ -28,6 +28,15 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+s":
 		m.save()
 		return m, nil
+	case "alt+i", "alt+n": // answers to the install prompt; nothing otherwise
+		if spec, ok := m.pendingInstall(); ok {
+			if stroke == "alt+n" {
+				m.lsp.state[spec.Name] = "not installed: " + spec.InstallHint
+				return m, nil
+			}
+			return m, m.lsp.installServer(spec)
+		}
+		return m, nil
 	case "ctrl+b":
 		if m.focus == focusTree {
 			m.focus = focusEditor

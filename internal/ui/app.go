@@ -62,7 +62,11 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	return Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24}, nil
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24}
+	if mi, err := newMasonInstaller(); err == nil {
+		m.lsp.installer = mi
+	}
+	return m, nil
 }
 
 // Init implements tea.Model.

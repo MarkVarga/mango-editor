@@ -36,6 +36,7 @@ func newTestModel(t *testing.T, files map[string]string) (Model, string) {
 		t.Fatal(err)
 	}
 	m.clip = &fakeClipboard{} // never touch the real clipboard in tests
+	m.lsp.installer = nil     // never install anything for real in tests
 	// Hermetic by default: never start a real language server in tests.
 	m.lsp.resolve = func(s lsp.ServerSpec) (string, error) {
 		return "", fmt.Errorf("%w: %s (install: %s)", lsp.ErrNotInstalled, s.Name, s.InstallHint)
@@ -474,3 +475,5 @@ func TestUndoToSavedStateClearsMarker(t *testing.T) {
 		t.Fatalf("back at the saved state but still marked unsaved: %q", m.buf.Text())
 	}
 }
+
+func windowSize(width int) tea.WindowSizeMsg { return tea.WindowSizeMsg{Width: width, Height: 24} }
