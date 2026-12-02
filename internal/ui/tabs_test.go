@@ -309,3 +309,17 @@ func TestTabKeysWorkFromTree(t *testing.T) {
 		t.Fatalf("ctrl+w from tree: %v", tabNames(m))
 	}
 }
+
+func TestSwitchingTabSelectsTreeNode(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"x/a.go": "1", "y/b.go": "2"})
+	m = openFile(t, m, dir, "x/a.go")
+	m = openFile(t, m, dir, "y/b.go")
+	m = press(t, m, "ctrl+pgup")
+	if got := m.tree.Visible()[m.treeSel].Path; got != filepath.Join(dir, "x", "a.go") {
+		t.Fatalf("tree selection = %s", got)
+	}
+	m = press(t, m, "ctrl+pgdown")
+	if got := m.tree.Visible()[m.treeSel].Path; got != filepath.Join(dir, "y", "b.go") {
+		t.Fatalf("tree selection = %s", got)
+	}
+}

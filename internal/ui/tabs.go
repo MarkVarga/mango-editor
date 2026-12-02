@@ -33,6 +33,10 @@ func (m *Model) activate(i int) {
 		return
 	}
 	m.active, m.tab = i, m.tabs[i]
+	if sel, ok := m.tree.Reveal(m.buf.Path); ok { // the tree follows the active tab
+		m.treeSel = sel
+		m.scrollTree()
+	}
 }
 
 const closePrompt = "unsaved changes: Ctrl+S save and close · Ctrl+W close without saving · Esc cancel"

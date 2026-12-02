@@ -108,3 +108,40 @@ func TestToggleFileIsNoop(t *testing.T) {
 		t.Fatal("file toggle should be a no-op")
 	}
 }
+
+func TestRevealExpandsParents(t *testing.T) {
+	root := t.TempDir()
+	mk(t, root, "a/b/c.go", "a/z.go", "top.go")
+	tr, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, ok := tr.Reveal(filepath.Join(root, "a", "b", "c.go"))
+	vis := tr.Visible()
+	if !ok || i >= len(vis) || vis[i].Name != "c.go" {
+		t.Fatalf("Reveal = %d, %v; visible %v", i, ok, names(vis))
+	}
+	if !equal(names(vis), []string{"a", "b", "c.go", "z.go", "top.go"}) {
+		t.Fatalf("visible = %v", names(vis))
+	}
+}
+
+func TestRevealOutsideRoot(t *testing.T) {
+	root := t.TempDir()
+	mk(t, root, "a/x.go")
+	tr, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	mk(t, other, "a/x.go")
+	if _, ok := tr.Reveal(filepath.Join(other, "a", "x.go")); ok {
+		t.Fatal("revealed a file outside the root")
+	}
+	if _, ok := tr.Reveal(filepath.Join(root, "a", "missing.go")); ok {
+		t.Fatal("revealed a missing file")
+	}
+	if !equal(names(tr.Visible()), []string{"a"}) {
+		t.Fatalf("tree changed: %v", names(tr.Visible()))
+	}
+}
