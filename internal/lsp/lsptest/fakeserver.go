@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"vsgo/internal/lsp"
@@ -21,7 +22,7 @@ const EnvVar = "VSGO_FAKE_LSP"
 const ConfigReplyFile = "VSGO_FAKE_LSP_CFG_OUT"
 
 // DefEnvVar selects how textDocument/definition is answered: "one", "other",
-// "many", "link", "null" (default), "error" or "slow" (never answers).
+// "many", "link", "upper", "far", "null" (default), "error" or "slow" (never answers).
 const DefEnvVar = "VSGO_FAKE_DEF"
 
 // DefOtherFile is the file (next to the requested one) that "other" and
@@ -150,6 +151,11 @@ func answerDefinition(send func(any), m msg) {
 			"targetRange":          lsp.Range{End: lsp.Position{Line: 5}},
 			"targetSelectionRange": lsp.Range{Start: lsp.Position{Line: 1, Character: 2}, End: lsp.Position{Line: 1, Character: 3}},
 		}}
+	case "upper": // the same file, its name spelled in upper case (case-insensitive file systems)
+		dir, base := filepath.Split(lsp.URIToPath(uri))
+		result = at(lsp.PathToURI(filepath.Join(dir, strings.ToUpper(base))), 1, 0)
+	case "far": // past the end of the file
+		result = at(uri, 99, 99)
 	case "error":
 		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
 		return

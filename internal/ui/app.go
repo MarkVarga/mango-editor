@@ -40,6 +40,10 @@ type Model struct {
 
 	lsp *lspManager
 
+	defTimeout time.Duration // how long F12 waits for the server
+	defSeq     int           // number of the newest F12 request
+	defWant    defRequest    // where the editor was when it was sent
+
 	focus      focus
 	status     string
 	quitArmed  bool
@@ -54,7 +58,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -91,6 +95,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				t.rehighlight()
 			}
 		}
+		return m, nil
+	case definitionMsg:
+		m.applyDefinition(msg)
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)

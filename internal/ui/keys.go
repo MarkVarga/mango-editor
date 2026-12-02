@@ -134,6 +134,9 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if m.buf == nil {
 		return nil
 	}
+	if stroke == "f12" {
+		return m.gotoDefinition()
+	}
 	b := m.buf
 	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection
 		if !m.selecting {
