@@ -51,6 +51,11 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.hover = nil
 		}
 	}
+	if !m.chordArmed && m.focus == focusEditor {
+		if handled, cmd := m.completionKey(stroke, k.Text); handled {
+			return m, cmd
+		}
+	}
 	if m.chordArmed {
 		if cmd, handled := m.chordKey(stroke); handled {
 			return m, cmd

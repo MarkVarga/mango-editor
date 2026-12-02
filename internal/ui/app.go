@@ -272,6 +272,7 @@ func (m Model) render() string {
 	}
 	editorLines = m.overlayPick(editorLines, m.editorWidth())
 	editorLines = m.overlayHover(editorLines, m.editorWidth())
+	editorLines = m.overlayCompletion(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
 		editorLines[i] = padRight(l, m.editorWidth())
 	}

@@ -3,11 +3,16 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"vsgo/internal/buffer"
 	"vsgo/internal/fuzzy"
@@ -280,4 +285,250 @@ func (m *Model) refilterCompletion() {
 		c.sel, c.top = 0, 0
 	}
 	c.shown, c.matched = order, matched
+}
+
+const (
+	compMaxRows  = 10 // list rows in the box
+	compMaxWidth = 60 // content cells in the box
+	compTagWidth = 4  // the widest kind tag
+)
+
+// kindTag is the short ASCII tag of an LSP CompletionItemKind, padded to one
+// width.
+func kindTag(kind int) string {
+	tag := "txt"
+	switch kind {
+	case 3:
+		tag = "fn"
+	case 2, 4:
+		tag = "meth"
+	case 6:
+		tag = "var"
+	case 5, 10:
+		tag = "fld"
+	case 7, 22, 13, 25:
+		tag = "type"
+	case 8:
+		tag = "ifc"
+	case 20, 21:
+		tag = "con"
+	case 9:
+		tag = "mod"
+	case 14:
+		tag = "kw"
+	case 15:
+		tag = "snip"
+	}
+	return fmt.Sprintf("%-*s", compTagWidth, tag)
+}
+
+// cleanText neutralizes server text before it is measured or drawn: escape
+// sequences are removed, tabs and line breaks become a space, other control
+// characters are dropped.
+func cleanText(s string) string {
+	s = strings.ToValidUTF8(ansi.Strip(s), "")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			return ' '
+		case unicode.IsControl(r) || r == 0xFEFF:
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// window is the first visible row for a box of rows rows: c.top, moved only as
+// far as needed to keep the selection inside.
+func (c *completion) window(rows int) int {
+	top := max(0, min(c.top, len(c.shown)-rows))
+	if c.sel < top {
+		top = c.sel
+	}
+	if c.sel >= top+rows {
+		top = c.sel - rows + 1
+	}
+	return max(0, top)
+}
+
+// boxRows is how many list rows the box shows.
+func (c *completion) boxRows() int { return min(compMaxRows, len(c.shown)) }
+
+var (
+	compDim    = pickBoxStyle.Foreground(lipgloss.Color("245"))
+	compBold   = pickBoxStyle.Bold(true)
+	compSelDim = pickSelStyle.Foreground(lipgloss.Color("251"))
+	compSelBld = pickSelStyle.Bold(true)
+)
+
+// fitRunes cuts rs to w cells, leaving room for an ellipsis when it had to cut.
+func fitRunes(rs []rune, w int) (kept []rune, ellipsis bool) {
+	total := 0
+	for _, r := range rs {
+		total += ansi.StringWidth(string(r))
+	}
+	if total <= w {
+		return rs, false
+	}
+	used := 0
+	for _, r := range rs {
+		rw := ansi.StringWidth(string(r))
+		if used+rw > w-1 {
+			break
+		}
+		kept, used = append(kept, r), used+rw
+	}
+	return kept, true
+}
+
+// compRow renders one list row exactly inner cells wide.
+func compRow(tag string, label []rune, bold map[int]bool, detail string, sel bool, inner int) string {
+	base, dim, bld := pickBoxStyle, compDim, compBold
+	if sel {
+		base, dim, bld = pickSelStyle, compSelDim, compSelBld
+	}
+	var sb strings.Builder
+	used := 0
+	put := func(s string, st lipgloss.Style) {
+		if rest := inner - used; rest > 0 && s != "" {
+			s = ansi.Truncate(s, rest, "")
+			sb.WriteString(st.Render(s))
+			used += ansi.StringWidth(s)
+		}
+	}
+	put(tag+" ", dim)
+	if avail := inner - used; avail > 0 {
+		kept, cut := fitRunes(label, avail)
+		for i := 0; i < len(kept); {
+			j := i
+			for j < len(kept) && bold[j] == bold[i] {
+				j++
+			}
+			st := base
+			if bold[i] {
+				st = bld
+			}
+			put(string(kept[i:j]), st)
+			i = j
+		}
+		if cut {
+			put("…", base)
+		}
+	}
+	if rest := inner - used - 2; detail != "" && rest > 0 {
+		put("  ", base)
+		put(ansi.Truncate(detail, rest, "…"), dim)
+	}
+	if used < inner {
+		sb.WriteString(base.Render(strings.Repeat(" ", inner-used)))
+	}
+	return sb.String()
+}
+
+// lines renders the box for an editor editorW cells wide: up to compMaxRows
+// rows scrolled to show the selection, the selected row's detail, and the
+// "<selected> of <total>" footer in the bottom border. Nil when nothing is
+// shown.
+func (c *completion) lines(items []lsp.CompletionItem, editorW int) []string {
+	n := len(c.shown)
+	if n == 0 {
+		return nil
+	}
+	rows := c.boxRows()
+	top := c.window(rows)
+	footer := fmt.Sprintf(" %d of %d ", min(c.sel, n-1)+1, n)
+	type rowData struct {
+		tag, detail string
+		label       []rune
+		bold        map[int]bool
+		sel         bool
+	}
+	var data []rowData
+	inner := ansi.StringWidth(footer)
+	for i := top; i < top+rows; i++ {
+		if c.shown[i] >= len(items) {
+			continue
+		}
+		it := items[c.shown[i]]
+		label := cleanText(it.Label)
+		d := rowData{tag: kindTag(it.Kind), label: []rune(label), sel: i == c.sel}
+		w := compTagWidth + 1 + ansi.StringWidth(label)
+		if d.sel {
+			d.detail = cleanText(it.Detail)
+			if d.detail != "" {
+				w += 2 + ansi.StringWidth(d.detail)
+			}
+		}
+		// Matched indexes belong to the filter target; they only line up with
+		// the label when that is the label and cleaning kept every rune.
+		if (it.FilterText == "" || it.FilterText == it.Label) && utf8.RuneCountInString(it.Label) == len(d.label) && i < len(c.matched) {
+			d.bold = map[int]bool{}
+			for _, x := range c.matched[i] {
+				d.bold[x] = true
+			}
+		}
+		inner = max(inner, w)
+		data = append(data, d)
+	}
+	inner = max(1, min(inner, compMaxWidth, editorW-2))
+	border := func(s string) string { return pickBoxStyle.Render(s) }
+	out := []string{border("┌" + strings.Repeat("─", inner) + "┐")}
+	for _, d := range data {
+		out = append(out, border("│")+compRow(d.tag, d.label, d.bold, d.detail, d.sel, inner)+border("│"))
+	}
+	foot := ansi.Truncate(footer, inner, "")
+	return append(out, border("└"+foot+strings.Repeat("─", inner-ansi.StringWidth(foot))+"┘"))
+}
+
+// overlayCompletion draws the box over the editor column lines (each exactly w
+// cells): its left edge at the anchor's screen column.
+func (m Model) overlayCompletion(lines []string, w int) []string {
+	c := m.comp
+	if !c.visible() || c.tab != m.tab || m.buf == nil {
+		return lines
+	}
+	bar := 0
+	if len(m.tabs) > 0 {
+		bar = 1
+	}
+	row := bar + m.cur.Line - m.top
+	col := m.gutterWidth() + visualCol(m.buf.Line(c.line), c.anchor.Col) - m.lft
+	return overlayBox(lines, c.lines(c.list.Items, w), w, bar, row, col)
+}
+
+// completionKey handles a key while the list is drawn. handled is false when
+// the key must still run normally (the session may be over by then).
+func (m *Model) completionKey(stroke, text string) (handled bool, cmd tea.Cmd) {
+	c := m.comp
+	if !c.visible() {
+		return false, nil
+	}
+	n, rows := len(c.shown), c.boxRows()
+	switch stroke {
+	case "up":
+		c.sel = (c.sel + n - 1) % n
+	case "down":
+		c.sel = (c.sel + 1) % n
+	case "pgup":
+		c.sel = max(0, c.sel-rows)
+	case "pgdown":
+		c.sel = min(n-1, c.sel+rows)
+	case "tab", "enter": // Task 7 accepts here
+		m.endCompletion()
+		return true, nil
+	case "esc":
+		m.endCompletion()
+		return true, nil
+	case "backspace", "ctrl+space", "ctrl+@":
+		return false, nil
+	default:
+		// Typed characters are completionAfterKey's: identifier characters keep
+		// the session, others end it. Every other key closes the list first.
+		if text == "" {
+			m.endCompletion()
+		}
+		return false, nil
+	}
+	c.top = c.window(rows)
+	return true, nil
 }

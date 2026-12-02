@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"vsgo/internal/buffer"
 	"vsgo/internal/lsp"
@@ -438,7 +439,14 @@ func TestCompletionAfterDidChange(t *testing.T) {
 // sessionFixture returns a model with an applied auto session on a.go line 1.
 func sessionFixture(t *testing.T) Model {
 	t.Helper()
-	m, cmd, _ := compFixture(t, "items", "package a\nx = \nq = \n")
+	m, _ := sessionFixtureLog(t)
+	return m
+}
+
+// sessionFixtureLog is sessionFixture plus the fake server's request log path.
+func sessionFixtureLog(t *testing.T) (Model, string) {
+	t.Helper()
+	m, cmd, logPath := compFixture(t, "items", "package a\nx = \nq = \n")
 	return pumpScript(t, m, cmd,
 		step{when: ready, act: func(m Model) (Model, tea.Cmd) {
 			if err := m.OpenFile(filepath.Join(m.root, "b.go")); err != nil {
@@ -451,7 +459,7 @@ func sessionFixture(t *testing.T) Model {
 			return at(1, 4, "P")(m)
 		}},
 		step{when: applied},
-	)
+	), logPath
 }
 
 func TestSessionEndsOnTabSwitchTreeFocusUndo(t *testing.T) {
@@ -460,8 +468,11 @@ func TestSessionEndsOnTabSwitchTreeFocusUndo(t *testing.T) {
 		"tree focus": func(m Model) Model { return update(t, m, key("ctrl+b")) },
 		"undo":       func(m Model) Model { return update(t, m, key("ctrl+z")) },
 		"paste":      func(m Model) Model { return update(t, m, runes("ab")) },
-		"other line": func(m Model) Model { return update(t, m, key("down")) },
-		"space":      func(m Model) Model { return update(t, m, key(" ")) },
+		"other line": func(m Model) Model { // Down is the list's own key now: move the cursor directly
+			m.cur = buffer.Pos{Line: 2}
+			return update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+		},
+		"space": func(m Model) Model { return update(t, m, key(" ")) },
 		"left of the word": func(m Model) Model {
 			m = update(t, m, key("left"))
 			return update(t, m, key("left"))
@@ -504,4 +515,377 @@ func TestCtrlSpaceWithSessionOpenNoNewRequest(t *testing.T) {
 	if cmd != nil || m.compSeq != seq || m.comp == nil || m.comp.manual {
 		t.Fatalf("cmd=%v seq %d->%d comp=%+v", cmd != nil, seq, m.compSeq, m.comp)
 	}
+}
+
+// manualFixture opens an applied manual session at an empty spot (line 1, col
+// 4) in mode with src as the file.
+func manualFixture(t *testing.T, mode, src string) Model {
+	t.Helper()
+	m, cmd, _ := compFixture(t, mode, src)
+	return pumpScript(t, m, cmd,
+		step{when: ready, act: at(1, 4, "ctrl+space")},
+		step{when: applied},
+	)
+}
+
+func assertWidths(t *testing.T, m Model, w int) {
+	t.Helper()
+	for i, l := range strings.Split(m.View().Content, "\n") {
+		if got := ansi.StringWidth(l); got != w {
+			t.Fatalf("width %d: line %d is %d cells: %q", w, i, got, ansi.Strip(l))
+		}
+	}
+}
+
+// boxDetail is the selected row's detail in the "items" mode (Print).
+const boxDetail = "(n int, err error)"
+
+func TestCompletionBoxDrawn(t *testing.T) {
+	m := sessionFixture(t)
+	v := viewText(m)
+	for _, want := range []string{"fn", "Println", "Sprint", "apply", "1 of 5"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("box lacks %q:\n%s", want, v)
+		}
+	}
+	// The detail is on the selected row only: Print's, not Sprint's or Printf's.
+	if strings.Count(v, boxDetail) != 1 || strings.Contains(v, "format string") || strings.Contains(v, "...any) string") {
+		t.Fatalf("detail not on the selected row only:\n%s", v)
+	}
+	row, _, _ := lineWith(m, boxDetail)
+	if lr, _, _ := lineWith(m, "Print "); lr != row {
+		t.Fatalf("detail on row %d, selected label on row %d", row, lr)
+	}
+	m = pressNoRun(m, "down")
+	v = viewText(m)
+	if !strings.Contains(v, "func(format string") || strings.Contains(v, "func(a ...any)") || !strings.Contains(v, "2 of 5") {
+		t.Fatalf("detail did not follow the selection:\n%s", v)
+	}
+}
+
+func TestCompletionBoxWidths(t *testing.T) {
+	for _, w := range []int{80, 30, 19} {
+		m := sessionFixture(t)
+		m = update(t, m, tea.WindowSizeMsg{Width: w, Height: 24})
+		if !m.comp.visible() {
+			t.Fatalf("width %d: resize closed the list", w)
+		}
+		assertWidths(t, m, w)
+		m = pressNoRun(m, "down", "down")
+		assertWidths(t, m, w)
+	}
+}
+
+func TestCompletionBoxHostileText(t *testing.T) {
+	m := manualFixture(t, "hostile", compSrc)
+	for _, w := range []int{80, 30, 19} {
+		m = update(t, m, tea.WindowSizeMsg{Width: w, Height: 24})
+		for i := 0; i < 5; i++ { // every item gets to be the selected one
+			raw := m.View().Content
+			assertWidths(t, m, w)
+			for _, bad := range []string{"\x1b]", "\x07", "title", "\x1b[31m", "\t"} {
+				if strings.Contains(raw, bad) {
+					t.Fatalf("width %d: server text leaked %q: %q", w, bad, raw)
+				}
+			}
+			m = pressNoRun(m, "down")
+		}
+	}
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if v := viewText(m); !strings.Contains(v, "escred") || !strings.Contains(v, "line break") {
+		t.Fatalf("sanitized labels missing:\n%s", v)
+	}
+}
+
+func TestCompletionBoxPlacement(t *testing.T) {
+	boxRow := func(m Model) (cursorRow, topRow, col int) {
+		cursorRow, _, ok := lineWith(m, "x = P")
+		if !ok {
+			t.Fatal("cursor row not found")
+		}
+		topRow, col, ok = lineWith(m, "┌")
+		if !ok {
+			t.Fatalf("box not drawn:\n%s", viewText(m))
+		}
+		return
+	}
+	t.Run("below, at the anchor column", func(t *testing.T) {
+		m := sessionFixture(t)
+		cursorRow, topRow, col := boxRow(m)
+		// tree + separator, gutter, then the anchor's column.
+		if want := m.treeWidth() + 1 + m.gutterWidth() + 4; topRow != cursorRow+1 || col != want {
+			t.Fatalf("box at row %d col %d, want row %d col %d", topRow, col, cursorRow+1, want)
+		}
+	})
+	t.Run("above on the last row", func(t *testing.T) {
+		src := "package a\n" + strings.Repeat("x = \n", 40)
+		m, cmd, _ := compFixture(t, "items", src)
+		m = pumpScript(t, m, cmd,
+			step{when: ready, act: at(40, 4, "P")},
+			step{when: applied},
+		)
+		cursorRow, _, _ := boxRow(m)
+		footerRow, _, _ := lineWith(m, "1 of 5")
+		if footerRow != cursorRow-1 {
+			t.Fatalf("box footer row %d is not directly above the cursor row %d:\n%s", footerRow, cursorRow, viewText(m))
+		}
+	})
+	t.Run("shifted inside at the right edge", func(t *testing.T) {
+		m, cmd, _ := compFixture(t, "items", "package a\n"+strings.Repeat(" ", 45)+"\nq = \n")
+		m = pumpScript(t, m, cmd,
+			step{when: ready, act: at(1, 45, "P")},
+			step{when: applied},
+		)
+		_, col, ok := lineWith(m, "┌")
+		if !ok {
+			t.Fatalf("box not drawn:\n%s", viewText(m))
+		}
+		anchorCol := m.treeWidth() + 1 + m.gutterWidth() + 45
+		if col >= anchorCol {
+			t.Fatalf("box left edge %d was not shifted left of the anchor column %d", col, anchorCol)
+		}
+		if !strings.Contains(viewText(m), boxDetail+" ") && !strings.Contains(viewText(m), boxDetail+"│") {
+			t.Fatalf("detail cut off at the edge:\n%s", viewText(m))
+		}
+		assertWidths(t, m, m.width)
+	})
+}
+
+// compSel is the selected row; the session must be alive.
+func compSel(t *testing.T, m Model) int {
+	t.Helper()
+	if m.comp == nil {
+		t.Fatal("no session")
+	}
+	return m.comp.sel
+}
+
+func TestCompletionUpDownWrap(t *testing.T) {
+	m := sessionFixture(t)
+	m = pressNoRun(m, "up")
+	if compSel(t, m) != 4 {
+		t.Fatalf("up from the first row: sel = %d, want 4", compSel(t, m))
+	}
+	m = pressNoRun(m, "down")
+	if compSel(t, m) != 0 {
+		t.Fatalf("down from the last row: sel = %d, want 0", compSel(t, m))
+	}
+	m = pressNoRun(m, "down", "down", "up")
+	if compSel(t, m) != 1 || m.buf.Line(1)[0] != 'x' || string(m.buf.Line(1)) != "x = P" || m.cur.Line != 1 {
+		t.Fatalf("sel = %d, line = %q cur = %v", compSel(t, m), string(m.buf.Line(1)), m.cur)
+	}
+	m = pressNoRun(m, "pgdown")
+	if compSel(t, m) != 4 {
+		t.Fatalf("pgdown clamps to the last row: sel = %d", compSel(t, m))
+	}
+	m = pressNoRun(m, "pgup")
+	if compSel(t, m) != 0 {
+		t.Fatalf("pgup clamps to the first row: sel = %d", compSel(t, m))
+	}
+}
+
+func TestCompletionScrollKeepsSelection(t *testing.T) {
+	m := manualFixture(t, "many", compSrc)
+	m = pressNoRun(m, "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "down")
+	v := viewText(m)
+	if !strings.Contains(v, "Item13") || !strings.Contains(v, "13 of 15") || strings.Contains(v, "Item01") || strings.Contains(v, "Item03 ") {
+		t.Fatalf("selected row not scrolled into view:\n%s", v)
+	}
+	if n := strings.Count(v, "Item"); n != 10 {
+		t.Fatalf("box shows %d rows, want 10:\n%s", n, v)
+	}
+	m = pressNoRun(m, "pgdown")
+	if compSel(t, m) != 14 || !strings.Contains(viewText(m), "15 of 15") {
+		t.Fatalf("sel = %d", compSel(t, m))
+	}
+	m = pressNoRun(m, "down") // wraps to the first row: the window follows
+	if v = viewText(m); !strings.Contains(v, "Item01") || !strings.Contains(v, "1 of 15") {
+		t.Fatalf("window did not follow the wrap:\n%s", v)
+	}
+	m = pressNoRun(m, "up", "pgup")
+	if v = viewText(m); !strings.Contains(v, "5 of 15") || !strings.Contains(v, "Item05") {
+		t.Fatalf("pgup moves one box height:\n%s", v)
+	}
+}
+
+func TestEscEndsSession(t *testing.T) {
+	m := sessionFixture(t)
+	seq := m.compSeq
+	m.anchor, m.selecting = buffer.Pos{Line: 1, Col: 0}, true // Esc must not also clear this
+	m = pressNoRun(m, "esc")
+	if !m.selecting {
+		t.Fatal("esc also cleared the selection")
+	}
+	if m.comp != nil || m.compSeq == seq || string(m.buf.Line(1)) != "x = P" {
+		t.Fatalf("comp = %+v seq %d->%d line = %q", m.comp, seq, m.compSeq, string(m.buf.Line(1)))
+	}
+	if strings.Contains(viewText(m), "1 of 5") {
+		t.Fatal("box still drawn")
+	}
+}
+
+func TestEnterTabInsertWhenListNotDrawn(t *testing.T) {
+	lines := func(m Model) int { return m.buf.LineCount() }
+	t.Run("request pending", func(t *testing.T) {
+		for _, k := range []string{"enter", "tab"} {
+			m, cmd, _ := compFixture(t, "slow", compSrc)
+			m = pumpScript(t, m, cmd, step{when: ready, act: at(1, 4, "P")})
+			if m.comp == nil || m.comp.visible() || !m.comp.pending {
+				t.Fatalf("setup: comp = %+v", m.comp)
+			}
+			n := lines(m)
+			m = pressNoRun(m, k)
+			if k == "enter" && lines(m) != n+1 {
+				t.Fatalf("enter did not insert a newline: %d -> %d lines", n, lines(m))
+			}
+			if k == "tab" && string(m.buf.Line(1)) != "x = P\t" {
+				t.Fatalf("tab did not insert a tab: %q", string(m.buf.Line(1)))
+			}
+		}
+	})
+	t.Run("nothing matches", func(t *testing.T) {
+		for _, k := range []string{"enter", "tab"} {
+			m, cmd, _ := compFixture(t, "items", compSrc)
+			m = pumpScript(t, m, cmd,
+				step{when: ready, act: at(1, 4, "P")},
+				step{when: applied},
+			)
+			m = pressNoRun(m, "r", "i", "x")
+			if m.comp == nil || m.comp.visible() || !m.comp.applied {
+				t.Fatalf("setup: comp = %+v", m.comp)
+			}
+			n := lines(m)
+			m = pressNoRun(m, k)
+			if k == "enter" && lines(m) != n+1 {
+				t.Fatalf("enter did not insert a newline: %d -> %d lines", n, lines(m))
+			}
+			if k == "tab" && string(m.buf.Line(1)) != "x = Prix\t" {
+				t.Fatalf("tab did not insert a tab: %q", string(m.buf.Line(1)))
+			}
+		}
+	})
+}
+
+func TestNonWordKeyClosesAndActs(t *testing.T) {
+	t.Run("space", func(t *testing.T) {
+		m := pressNoRun(sessionFixture(t), "space")
+		if m.comp != nil || string(m.buf.Line(1)) != "x = P " {
+			t.Fatalf("comp = %+v line = %q", m.comp, string(m.buf.Line(1)))
+		}
+	})
+	for name, want := range map[string]int{"left": 4, "right": 6, "home": 0, "end": 6} {
+		t.Run(name, func(t *testing.T) {
+			m := pressNoRun(sessionFixture(t), "r") // "x = Pr", cursor after the r
+			m.cur.Col = 5                           // inside the word, list still drawn
+			if !m.comp.visible() {
+				t.Fatal("setup: list not drawn")
+			}
+			m = pressNoRun(m, name)
+			if m.comp != nil || m.cur.Col != want {
+				t.Fatalf("comp = %+v cur = %v, want closed and col %d", m.comp, m.cur, want)
+			}
+		})
+	}
+	t.Run("not drawn keeps the session", func(t *testing.T) {
+		m := pressNoRun(sessionFixture(t), "r", "i", "x") // "Prix": nothing matches
+		if m.comp == nil || m.comp.visible() {
+			t.Fatalf("setup: comp = %+v", m.comp)
+		}
+		m = pressNoRun(m, "left")
+		if m.comp == nil || m.cur.Col != 7 {
+			t.Fatalf("comp = %+v cur = %v", m.comp, m.cur)
+		}
+	})
+	t.Run("trigger character", func(t *testing.T) {
+		m, logPath := sessionFixtureLog(t)
+		old := m.comp
+		m = pumpScript(t, m, nil,
+			step{when: always, act: pressAct(".")},
+			step{when: func(m Model) bool { return applied(m) && m.comp != old }},
+		)
+		if string(m.buf.Line(1)) != "x = P." || m.comp.anchor != (buffer.Pos{Line: 1, Col: 6}) {
+			t.Fatalf("line = %q comp = %+v", string(m.buf.Line(1)), m.comp)
+		}
+		lines := waitLog(t, logPath, "completion", 2)
+		if got := lines[len(lines)-1]; got != "completion 1:6 2" {
+			t.Fatalf("log = %q", lines)
+		}
+	})
+}
+
+func TestGlobalKeysEndCompletion(t *testing.T) {
+	cases := map[string]func(t *testing.T, m Model){
+		"ctrl+s": func(t *testing.T, m Model) {
+			if !strings.Contains(m.status, "saved") {
+				t.Fatalf("status = %q", m.status)
+			}
+		},
+		"f12": func(t *testing.T, m Model) {
+			if m.status != defWaiting {
+				t.Fatalf("status = %q", m.status)
+			}
+		},
+		"ctrl+pgdown": func(t *testing.T, m Model) {
+			if m.tabs[m.active].buf.Path != filepath.Join(m.root, "b.go") {
+				t.Fatalf("active tab = %s", m.tabs[m.active].buf.Path)
+			}
+		},
+	}
+	for k, check := range cases {
+		t.Run(k, func(t *testing.T) {
+			m := pressNoRun(sessionFixture(t), k)
+			if m.comp != nil {
+				t.Fatalf("session survived %s: %+v", k, m.comp)
+			}
+			check(t, m)
+		})
+	}
+}
+
+func TestTypingRefilters(t *testing.T) {
+	m := sessionFixture(t) // "P"
+	if got := strings.Join(shownLabels(m), ","); got != "Print,Printf,Println,Sprint,apply" {
+		t.Fatalf("P: shown = %s", got)
+	}
+	m = pressNoRun(m, "r", "i")
+	if got := strings.Join(shownLabels(m), ","); got != "Print,Printf,Println,Sprint" {
+		t.Fatalf("Pri: shown = %s", got)
+	}
+	if v := viewText(m); !strings.Contains(v, "1 of 4") {
+		t.Fatalf("box not refiltered:\n%s", v)
+	}
+	m = pressNoRun(m, "backspace") // while the list is drawn
+	if m.comp == nil || !m.comp.visible() || len(m.comp.shown) != 4 || string(m.buf.Line(1)) != "x = Pr" {
+		t.Fatalf("backspace in the word: comp = %+v line = %q", m.comp, string(m.buf.Line(1)))
+	}
+	m = pressNoRun(m, "i", "x")
+	if len(m.comp.shown) != 0 || m.comp.visible() || strings.Contains(viewText(m), "Println") {
+		t.Fatalf("Prix: shown = %v", m.comp.shown)
+	}
+	m = pressNoRun(m, "backspace")
+	if got := strings.Join(shownLabels(m), ","); got != "Print,Printf,Println,Sprint" || !m.comp.visible() || !strings.Contains(viewText(m), "1 of 4") {
+		t.Fatalf("after backspace: shown = %s", got)
+	}
+}
+
+func TestHoverOrPickEndsCompletion(t *testing.T) {
+	t.Run("hover", func(t *testing.T) {
+		m := sessionFixture(t)
+		m.hoverWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
+		next, _ := m.Update(hoverMsg{seq: m.hoverSeq, parts: []lsp.HoverPart{{Kind: "markdown", Value: "doc"}}})
+		m = next.(Model)
+		if m.hover == nil || m.comp != nil {
+			t.Fatalf("hover = %v comp = %+v", m.hover, m.comp)
+		}
+	})
+	t.Run("pick list", func(t *testing.T) {
+		m := sessionFixture(t)
+		m.defWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
+		loc := lsp.Location{URI: lsp.PathToURI(filepath.Join(m.root, "a.go"))}
+		next, _ := m.Update(definitionMsg{seq: m.defSeq, locs: []lsp.Location{loc, loc}})
+		m = next.(Model)
+		if m.pick == nil || m.comp != nil {
+			t.Fatalf("pick = %v comp = %+v", m.pick, m.comp)
+		}
+	})
 }
