@@ -164,7 +164,7 @@ func TestNonFileURIStatus(t *testing.T) {
 	m, _, cmd := defModel(t, "nonfile", nil)
 	m = pumpScript(t, m, cmd,
 		step{when: ready, act: pressAct("f12")},
-		step{when: func(m Model) bool { return m.status == "definition is in jdt: (not a file)" }},
+		step{when: func(m Model) bool { return m.status == "target is in jdt: (not a file)" }},
 	)
 	if len(m.tabs) != 1 || activeName(m) != "a.go" || m.cur != (buffer.Pos{}) {
 		t.Fatalf("tabs=%v cur=%v", tabNames(m), m.cur)

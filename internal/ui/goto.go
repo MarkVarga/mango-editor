@@ -50,6 +50,7 @@ func (m *Model) gotoDefinition() tea.Cmd {
 	}
 	m.defSeq++
 	m.hoverSeq++ // a pending hover answer must not land after this
+	m.refSeq++   // nor a references answer
 	m.defWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = defWaiting
 	seq, path, timeout, parent := m.defSeq, m.buf.Path, m.defTimeout, m.lsp.ctx
@@ -85,7 +86,7 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 	case len(msg.locs) > 1:
 		m.status = ""
 		m.endCompletion() // a pick list and a completion session never coexist
-		m.pick = newPickList(msg.locs)
+		m.pick = newPickList("definition", msg.locs, nil, 0)
 		m.awaitingPaste = false // a late clipboard answer must not land behind the list
 		m.fitPick()
 	default:
@@ -112,6 +113,9 @@ func (m *Model) dropStaleRequests() {
 	case m.status == hoverWaiting && m.editorMovedFrom(m.hoverWant):
 		m.hoverSeq++
 		m.status = ""
+	case m.status == refWaiting && m.editorMovedFrom(m.refWant):
+		m.refSeq++
+		m.status = ""
 	}
 	if h := m.hover; h != nil && (h.tab != m.tab || m.buf == nil || h.version != m.buf.Version || m.focus != focusEditor) {
 		m.hover = nil // the box describes text that is no longer in view
@@ -124,7 +128,7 @@ func (m *Model) dropStaleRequests() {
 func (m *Model) jumpToLocation(loc lsp.Location) bool {
 	if !strings.HasPrefix(loc.URI, "file:") {
 		scheme, _, _ := strings.Cut(loc.URI, ":")
-		m.status = "definition is in " + scheme + ": (not a file)"
+		m.status = "target is in " + scheme + ": (not a file)"
 		return false
 	}
 	path := lsp.URIToPath(loc.URI)

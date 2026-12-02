@@ -43,6 +43,9 @@ type Model struct {
 	defTimeout   time.Duration // how long F12 waits for the server
 	defSeq       int           // number of the newest F12 request
 	defWant      defRequest    // where the editor was when it was sent
+	refTimeout   time.Duration // how long Shift+F12 waits for the server
+	refSeq       int           // number of the newest Shift+F12 request
+	refWant      defRequest    // where the editor was when it was sent
 	hoverTimeout time.Duration // how long Ctrl+K Ctrl+I waits for the server
 	hoverSeq     int           // number of the newest hover request
 	hoverWant    defRequest    // where the editor was when it was sent
@@ -51,7 +54,7 @@ type Model struct {
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
-	pick         *pickList     // open pick list (several definitions); nil when closed
+	pick         *pickList     // open pick list (F12 or Shift+F12 results); nil when closed
 	back, fwd    []place       // navigation history (Alt+Left / Alt+Right)
 
 	focus      focus
@@ -68,7 +71,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, hoverTimeout: defaultHoverTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -110,6 +113,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case definitionMsg:
 		m.applyDefinition(msg)
+		return m, nil
+	case referencesMsg:
+		m.applyReferences(msg)
 		return m, nil
 	case hoverMsg:
 		m.applyHover(msg)

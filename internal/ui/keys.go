@@ -192,6 +192,9 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if stroke == "f12" {
 		return m.gotoDefinition()
 	}
+	if stroke == "shift+f12" { // find references
+		return m.findReferences()
+	}
 	b := m.buf
 	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection
 		if !m.selecting {
