@@ -49,6 +49,7 @@ func (m *Model) gotoDefinition() tea.Cmd {
 		return nil
 	}
 	m.defSeq++
+	m.hoverSeq++ // a pending hover answer must not land after this
 	m.defWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = defWaiting
 	seq, path, timeout, parent := m.defSeq, m.buf.Path, m.defTimeout, m.lsp.ctx
@@ -68,7 +69,7 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 		return
 	}
 	m.defSeq++ // answered: nothing else may use this request
-	if w := m.defWant; w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur || m.focus != focusEditor {
+	if m.editorMovedFrom(m.defWant) {
 		if m.status == defWaiting {
 			m.status = ""
 		}
@@ -92,15 +93,23 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 	}
 }
 
-// dropStaleRequests runs after every key: a pending definition request whose
-// editor state (tab, text version, cursor, focus) no longer matches is
-// abandoned now, so the waiting status does not outlive the reason for it.
+// editorMovedFrom reports whether the editor is no longer exactly where a
+// request was sent from (tab, text version, cursor, focus). The one stale rule
+// for F12 and hover replies.
+func (m *Model) editorMovedFrom(w defRequest) bool {
+	return w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur || m.focus != focusEditor
+}
+
+// dropStaleRequests runs after every key: a pending request whose editor state
+// no longer matches is abandoned now, so the waiting status does not outlive
+// the reason for it.
 func (m *Model) dropStaleRequests() {
-	if m.status != defWaiting {
-		return
-	}
-	if w := m.defWant; w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur || m.focus != focusEditor {
+	switch {
+	case m.status == defWaiting && m.editorMovedFrom(m.defWant):
 		m.defSeq++
+		m.status = ""
+	case m.status == hoverWaiting && m.editorMovedFrom(m.hoverWant):
+		m.hoverSeq++
 		m.status = ""
 	}
 }

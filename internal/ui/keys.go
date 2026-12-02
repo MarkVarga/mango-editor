@@ -35,6 +35,11 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.chordArmed {
+		if cmd, handled := m.chordKey(stroke); handled {
+			return m, cmd
+		}
+	}
 	if m.closeArmed { // answer to the close prompt; any other key cancels it and is handled normally
 		m.closeArmed = false
 		m.status = ""
@@ -99,6 +104,12 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if stroke == "ctrl+r" {
 			return m, nil
 		}
+	case "ctrl+k": // chord start; only in the editor
+		if m.focus == focusEditor && m.buf != nil {
+			m.chordArmed = true
+			m.status = chordWaiting
+		}
+		return m, nil
 	case "ctrl+b":
 		if m.focus == focusTree {
 			m.focus = focusEditor

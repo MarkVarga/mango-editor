@@ -36,6 +36,7 @@ func (m *Model) activate(i int) {
 		m.status = ""
 		m.awaitingPaste = false
 		m.defSeq++
+		m.hoverSeq++
 	}
 	m.active, m.tab = i, m.tabs[i]
 	m.scrollToCursor()                            // the window may have been resized while the tab was in the background

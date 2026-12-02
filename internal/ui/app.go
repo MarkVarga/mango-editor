@@ -40,11 +40,16 @@ type Model struct {
 
 	lsp *lspManager
 
-	defTimeout time.Duration // how long F12 waits for the server
-	defSeq     int           // number of the newest F12 request
-	defWant    defRequest    // where the editor was when it was sent
-	pick       *pickList     // open pick list (several definitions); nil when closed
-	back, fwd  []place       // navigation history (Alt+Left / Alt+Right)
+	defTimeout   time.Duration // how long F12 waits for the server
+	defSeq       int           // number of the newest F12 request
+	defWant      defRequest    // where the editor was when it was sent
+	hoverTimeout time.Duration // how long Ctrl+K Ctrl+I waits for the server
+	hoverSeq     int           // number of the newest hover request
+	hoverWant    defRequest    // where the editor was when it was sent
+	hover        *hoverBox     // open hover box; nil when closed
+	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
+	pick         *pickList     // open pick list (several definitions); nil when closed
+	back, fwd    []place       // navigation history (Alt+Left / Alt+Right)
 
 	focus      focus
 	status     string
@@ -60,7 +65,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, hoverTimeout: defaultHoverTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -101,6 +106,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case definitionMsg:
 		m.applyDefinition(msg)
+		return m, nil
+	case hoverMsg:
+		m.applyHover(msg)
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
