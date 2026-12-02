@@ -188,3 +188,27 @@ func TestApplyEditsBottomUpOneUndo(t *testing.T) {
 		t.Fatalf("after undo %q", b.Text())
 	}
 }
+
+func TestApplyCompletionInsertAtAnchorKept(t *testing.T) {
+	b := bufFrom("Pr")
+	it := lsp.CompletionItem{
+		Label:           "Print",
+		AdditionalEdits: []lsp.TextEdit{{Range: rng(0, 0, 0, 0), NewText: "from x import y\n"}},
+	}
+	got := applyCompletion(b, it, pos(0, 0), pos(0, 2))
+	if b.Text() != "from x import y\nPrint" || got != pos(1, 5) {
+		t.Fatalf("text %q cursor %v", b.Text(), got)
+	}
+}
+
+func TestApplyCompletionExtraCoveringZeroWidthMainDropped(t *testing.T) {
+	b := bufFrom("abc")
+	it := lsp.CompletionItem{
+		Label:           "X",
+		AdditionalEdits: []lsp.TextEdit{{Range: rng(0, 0, 0, 2), NewText: "ZZ"}},
+	}
+	applyCompletion(b, it, pos(0, 0), pos(0, 0))
+	if b.Text() != "Xabc" {
+		t.Fatalf("text %q", b.Text())
+	}
+}

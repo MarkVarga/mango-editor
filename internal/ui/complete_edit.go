@@ -141,7 +141,15 @@ func applyAll(b *buffer.Buffer, edits []redit, track int) buffer.Pos {
 	for i := range idx {
 		idx[i] = i
 	}
-	sort.SliceStable(idx, func(x, y int) bool { return buffer.Less(edits[idx[x]].start, edits[idx[y]].start) })
+	// At equal starts the tracked edit sorts last, so it is applied first and
+	// the other edits' text lands before it (LSP: array order at one point).
+	sort.SliceStable(idx, func(x, y int) bool {
+		a, b := edits[idx[x]], edits[idx[y]]
+		if a.start != b.start {
+			return buffer.Less(a.start, b.start)
+		}
+		return idx[y] == track && idx[x] != track
+	})
 	var cur buffer.Pos
 	b.Atomic(func() {
 		for k := len(idx) - 1; k >= 0; k-- {
@@ -152,10 +160,9 @@ func applyAll(b *buffer.Buffer, edits []redit, track int) buffer.Pos {
 				cur = end
 				continue
 			}
-			if track < 0 || !buffer.Less(e.start, edits[track].start) {
-				continue
-			}
-			// An edit above the tracked text: shift the cursor.
+			// Applied after the tracked edit, so it sits above it (earlier start, or
+			// the same start and earlier in the array): shift the cursor. Edits applied
+			// before it only touch cur, which the tracked edit then overwrites.
 			if cur.Line == e.end.Line {
 				cur.Col += end.Col - e.end.Col
 			}
@@ -200,7 +207,8 @@ func applyCompletion(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer
 	edits := []redit{main}
 	for _, a := range it.AdditionalEdits {
 		e := toRedit(b, a)
-		overlap := e.start == main.start || buffer.Less(e.start, main.end) && buffer.Less(main.start, e.end)
+		overlap := buffer.Less(e.start, main.end) && buffer.Less(main.start, e.end) ||
+			e.start != e.end && !buffer.Less(main.start, e.start) && buffer.Less(main.start, e.end)
 		if !overlap {
 			edits = append(edits, e)
 		}
