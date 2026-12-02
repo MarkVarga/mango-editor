@@ -17,7 +17,7 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = "unsaved changes: Ctrl+Q again to quit, Ctrl+S to save"
 			return m, nil
 		}
-		return m, tea.Quit
+		return m, m.quitCmd()
 	case tea.KeyCtrlS:
 		m.save()
 		return m, nil
@@ -137,4 +137,13 @@ func (m *Model) editorKey(k tea.KeyMsg) {
 		m.rehighlight()
 	}
 	m.scrollToCursor()
+}
+
+// quitCmd stops the language servers, then quits.
+func (m Model) quitCmd() tea.Cmd {
+	lm := m.lsp
+	return func() tea.Msg {
+		lm.shutdownAll()
+		return tea.QuitMsg{}
+	}
 }

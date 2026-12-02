@@ -8,12 +8,15 @@ import (
 	"github.com/mattn/go-runewidth"
 
 	"vsgo/internal/highlight"
+	"vsgo/internal/lsp"
 )
 
 const tabWidth = 4
 
 var (
 	gutterStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	errorMark   = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("●")
+	warnMark    = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("●")
 	cursorStyle = lipgloss.NewStyle().Reverse(true)
 	hintStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Italic(true)
 )
@@ -125,7 +128,7 @@ func (m Model) renderEditor(h int) []string {
 			out[i] = strings.Repeat(" ", w)
 			continue
 		}
-		gutter := " " + gutterStyle.Render(fmt.Sprintf("%*d", numW, ln+1)) + " "
+		gutter := m.lineMarker(ln) + gutterStyle.Render(fmt.Sprintf("%*d", numW, ln+1)) + " "
 		var spans []highlight.Span
 		if ln < len(m.spans) {
 			spans = m.spans[ln]
@@ -184,4 +187,19 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 	}
 	flush()
 	return sb.String() + strings.Repeat(" ", w-drawn)
+}
+
+// lineMarker is the gutter's first cell: the worst diagnostic on the line.
+func (m Model) lineMarker(line int) string {
+	ds := m.diagnosticsAt(line)
+	if len(ds) == 0 {
+		return " "
+	}
+	if ds[0].severity <= lsp.SeverityError {
+		return errorMark
+	}
+	if ds[0].severity == lsp.SeverityWarning {
+		return warnMark
+	}
+	return " "
 }

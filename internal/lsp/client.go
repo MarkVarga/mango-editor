@@ -53,12 +53,17 @@ type envelope struct {
 	} `json:"error,omitempty"`
 }
 
+// LogPath is where a server's stderr goes.
+func LogPath(name string) string {
+	return filepath.Join(os.TempDir(), "vsgo-lsp-"+name+".log")
+}
+
 // Start launches exe, performs the initialize handshake and returns a ready client.
 func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*Client, error) {
 	root := Canonical(rootDir)
 	cmd := exec.Command(exe, spec.Args...)
 	cmd.Dir = root
-	logFile, err := os.Create(filepath.Join(os.TempDir(), "vsgo-lsp-"+spec.Name+".log"))
+	logFile, err := os.Create(LogPath(spec.Name))
 	if err != nil {
 		return nil, err
 	}

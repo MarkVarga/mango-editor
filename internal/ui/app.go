@@ -37,6 +37,11 @@ type Model struct {
 	top, lft int // editor scroll: first visible line, first visible column
 	spans    [][]highlight.Span
 
+	lsp        *lspManager
+	bufKey     string // lsp.Canonical(buf.Path)
+	lspSynced  bool   // didOpen sent for buf
+	lspVersion int    // last buffer version the server has
+
 	focus     focus
 	status    string
 	quitArmed bool
@@ -50,14 +55,27 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	return Model{root: tree.Root.Path, tree: tree, width: 80, height: 24}, nil
+	return Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), width: 80, height: 24}, nil
 }
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd { return nil }
 
-// Update implements tea.Model.
+// Update implements tea.Model. After every message the open buffer is
+// synced to its language server.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	m = next.(Model)
+	if sync := m.syncLSP(); sync != nil {
+		cmd = tea.Batch(cmd, sync)
+	}
+	return m, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, ok := m.lsp.handle(msg); ok {
+		return m, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -90,6 +108,8 @@ func (m *Model) OpenFile(path string) error {
 		return err
 	}
 	m.buf = b
+	m.bufKey = lsp.Canonical(path)
+	m.lspSynced, m.lspVersion = false, 0
 	m.cur = buffer.Pos{}
 	m.top, m.lft = 0, 0
 	m.rehighlight()
@@ -111,6 +131,7 @@ func (m *Model) save() {
 		return
 	}
 	m.status = "saved " + m.relPath(m.buf.Path)
+	m.notifySaved()
 }
 
 func (m Model) relPath(p string) string {

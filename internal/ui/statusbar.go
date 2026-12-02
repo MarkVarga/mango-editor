@@ -21,5 +21,15 @@ func (m Model) renderStatus() string {
 	if m.status != "" {
 		left += "  │ " + m.status
 	}
-	return statusStyle.Render(truncate(left, max(0, m.width)))
+	if m.buf != nil {
+		if ds := m.diagnosticsAt(m.cur.Line); len(ds) > 0 {
+			left += "  │ " + ds[0].msg
+		}
+	}
+	right := m.serverStatus()
+	if right != "" {
+		right += " "
+	}
+	rw := min(lipgloss.Width(right), max(0, m.width))
+	return statusStyle.Render(truncate(left, max(0, m.width)-rw) + truncate(right, rw))
 }

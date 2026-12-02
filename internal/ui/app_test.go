@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"vsgo/internal/lsp"
 )
 
 // newTestModel creates files (name -> content; a trailing "/" makes a dir)
@@ -29,6 +32,10 @@ func newTestModel(t *testing.T, files map[string]string) (Model, string) {
 	m, err := NewModel(dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Hermetic by default: never start a real language server in tests.
+	m.lsp.resolve = func(s lsp.ServerSpec) (string, error) {
+		return "", fmt.Errorf("%w: %s (install: %s)", lsp.ErrNotInstalled, s.Name, s.InstallHint)
 	}
 	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	return m, dir
