@@ -192,3 +192,28 @@ func TestDeletingBackwardSelectionLeavesNoSelection(t *testing.T) {
 		t.Fatalf("next backspace: %q", m.buf.Text())
 	}
 }
+
+// Linux without xclip/xsel/wl-clipboard: the terminal's clipboard (OSC 52)
+// is asked instead, and its answer is pasted like any paste.
+func TestPasteFallsBackToTerminalClipboard(t *testing.T) {
+	m, clip := newSelModel(t, "abc")
+	clip.err = errors.New("no clipboard utilities available")
+	m = press(t, m, "shift+right")
+	next, cmd := m.Update(key("ctrl+v"))
+	m = next.(Model)
+	if cmd == nil || !strings.Contains(m.status, "terminal") {
+		t.Fatalf("no terminal fallback: cmd=%v status=%q", cmd != nil, m.status)
+	}
+	m = update(t, m, tea.ClipboardMsg{Content: "XY", Selection: 'c'})
+	if m.buf.Text() != "XYbc" {
+		t.Fatalf("text = %q", m.buf.Text())
+	}
+}
+
+func TestUnrequestedClipboardMessageIsIgnored(t *testing.T) {
+	m, _ := newSelModel(t, "abc")
+	m = update(t, m, tea.ClipboardMsg{Content: "surprise", Selection: 'c'})
+	if m.buf.Text() != "abc" {
+		t.Fatalf("text = %q", m.buf.Text())
+	}
+}

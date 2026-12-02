@@ -40,9 +40,10 @@ type Model struct {
 
 	spansVersion int // buffer version the spans were computed for
 
-	anchor    buffer.Pos // selection anchor; the cursor is the other end
-	selecting bool
-	clip      clipboard
+	anchor        buffer.Pos // selection anchor; the cursor is the other end
+	selecting     bool
+	awaitingPaste bool // Ctrl+V asked the terminal for its clipboard
+	clip          clipboard
 
 	lsp        *lspManager
 	bufKey     string // lsp.Canonical(buf.Path)
@@ -100,20 +101,32 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
-		if m.focus != focusEditor || m.buf == nil {
-			return m, nil
+		return m, m.paste(msg.Content)
+	case tea.ClipboardMsg: // the terminal's answer to our OSC 52 read
+		if !m.awaitingPaste {
+			return m, nil // never insert clipboard content nobody asked for
 		}
-		edited := false
-		m.buf.Atomic(func() { // one undo step that replaces any selection
-			m.deleteSelection()
-			edited = m.insertText(msg.Content)
-		})
-		m.scrollToCursor()
-		if edited {
-			return m, scheduleHighlight(m.buf.Version)
-		}
+		m.awaitingPaste = false
+		return m, m.paste(msg.Content)
 	}
 	return m, nil
+}
+
+// paste inserts text as one undo step that replaces any selection.
+func (m *Model) paste(text string) tea.Cmd {
+	if m.focus != focusEditor || m.buf == nil {
+		return nil
+	}
+	edited := false
+	m.buf.Atomic(func() {
+		m.deleteSelection()
+		edited = m.insertText(text)
+	})
+	m.scrollToCursor()
+	if edited {
+		return scheduleHighlight(m.buf.Version)
+	}
+	return nil
 }
 
 // OpenFile loads path into the editor and focuses it. It refuses while the
