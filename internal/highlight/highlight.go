@@ -11,10 +11,51 @@ import (
 	"github.com/alecthomas/chroma/v2/styles"
 )
 
+// TokenKind is the coarse category of a span, used to tell comments and
+// strings from code.
+type TokenKind uint8
+
+const (
+	TokenOther TokenKind = iota
+	TokenComment
+	TokenString
+)
+
 // Span styles runes [Start, End) of one line.
 type Span struct {
 	Start, End int
 	Style      lipgloss.Style
+	Kind       TokenKind
+}
+
+// KindAt returns the kind of the span covering rune col, or TokenOther.
+func KindAt(spans []Span, col int) TokenKind {
+	for _, s := range spans {
+		if s.Start <= col && col < s.End {
+			return s.Kind
+		}
+	}
+	return TokenOther
+}
+
+func kindOf(t chroma.TokenType) TokenKind {
+	switch {
+	case t.InCategory(chroma.Comment):
+		return TokenComment
+	case t.InSubCategory(chroma.LiteralString):
+		return TokenString
+	}
+	return TokenOther
+}
+
+// LineSpans lexes one line of text on its own (no earlier lines as context) and
+// returns its spans. It is for a quick answer about the line being typed when
+// the buffer's spans are stale.
+func LineSpans(filename, lineText string) []Span {
+	if out := Highlight(filename, lineText); len(out) > 0 {
+		return out[0]
+	}
+	return nil
 }
 
 // MaxBytes is the largest text that gets highlighted.
@@ -41,19 +82,28 @@ func Highlight(filename, text string) [][]Span {
 		return out
 	}
 	line, col := 0, 0
+	openQuote := false // an unterminated string started on this line
 	for tok := it(); tok != chroma.EOF; tok = it() {
 		st := toLipgloss(style.Get(tok.Type))
+		base := kindOf(tok.Type)
+		if tok.Type == chroma.Error && (tok.Value == "\"" || tok.Value == "'" || tok.Value == "`") {
+			openQuote = true // the lexer gives a lone opening quote no string token
+		}
 		parts := strings.Split(tok.Value, "\n")
 		for i, part := range parts {
 			if i > 0 {
-				line, col = line+1, 0
+				line, col, openQuote = line+1, 0, false
 				if line >= len(out) {
 					return out // lexers may append a trailing newline
 				}
 			}
+			kind := base
+			if openQuote && kind == TokenOther { // per part: a newline inside a token ends the open string
+				kind = TokenString
+			}
 			n := utf8.RuneCountInString(part)
 			if n > 0 {
-				out[line] = append(out[line], Span{Start: col, End: col + n, Style: st})
+				out[line] = append(out[line], Span{Start: col, End: col + n, Style: st, Kind: kind})
 				col += n
 			}
 		}

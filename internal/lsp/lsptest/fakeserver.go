@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"vsgo/internal/lsp"
 )
@@ -40,6 +41,18 @@ const HoverLongItems = 40
 
 // HoverMarkdown is the markdown the "markdown" hover mode returns.
 const HoverMarkdown = "```go\nfunc F(a int) string\n```\n\nF does **things**."
+
+// CompletionEnvVar selects how textDocument/completion is answered: "items"
+// (an array), "list", "incomplete", "defaults", "textedit", "import",
+// "resolve", "snippet", "hostile", "null" (default), "error", "slow" (never
+// answers), "delay" (the "items" answer after 300 ms) or "many" (15 items).
+// "none" makes the initialize result advertise no completionProvider.
+const CompletionEnvVar = "VSGO_FAKE_COMPLETION"
+
+// CompletionCountFile, when set, names a file the fake server appends one line
+// per completion request ("completion <line>:<char> <triggerKind> [<triggerChar>]") and per
+// didChange ("change <version>") to, in arrival order.
+const CompletionCountFile = "VSGO_FAKE_COMPLETION_LOG"
 
 // DefOtherFile is the file (next to the requested one) that "other" and
 // "many" point into.
@@ -74,6 +87,7 @@ type msg struct {
 func run(mode string) {
 	in := bufio.NewReader(os.Stdin)
 	send := func(v any) { lsp.WriteMessage(os.Stdout, v) }
+	docs := map[string]string{} // document text by URI, from didOpen/didChange
 	for {
 		body, err := lsp.ReadMessage(in)
 		if err != nil {
@@ -89,8 +103,12 @@ func run(mode string) {
 			if mode == "slowinit" {
 				time.Sleep(700 * time.Millisecond)
 			}
+			caps := map[string]any{"textDocumentSync": 1}
+			if os.Getenv(CompletionEnvVar) != "none" {
+				caps["completionProvider"] = map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true}
+			}
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID,
-				"result": map[string]any{"capabilities": map[string]any{"textDocumentSync": 1}}})
+				"result": map[string]any{"capabilities": caps}})
 			if mode == "crash" {
 				os.Exit(3)
 			}
@@ -104,13 +122,34 @@ func run(mode string) {
 			if out := os.Getenv(ConfigReplyFile); out != "" {
 				os.WriteFile(out, m.Result, 0o644)
 			}
+		case m.Method == "textDocument/didChange":
+			var p struct {
+				TextDocument struct {
+					URI     string `json:"uri"`
+					Version int    `json:"version"`
+				} `json:"textDocument"`
+				ContentChanges []struct {
+					Text string `json:"text"`
+				} `json:"contentChanges"`
+			}
+			json.Unmarshal(m.Params, &p)
+			if n := len(p.ContentChanges); n > 0 {
+				docs[p.TextDocument.URI] = p.ContentChanges[n-1].Text
+			}
+			appendLog(fmt.Sprintf("change %d", p.TextDocument.Version))
+		case m.Method == "textDocument/completion":
+			answerCompletion(send, m, docs)
+		case m.Method == "completionItem/resolve":
+			answerResolve(send, m)
 		case m.Method == "textDocument/didOpen":
 			var p struct {
 				TextDocument struct {
-					URI string `json:"uri"`
+					URI  string `json:"uri"`
+					Text string `json:"text"`
 				} `json:"textDocument"`
 			}
 			json.Unmarshal(m.Params, &p)
+			docs[p.TextDocument.URI] = p.TextDocument.Text
 			send(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
 				"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{{
 					Range: lsp.Range{
@@ -139,6 +178,143 @@ func run(mode string) {
 			return
 		}
 	}
+}
+
+func appendLog(line string) {
+	out := os.Getenv(CompletionCountFile)
+	if out == "" {
+		return
+	}
+	if f, err := os.OpenFile(out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		f.WriteString(line + "\n")
+		f.Close()
+	}
+}
+
+// importEdit inserts `import "strings"` at line 1.
+func importEdit() map[string]any {
+	at := lsp.Position{Line: 1}
+	return map[string]any{"range": lsp.Range{Start: at, End: at}, "newText": "import \"strings\"\n"}
+}
+
+// answerResolve replies to completionItem/resolve: the item it was sent, plus
+// the import edit when it carries the data the "resolve" mode gave it.
+func answerResolve(send func(any), m msg) {
+	var item map[string]any
+	json.Unmarshal(m.Params, &item)
+	if data, _ := item["data"].(map[string]any); data["id"] == float64(7) {
+		item["additionalTextEdits"] = []any{importEdit()}
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": item})
+}
+
+// answerCompletion replies to textDocument/completion per CompletionEnvVar.
+func answerCompletion(send func(any), m msg, docs map[string]string) {
+	var p struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+		Position lsp.Position `json:"position"`
+		Context  struct {
+			TriggerKind      int    `json:"triggerKind"`
+			TriggerCharacter string `json:"triggerCharacter"`
+		} `json:"context"`
+	}
+	json.Unmarshal(m.Params, &p)
+	logLine := fmt.Sprintf("completion %d:%d %d", p.Position.Line, p.Position.Character, p.Context.TriggerKind)
+	if p.Context.TriggerCharacter != "" {
+		logLine += " " + p.Context.TriggerCharacter
+	}
+	appendLog(logLine)
+
+	// The identifier run before the cursor, from the document text.
+	prefix := ""
+	if lines := strings.Split(docs[p.TextDocument.URI], "\n"); p.Position.Line < len(lines) {
+		line := []rune(lines[p.Position.Line])
+		end := min(p.Position.Character, len(line))
+		start := end
+		for start > 0 && (unicode.IsLetter(line[start-1]) || unicode.IsDigit(line[start-1]) || line[start-1] == '_') {
+			start--
+		}
+		prefix = string(line[start:end])
+	}
+	here := p.Position
+	wordRange := lsp.Range{Start: lsp.Position{Line: here.Line, Character: here.Character - len(prefix)}, End: here}
+
+	fn := func(label, detail string) map[string]any {
+		return map[string]any{"label": label, "kind": 3, "detail": detail}
+	}
+	items := func() []any {
+		return []any{
+			fn("Println", "func(a ...any) (n int, err error)"),
+			fn("Printf", "func(format string, a ...any) (n int, err error)"),
+			fn("Print", "func(a ...any) (n int, err error)"),
+			fn("Sprint", "func(a ...any) string"),
+			map[string]any{"label": "apply", "kind": 6, "detail": "int"},
+		}
+	}
+
+	var result any
+	switch os.Getenv(CompletionEnvVar) {
+	case "items":
+		result = items()
+	case "delay":
+		time.Sleep(300 * time.Millisecond)
+		result = items()
+	case "list":
+		result = map[string]any{"isIncomplete": false, "items": items()}
+	case "incomplete":
+		var kept []any
+		for _, it := range items() {
+			if strings.HasPrefix(strings.ToLower(it.(map[string]any)["label"].(string)), strings.ToLower(prefix)) {
+				kept = append(kept, it)
+			}
+		}
+		result = map[string]any{"isIncomplete": true, "items": kept}
+	case "defaults":
+		result = map[string]any{
+			"isIncomplete": false,
+			"itemDefaults": map[string]any{"editRange": wordRange},
+			"items":        items(),
+		}
+	case "textedit":
+		start := lsp.Position{Line: here.Line, Character: max(here.Character-4, 0)}
+		it := fn("Println", "func(a ...any) (n int, err error)")
+		it["textEdit"] = map[string]any{"range": lsp.Range{Start: start, End: here}, "newText": "Println"}
+		result = []any{it}
+	case "import":
+		it := fn("Join", "func(elems []string, sep string) string")
+		it["additionalTextEdits"] = []any{importEdit()}
+		result = []any{it}
+	case "resolve":
+		it := fn("Join", "func(elems []string, sep string) string")
+		it["data"] = map[string]any{"id": 7}
+		result = []any{it}
+	case "snippet":
+		it := fn("Println", "func(a ...any) (n int, err error)")
+		it["insertTextFormat"] = 2
+		it["insertText"] = "Println(${1:a})$0"
+		result = []any{it}
+	case "hostile":
+		result = []any{
+			map[string]any{"label": "esc\x1b[31mred\x1b[0m", "kind": 3, "detail": "d\x1b]0;title\x07x"},
+			map[string]any{"label": "line\nbreak", "kind": 3, "detail": "tab\tdetail\nsecond"},
+			map[string]any{"label": strings.Repeat("L", 200), "kind": 3, "detail": strings.Repeat("D", 200)},
+			map[string]any{"label": "日本語のラベル", "kind": 3, "detail": "詳細な説明"},
+		}
+	case "many":
+		var all []any
+		for i := 1; i <= 15; i++ {
+			all = append(all, fn(fmt.Sprintf("Item%02d", i), "func()"))
+		}
+		result = all
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+		return
+	case "slow":
+		return // never answers
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 }
 
 // answerHover replies to textDocument/hover per HoverEnvVar.

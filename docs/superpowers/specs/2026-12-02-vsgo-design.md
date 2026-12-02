@@ -13,7 +13,7 @@ A VS Code-like editor that runs in the terminal. `vsgo [dir]` opens a folder (de
 5. **Status bar**: path, unsaved marker, Ln/Col, language server state, diagnostic message.
 
 ## Out of scope (later slices)
-Installing servers automatically (planned source: the mason-org/mason-registry data), completion, go-to-definition (done since), tabs (done since), splits, mouse, search, undo/redo, selection and clipboard, config file, tree-sitter.
+Installing servers automatically (planned source: the mason-org/mason-registry data), go-to-definition (done since), tabs (done since), splits, mouse, search, undo/redo, selection and clipboard, config file, tree-sitter.
 
 ## Keys
 | Key | Action |
@@ -29,6 +29,7 @@ Installing servers automatically (planned source: the mason-org/mason-registry d
 | Editor: F12 | go to definition; several results open a pick list (added by `2026-12-02-vsgo-goto-definition-design.md`) |
 | Ctrl+K Ctrl+I / Ctrl+K Tab | hover: show the language server's hover for the symbol at the cursor in a box; press again to scroll the box (hover slice) |
 | Alt+Left / Alt+Right (also Alt+B / Alt+F) | back / forward through definition jumps |
+| Ctrl+Space | completion: open the language server's suggestion list at the cursor; the list also opens at a word start and after a trigger character; Up/Down move, Tab/Enter accept only while the list is shown (a reply applied and at least one match), otherwise they edit as usual; Esc closes (completion slice) |
 
 ## Rules
 - Files keep their line endings: a CRLF file is saved as CRLF.

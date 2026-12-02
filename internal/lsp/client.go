@@ -40,6 +40,8 @@ type Client struct {
 	nextID  int
 	pending map[int]chan response
 
+	compProv completionProvider // the completionProvider capability, parsed at initialize
+
 	diags chan PublishDiagnosticsParams
 	done  chan struct{} // closed after the process has exited
 }
@@ -104,7 +106,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	go c.writeLoop()
 
 	rootURI := PathToURI(root)
-	_, err = c.request(ctx, "initialize", map[string]any{
+	initResult, err := c.request(ctx, "initialize", map[string]any{
 		"processId": os.Getpid(),
 		"rootUri":   rootURI,
 		"workspaceFolders": []map[string]string{
@@ -116,6 +118,15 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"definition":         map[string]any{"linkSupport": true},
 				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"synchronization":    map[string]any{"didSave": true},
+				"completion": map[string]any{
+					"contextSupport": true,
+					"completionItem": map[string]any{
+						"snippetSupport":       false,
+						"insertReplaceSupport": false,
+						"documentationFormat":  []string{"plaintext"},
+						"resolveSupport":       map[string]any{"properties": []string{"additionalTextEdits"}},
+					},
+				},
 			},
 			"workspace": map[string]any{"configuration": true, "workspaceFolders": true},
 		},
@@ -124,6 +135,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		c.kill()
 		return nil, fmt.Errorf("%s initialize: %w", spec.Name, err)
 	}
+	c.compProv = parseCompletionProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.
 	_ = c.notify("initialized", map[string]any{})
