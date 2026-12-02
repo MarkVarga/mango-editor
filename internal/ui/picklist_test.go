@@ -257,6 +257,69 @@ func TestPickCodeNeutralized(t *testing.T) {
 	}
 }
 
+func TestPickLabelNeutralized(t *testing.T) {
+	for _, code := range [][]string{{"x := 1"}, nil} {
+		p := newPickList("reference", pickLocs(1, "a\x1b[2J.go"), code, 0)
+		if strings.ContainsAny(p.items[0].label, "\x1b\x07") {
+			t.Fatalf("label keeps a control character: %q", p.items[0].label)
+		}
+		rows := p.lines(80)
+		for i, r := range rows {
+			if strings.Contains(r, "\x1b[2J") {
+				t.Fatalf("code=%v row %d carries the label's escape: %q", code != nil, i, r)
+			}
+			if ansi.StringWidth(r) != ansi.StringWidth(rows[0]) {
+				t.Fatalf("row %d is %d cells, title row %d", i, ansi.StringWidth(r), ansi.StringWidth(rows[0]))
+			}
+		}
+	}
+}
+
+func TestPickCodeCapped(t *testing.T) {
+	long := strings.Repeat("世", 5000)
+	p := newPickList("reference", pickLocs(1, "a.go"), []string{"  " + long}, 0)
+	if got := len([]rune(p.items[0].code)); got != 512 {
+		t.Fatalf("code is %d runes, want 512", got)
+	}
+	short := strings.Repeat("x", 512)
+	p = newPickList("reference", pickLocs(1, "a.go"), []string{short}, 0)
+	if p.items[0].code != short {
+		t.Fatalf("a 512-rune line was cut to %d runes", len(p.items[0].code))
+	}
+}
+
+func TestPickListPagingKeys(t *testing.T) {
+	p := &pickList{title: "30 references"}
+	for i := 0; i < 30; i++ {
+		p.items = append(p.items, pickItem{label: fmt.Sprintf("f.go:%d", i+1)})
+	}
+	p.rows = 7
+	for _, c := range []struct {
+		key  string
+		want int
+	}{{"pgdown", 7}, {"pgdown", 14}, {"pgup", 7}, {"end", 29}, {"pgdown", 29}, {"pgup", 22}, {"home", 0}, {"pgup", 0}} {
+		item, closed := p.key(c.key)
+		if closed || item != nil || p.sel != c.want {
+			t.Fatalf("%s: closed=%v item=%v sel=%d, want %d", c.key, closed, item != nil, p.sel, c.want)
+		}
+		if p.sel < p.top || p.sel >= p.top+p.maxRows() {
+			t.Fatalf("%s: sel %d outside the window %d+%d", c.key, p.sel, p.top, p.maxRows())
+		}
+	}
+}
+
+func TestPickListPagingKeysStayOpenInEditor(t *testing.T) {
+	m := openManyPick(t)
+	m = press(t, m, "end")
+	if m.pick == nil || m.pick.sel != 1 {
+		t.Fatalf("end: pick open=%v", m.pick != nil)
+	}
+	m = press(t, m, "pgup", "home", "pgdown")
+	if m.pick == nil || m.pick.sel != 1 {
+		t.Fatalf("paging closed the list or lost the selection")
+	}
+}
+
 func TestPickLongCodeFitsWidth(t *testing.T) {
 	p := newPickList("reference", pickLocs(3, "a.go", "b.go"), []string{strings.Repeat("x", 300), "", strings.Repeat("世", 100)}, 1)
 	for i := range p.items {

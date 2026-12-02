@@ -128,7 +128,7 @@ func (m *Model) dropStaleRequests() {
 func (m *Model) jumpToLocation(loc lsp.Location) bool {
 	if !strings.HasPrefix(loc.URI, "file:") {
 		scheme, _, _ := strings.Cut(loc.URI, ":")
-		m.status = "definition is in " + scheme + ": (not a file)"
+		m.status = "target is in " + scheme + ": (not a file)"
 		return false
 	}
 	path := lsp.URIToPath(loc.URI)

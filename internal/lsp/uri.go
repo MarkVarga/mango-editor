@@ -51,6 +51,18 @@ func SamePath(a, b string) bool {
 	return samePathRule(runtime.GOOS, Canonical(a), Canonical(b))
 }
 
+// PathKey is a map key for path: equal for every spelling SamePath accepts
+// (canonical, and lower-cased where the file system ignores case). It costs a
+// file system round trip, so callers canonicalize each distinct path once.
+func PathKey(path string) string { return pathKeyRule(runtime.GOOS, Canonical(path)) }
+
+func pathKeyRule(goos, canonical string) string {
+	if goos == "windows" || goos == "darwin" {
+		return strings.ToLower(canonical)
+	}
+	return canonical
+}
+
 func samePathRule(goos, a, b string) bool {
 	if goos == "windows" || goos == "darwin" {
 		return strings.EqualFold(a, b)

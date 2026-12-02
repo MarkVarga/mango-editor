@@ -141,13 +141,13 @@ func TestPreselectRules(t *testing.T) {
 		"past all":           {buffer.Pos{Line: 2, Col: 12}, 0},
 	} {
 		m.cur = tc.cur
-		if got := m.preselect(m.sortReferences(locs)); got != tc.want {
+		if got := m.preselect(m.sortReferences(locs, newPathKeys())); got != tc.want {
 			t.Errorf("%s: preselect = %d, want %d", name, got, tc.want)
 		}
 	}
 	m.cur = buffer.Pos{Line: 2, Col: 7}
 	others := []lsp.Location{at(other, 0, 0, 1), at(other, 4, 0, 1)}
-	if got := m.preselect(m.sortReferences(others)); got != 0 {
+	if got := m.preselect(m.sortReferences(others, newPathKeys())); got != 0 {
 		t.Errorf("only other files: preselect = %d, want 0", got)
 	}
 }
@@ -458,13 +458,17 @@ func TestSortReferencesOrder(t *testing.T) {
 	m = pumpScript(t, m, cmd, step{when: ready})
 	dir := filepath.Dir(m.buf.Path)
 	here := lsp.PathToURI(m.buf.Path)
+	// both exist: Canonical expands 8.3 names only for files that do
+	if err := os.WriteFile(filepath.Join(dir, "0.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	first, last := lsp.PathToURI(filepath.Join(dir, "0.go")), lsp.PathToURI(filepath.Join(dir, "other.go"))
 	at := func(uri string, line, char int) lsp.Location {
 		return lsp.Location{URI: uri, Range: lsp.Range{Start: lsp.Position{Line: line, Character: char}}}
 	}
 	in := []lsp.Location{at(last, 0, 0), at(here, 5, 0), at(first, 9, 9), at(here, 1, 3), at(first, 2, 0), at(here, 1, 1)}
 	want := []lsp.Location{at(here, 1, 1), at(here, 1, 3), at(here, 5, 0), at(first, 2, 0), at(first, 9, 9), at(last, 0, 0)}
-	got := m.sortReferences(in)
+	got := m.sortReferences(in, newPathKeys()).locs()
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("order = %v\nwant     %v", got, want)
@@ -472,5 +476,69 @@ func TestSortReferencesOrder(t *testing.T) {
 	}
 	if in[0] != at(last, 0, 0) {
 		t.Fatal("the input slice was reordered")
+	}
+}
+
+// countPathKeys replaces pathKey with a lower-casing counter for the test.
+func countPathKeys(t *testing.T) map[string]int {
+	t.Helper()
+	counts := map[string]int{}
+	orig := pathKey
+	pathKey = func(p string) string { counts[p]++; return strings.ToLower(p) }
+	t.Cleanup(func() { pathKey = orig })
+	return counts
+}
+
+// A few hundred references must cost one canonicalization per distinct path
+// (each is a file system round trip: 1000 references froze the editor).
+func TestApplyReferencesCanonicalizesEachPathOnce(t *testing.T) {
+	m, _, cmd := refModel(t, "one")
+	m = pumpScript(t, m, cmd, step{when: ready})
+	dir := filepath.Dir(m.buf.Path)
+	other := filepath.Join(dir, "other.go")
+	if err := m.OpenFile(other); err != nil { // a tab for a second file
+		t.Fatal(err)
+	}
+	m.activate(0)
+	files := []string{m.buf.Path, other, filepath.Join(dir, "x.go"), filepath.Join(dir, "y.go")}
+	var locs []lsp.Location
+	for i := 0; i < 400; i++ {
+		locs = append(locs, lsp.Location{URI: lsp.PathToURI(files[i%len(files)]),
+			Range: lsp.Range{Start: lsp.Position{Line: i % 7, Character: i % 5}}})
+	}
+	counts := countPathKeys(t)
+	m.pick = nil
+	m.refWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
+	m.applyReferences(referencesMsg{seq: m.refSeq, locs: locs})
+	if m.pick == nil || len(m.pick.items) != len(locs) {
+		t.Fatalf("no list: status=%q", m.status)
+	}
+	for p, n := range counts {
+		if n != 1 {
+			t.Errorf("%q canonicalized %d times", p, n)
+		}
+	}
+	if len(counts) > len(files) {
+		t.Errorf("%d distinct paths canonicalized, only %d exist: %v", len(counts), len(files), counts)
+	}
+}
+
+// The same file under two spellings is one file: it sorts together, ordered by
+// line, wherever the file system folds case.
+func TestSortReferencesUsesCanonicalKey(t *testing.T) {
+	m, _, cmd := refModel(t, "one")
+	m = pumpScript(t, m, cmd, step{when: ready})
+	dir := filepath.Dir(m.buf.Path)
+	at := func(name string, line int) lsp.Location {
+		return lsp.Location{URI: lsp.PathToURI(filepath.Join(dir, name)), Range: lsp.Range{Start: lsp.Position{Line: line}}}
+	}
+	countPathKeys(t) // folds case, as Windows and macOS do
+	in := []lsp.Location{at("B.go", 5), at("c.go", 0), at("b.go", 2)}
+	want := []lsp.Location{at("b.go", 2), at("B.go", 5), at("c.go", 0)}
+	got := m.sortReferences(in, newPathKeys()).locs()
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("order = %v\nwant     %v", got, want)
+		}
 	}
 }

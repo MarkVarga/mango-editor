@@ -10,7 +10,10 @@ import (
 	"vsgo/internal/lsp"
 )
 
-const pickMaxRows = 10
+const (
+	pickMaxRows = 10
+	pickMaxCode = 512 // runes of a source line kept per entry
+)
 
 var (
 	pickBoxStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252"))
@@ -19,14 +22,14 @@ var (
 	pickCodeStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("244"))
 )
 
-// pickItem is one definition in the pick list.
+// pickItem is one location in the pick list.
 type pickItem struct {
 	label string // "<file label>:<1-based line>"
 	code  string // source line shown after the label, "" = none
 	loc   lsp.Location
 }
 
-// pickList is the modal list shown when F12 finds several definitions.
+// pickList is the modal list of locations: F12 results and Shift+F12 references.
 type pickList struct {
 	title    string
 	items    []pickItem
@@ -87,9 +90,14 @@ func newPickList(noun string, locs []lsp.Location, code []string, sel int) *pick
 	}
 	p := &pickList{title: fmt.Sprintf("%d %s", len(locs), noun), sel: sel}
 	for i, l := range locs {
-		it := pickItem{label: fmt.Sprintf("%s:%d", labels[i], l.Range.Start.Line+1), loc: l}
+		// a file name can carry control characters (URIToPath decodes %1B)
+		it := pickItem{label: cleanText(fmt.Sprintf("%s:%d", labels[i], l.Range.Start.Line+1)), loc: l}
 		if code != nil {
 			it.code = strings.TrimLeft(cleanText(code[i]), " ")
+			// a minified file has megabyte lines; measuring them every frame is slow
+			if r := []rune(it.code); len(r) > pickMaxCode {
+				it.code = string(r[:pickMaxCode])
+			}
 		}
 		p.items = append(p.items, it)
 	}
@@ -97,14 +105,24 @@ func newPickList(noun string, locs []lsp.Location, code []string, sel int) *pick
 	return p
 }
 
-// key handles one keystroke: Up/Down move, Enter chooses, anything else
-// closes. It returns the chosen item (nil if none) and whether the list closed.
+// key handles one keystroke: Up/Down/PgUp/PgDn/Home/End move, Enter chooses,
+// anything else closes. It returns the chosen item (nil if none) and whether
+// the list closed.
 func (p *pickList) key(stroke string) (*pickItem, bool) {
+	last := len(p.items) - 1
 	switch stroke {
 	case "up":
 		p.sel = max(0, p.sel-1)
 	case "down":
-		p.sel = min(len(p.items)-1, p.sel+1)
+		p.sel = min(last, p.sel+1)
+	case "pgup":
+		p.sel = max(0, p.sel-p.maxRows())
+	case "pgdown":
+		p.sel = min(last, p.sel+p.maxRows())
+	case "home":
+		p.sel = 0
+	case "end":
+		p.sel = last
 	case "enter":
 		return &p.items[p.sel], true
 	default:

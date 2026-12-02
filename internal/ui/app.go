@@ -54,7 +54,7 @@ type Model struct {
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
-	pick         *pickList     // open pick list (several definitions); nil when closed
+	pick         *pickList     // open pick list (F12 or Shift+F12 results); nil when closed
 	back, fwd    []place       // navigation history (Alt+Left / Alt+Right)
 
 	focus      focus

@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"vsgo/internal/buffer"
 	"vsgo/internal/lsp"
 )
 
@@ -116,40 +117,81 @@ func (m *Model) applyReferences(msg referencesMsg) {
 	case len(msg.locs) == 0:
 		m.status = "no references found"
 	default:
-		locs := m.sortReferences(msg.locs)
-		code := make([]string, len(locs))
-		for i, l := range locs {
-			code[i] = m.codeLine(l, msg.disk)
-		}
+		keys := newPathKeys()
+		refs := m.sortReferences(msg.locs, keys)
+		code := m.codeLines(refs, msg.disk, keys)
 		m.status = ""
 		m.endCompletion() // a pick list and a completion session never coexist
 		m.awaitingPaste = false
-		m.pick = newPickList("reference", locs, code, m.preselect(locs))
+		m.pick = newPickList("reference", refs.locs(), code, m.preselect(refs))
 		m.fitPick()
 	}
 }
 
-// inActiveFile reports whether l is in the file being edited.
-func (m *Model) inActiveFile(l lsp.Location) bool {
-	return strings.HasPrefix(l.URI, "file:") && lsp.SamePath(lsp.URIToPath(l.URI), m.buf.Path)
+// pathKey canonicalizes a path for comparison (a file system round trip,
+// hundreds of microseconds on Windows). Tests replace it to count calls.
+var pathKey = lsp.PathKey
+
+// pathKeys memoizes pathKey: Update must not canonicalize a path twice, or a
+// list of hundreds of references freezes the editor.
+type pathKeys map[string]string
+
+func newPathKeys() pathKeys { return pathKeys{} }
+
+func (k pathKeys) of(path string) string {
+	key, ok := k[path]
+	if !ok {
+		key = pathKey(path)
+		k[path] = key
+	}
+	return key
 }
 
-// sortReferences orders locs: the active file first, then by path, line and
-// character. The input is left alone.
-func (m *Model) sortReferences(locs []lsp.Location) []lsp.Location {
-	out := slices.Clone(locs)
-	slices.SortStableFunc(out, func(a, b lsp.Location) int {
-		ain, bin := m.inActiveFile(a), m.inActiveFile(b)
-		if ain != bin {
-			if ain {
+// refEntry is a location with the facts the sort, the preselection and the
+// code lookup need, each computed once.
+type refEntry struct {
+	loc    lsp.Location
+	path   string // as in the URI; only meaningful for a file
+	key    string // canonical comparison key; the URI itself for a non-file
+	file   bool
+	active bool // in the file being edited
+}
+
+type refList []refEntry
+
+func (r refList) locs() []lsp.Location {
+	out := make([]lsp.Location, len(r))
+	for i, e := range r {
+		out[i] = e.loc
+	}
+	return out
+}
+
+// sortReferences orders locs: the active file first, then by canonical path,
+// line and character. The input is left alone.
+func (m *Model) sortReferences(locs []lsp.Location, keys pathKeys) refList {
+	active := keys.of(m.buf.Path)
+	out := make(refList, len(locs))
+	for i, l := range locs {
+		e := refEntry{loc: l, key: l.URI, file: strings.HasPrefix(l.URI, "file:")}
+		if e.file {
+			e.path = lsp.URIToPath(l.URI)
+			e.key = keys.of(e.path)
+			e.active = e.key == active
+		}
+		out[i] = e
+	}
+	slices.SortStableFunc(out, func(a, b refEntry) int {
+		if a.active != b.active {
+			if a.active {
 				return -1
 			}
 			return 1
 		}
 		return cmp.Or(
-			cmp.Compare(lsp.URIToPath(a.URI), lsp.URIToPath(b.URI)),
-			cmp.Compare(a.Range.Start.Line, b.Range.Start.Line),
-			cmp.Compare(a.Range.Start.Character, b.Range.Start.Character),
+			cmp.Compare(a.key, b.key),
+			cmp.Compare(a.loc.Range.Start.Line, b.loc.Range.Start.Line),
+			cmp.Compare(a.loc.Range.Start.Character, b.loc.Range.Start.Character),
 		)
 	})
 	return out
@@ -158,41 +200,47 @@ func (m *Model) sortReferences(locs []lsp.Location) []lsp.Location {
 // preselect picks the entry to start on: the first one in the active file
 // whose range holds the cursor (end inclusive, so a cursor right after the
 // word counts), else the first in the active file at or after the cursor,
-// else the first entry. locs is sorted, the active file first.
-func (m *Model) preselect(locs []lsp.Location) int {
+// else the first entry. refs is sorted, the active file first.
+func (m *Model) preselect(refs refList) int {
 	cur := lsp.Position{Line: m.cur.Line, Character: lsp.RuneColToUTF16(m.buf.Line(m.cur.Line), m.cur.Col)}
 	before := func(a, b lsp.Position) bool { return a.Line < b.Line || a.Line == b.Line && a.Character < b.Character }
-	for i, l := range locs {
-		if m.inActiveFile(l) && !before(cur, l.Range.Start) && !before(l.Range.End, cur) {
+	for i, e := range refs {
+		if e.active && !before(cur, e.loc.Range.Start) && !before(e.loc.Range.End, cur) {
 			return i
 		}
 	}
-	for i, l := range locs {
-		if m.inActiveFile(l) && !before(l.Range.Start, cur) {
+	for i, e := range refs {
+		if e.active && !before(e.loc.Range.Start, cur) {
 			return i
 		}
 	}
 	return 0
 }
 
-// codeLine is the source line of l: from the buffer if a tab has the file
-// open (its unsaved text is what the user sees), else from disk. "" when the
-// line does not exist or the file could not be read.
-func (m *Model) codeLine(l lsp.Location, disk map[string][]string) string {
-	if !strings.HasPrefix(l.URI, "file:") {
-		return ""
-	}
-	path, line := lsp.URIToPath(l.URI), l.Range.Start.Line
+// codeLines is the source line of each entry: from the buffer if a tab has the
+// file open (its unsaved text is what the user sees), else from disk. "" when
+// the line does not exist or the file could not be read. The tabs are looked up
+// here, not in the command, because they may change while the request runs.
+func (m *Model) codeLines(refs refList, disk map[string][]string, keys pathKeys) []string {
+	open := map[string]*buffer.Buffer{} // key -> buffer of the first tab with that file
 	for _, t := range m.tabs {
-		if lsp.SamePath(t.buf.Path, path) {
-			if line < 0 || line >= t.buf.LineCount() {
-				return ""
-			}
-			return string(t.buf.Line(line))
+		if k := keys.of(t.buf.Path); open[k] == nil {
+			open[k] = t.buf
 		}
 	}
-	if lines := disk[path]; line >= 0 && line < len(lines) {
-		return lines[line]
+	code := make([]string, len(refs))
+	for i, e := range refs {
+		if !e.file {
+			continue
+		}
+		line := e.loc.Range.Start.Line
+		if b := open[e.key]; b != nil {
+			if line >= 0 && line < b.LineCount() {
+				code[i] = string(b.Line(line))
+			}
+		} else if lines := disk[e.path]; line >= 0 && line < len(lines) {
+			code[i] = lines[line]
+		}
 	}
-	return ""
+	return code
 }
