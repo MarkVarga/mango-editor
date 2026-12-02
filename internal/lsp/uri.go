@@ -30,9 +30,24 @@ func URIToPath(uri string) string {
 	return filepath.FromSlash(p)
 }
 
+// Canonical returns the absolute path with symlinks resolved and, on Windows,
+// 8.3 short names (C:\Users\MARK~1.VAR) expanded to long names. Servers such
+// as gopls only see long names, so every path sent to them goes through here.
+// Paths that don't exist come back as plain absolute paths.
+func Canonical(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
+}
+
 // SamePath reports whether a and b name the same file (case-insensitive on Windows).
 func SamePath(a, b string) bool {
-	a, b = filepath.Clean(a), filepath.Clean(b)
+	a, b = Canonical(a), Canonical(b)
 	if runtime.GOOS == "windows" {
 		return strings.EqualFold(a, b)
 	}

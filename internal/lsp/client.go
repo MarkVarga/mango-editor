@@ -1,0 +1,298 @@
+package lsp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+)
+
+const diagnosticsBuffer = 64
+
+// ErrServerExited is returned for requests made after the server process ended.
+var ErrServerExited = errors.New("language server exited")
+
+// Client talks to one language server process over stdio.
+type Client struct {
+	Name string
+
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	log   *os.File
+
+	writeMu sync.Mutex
+	mu      sync.Mutex
+	nextID  int
+	pending map[int]chan response
+
+	diags chan PublishDiagnosticsParams
+	done  chan struct{} // closed after the process has exited
+}
+
+type response struct {
+	result json.RawMessage
+	err    error
+}
+
+type envelope struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+// Start launches exe, performs the initialize handshake and returns a ready client.
+func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*Client, error) {
+	root := Canonical(rootDir)
+	cmd := exec.Command(exe, spec.Args...)
+	cmd.Dir = root
+	logFile, err := os.Create(filepath.Join(os.TempDir(), "vsgo-lsp-"+spec.Name+".log"))
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stderr = logFile
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		logFile.Close()
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		logFile.Close()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		logFile.Close()
+		return nil, err
+	}
+	c := &Client{
+		Name:    spec.Name,
+		cmd:     cmd,
+		stdin:   stdin,
+		log:     logFile,
+		pending: map[int]chan response{},
+		diags:   make(chan PublishDiagnosticsParams, diagnosticsBuffer),
+		done:    make(chan struct{}),
+	}
+	go c.readLoop(bufio.NewReader(stdout))
+
+	rootURI := PathToURI(root)
+	_, err = c.request(ctx, "initialize", map[string]any{
+		"processId": os.Getpid(),
+		"rootUri":   rootURI,
+		"workspaceFolders": []map[string]string{
+			{"uri": rootURI, "name": filepath.Base(root)},
+		},
+		"capabilities": map[string]any{
+			"textDocument": map[string]any{
+				"publishDiagnostics": map[string]any{},
+				"synchronization":    map[string]any{"didSave": true},
+			},
+			"workspace": map[string]any{"configuration": true, "workspaceFolders": true},
+		},
+	})
+	if err != nil {
+		c.kill()
+		return nil, fmt.Errorf("%s initialize: %w", spec.Name, err)
+	}
+	// A server that dies right after initialize is reported through the
+	// closed Diagnostics channel, not here.
+	_ = c.notify("initialized", map[string]any{})
+	return c, nil
+}
+
+func (c *Client) readLoop(r *bufio.Reader) {
+	defer func() {
+		close(c.diags)
+		c.cmd.Wait()
+		c.log.Close()
+		c.mu.Lock()
+		for id, ch := range c.pending {
+			ch <- response{err: ErrServerExited}
+			delete(c.pending, id)
+		}
+		c.mu.Unlock()
+		close(c.done)
+	}()
+	for {
+		body, err := ReadMessage(r)
+		if err != nil {
+			return
+		}
+		var m envelope
+		if json.Unmarshal(body, &m) != nil {
+			continue
+		}
+		switch {
+		case m.Method != "" && len(m.ID) > 0:
+			c.answerServerRequest(m)
+		case m.Method == "textDocument/publishDiagnostics":
+			var p PublishDiagnosticsParams
+			if json.Unmarshal(m.Params, &p) == nil {
+				c.pushDiagnostics(p)
+			}
+		case m.Method == "" && len(m.ID) > 0:
+			id, err := strconv.Atoi(string(m.ID))
+			if err != nil {
+				continue
+			}
+			c.mu.Lock()
+			ch := c.pending[id]
+			delete(c.pending, id)
+			c.mu.Unlock()
+			if ch == nil {
+				continue
+			}
+			if m.Error != nil {
+				ch <- response{err: fmt.Errorf("%s (code %d)", m.Error.Message, m.Error.Code)}
+			} else {
+				ch <- response{result: m.Result}
+			}
+		}
+	}
+}
+
+// pushDiagnostics never blocks the reader: when the buffer is full the oldest entry is dropped.
+func (c *Client) pushDiagnostics(p PublishDiagnosticsParams) {
+	for {
+		select {
+		case c.diags <- p:
+			return
+		default:
+			select {
+			case <-c.diags:
+			default:
+			}
+		}
+	}
+}
+
+// answerServerRequest replies to requests a server sends us. Unanswered,
+// servers such as gopls wait forever.
+func (c *Client) answerServerRequest(m envelope) {
+	var result any
+	if m.Method == "workspace/configuration" {
+		var p struct {
+			Items []json.RawMessage `json:"items"`
+		}
+		json.Unmarshal(m.Params, &p)
+		result = make([]any, len(p.Items))
+	}
+	c.write(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+func (c *Client) write(v any) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return WriteMessage(c.stdin, v)
+}
+
+func (c *Client) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	ch := make(chan response, 1)
+	c.mu.Lock()
+	if c.Exited() {
+		c.mu.Unlock()
+		return nil, ErrServerExited
+	}
+	c.nextID++
+	id := c.nextID
+	c.pending[id] = ch
+	c.mu.Unlock()
+	if err := c.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return nil, err
+	}
+	select {
+	case r := <-ch:
+		return r.result, r.err
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+func (c *Client) notify(method string, params any) error {
+	if c.Exited() {
+		return ErrServerExited
+	}
+	return c.write(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+}
+
+// DidOpen tells the server a document was opened.
+func (c *Client) DidOpen(path, languageID string, version int, text string) error {
+	return c.notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{
+			"uri": PathToURI(Canonical(path)), "languageId": languageID, "version": version, "text": text,
+		},
+	})
+}
+
+// DidChange sends the full new text of a document.
+func (c *Client) DidChange(path string, version int, text string) error {
+	return c.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": PathToURI(Canonical(path)), "version": version},
+		"contentChanges": []map[string]any{{"text": text}},
+	})
+}
+
+// DidSave tells the server a document was saved.
+func (c *Client) DidSave(path string) error {
+	return c.notify("textDocument/didSave", map[string]any{
+		"textDocument": map[string]any{"uri": PathToURI(Canonical(path))},
+	})
+}
+
+// Diagnostics delivers published diagnostics; it is closed when the server exits.
+func (c *Client) Diagnostics() <-chan PublishDiagnosticsParams { return c.diags }
+
+// Exited reports whether the server process has ended.
+func (c *Client) Exited() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// Shutdown asks the server to stop and kills it if it has not exited within 2s
+// (or when ctx ends, whichever is first).
+func (c *Client) Shutdown(ctx context.Context) error {
+	if c.Exited() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	c.request(ctx, "shutdown", nil)
+	c.notify("exit", nil)
+	c.stdin.Close()
+	select {
+	case <-c.done:
+	case <-ctx.Done():
+		c.kill()
+	}
+	return nil
+}
+
+func (c *Client) kill() {
+	if c.cmd.Process != nil {
+		c.cmd.Process.Kill()
+	}
+	<-c.done
+}

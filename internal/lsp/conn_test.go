@@ -3,6 +3,7 @@ package lsp
 import (
 	"bufio"
 	"bytes"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -60,5 +61,19 @@ func TestPathToURIWindows(t *testing.T) {
 	b := URIToPath("file:///C:/Work/x.go")
 	if !SamePath(a, b) || !SamePath(b, `C:\Work\x.go`) {
 		t.Fatalf("not same: %q %q", a, b)
+	}
+}
+
+func TestSamePathShortName(t *testing.T) {
+	short := t.TempDir()
+	if runtime.GOOS != "windows" || !strings.Contains(short, "~") {
+		t.Skip("needs a Windows 8.3 short temp path")
+	}
+	long, err := filepath.EvalSymlinks(short)
+	if err != nil || long == short {
+		t.Skipf("no long form: %v", err)
+	}
+	if !SamePath(short, long) {
+		t.Fatalf("SamePath(%q, %q) = false", short, long)
 	}
 }

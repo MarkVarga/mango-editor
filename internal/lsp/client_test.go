@@ -1,0 +1,165 @@
+package lsp_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"vsgo/internal/lsp"
+	"vsgo/internal/lsp/lsptest"
+)
+
+func TestMain(m *testing.M) {
+	lsptest.MaybeRun()
+	os.Exit(m.Run())
+}
+
+var fakeSpec = lsp.ServerSpec{Name: "fake", Command: "fake", LanguageID: "go"}
+
+func startFake(t *testing.T, mode string) (*lsp.Client, string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv(lsptest.EnvVar, mode)
+	t.Setenv(lsptest.ConfigReplyFile, filepath.Join(dir, "cfg.json"))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, os.Args[0], fakeSpec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		c.Shutdown(ctx)
+	})
+	return c, dir
+}
+
+func TestInitializeAndDiagnostics(t *testing.T) {
+	c, dir := startFake(t, "ok")
+	path := filepath.Join(dir, "a.go")
+	if err := c.DidOpen(path, "go", 1, "package a"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-c.Diagnostics():
+		if !lsp.SamePath(lsp.URIToPath(p.URI), path) {
+			t.Fatalf("uri %s is not %s", p.URI, path)
+		}
+		if len(p.Diagnostics) != 1 || p.Diagnostics[0].Message != lsptest.DiagnosticMessage {
+			t.Fatalf("diagnostics = %+v", p.Diagnostics)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no diagnostics")
+	}
+}
+
+func TestAnswersServerRequests(t *testing.T) {
+	c, dir := startFake(t, "ok")
+	// The didOpen round trip guarantees the server has processed our reply to cfg1.
+	c.DidOpen(filepath.Join(dir, "a.go"), "go", 1, "")
+	<-c.Diagnostics()
+	got, err := os.ReadFile(filepath.Join(dir, "cfg.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ReplaceAll(string(got), " ", "") != "[null,null]" {
+		t.Fatalf("configuration reply = %s", got)
+	}
+}
+
+func TestServerExitClosesChannel(t *testing.T) {
+	c, _ := startFake(t, "crash")
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-c.Diagnostics():
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("channel not closed after server exit")
+		}
+	}
+}
+
+func TestShutdownStopsProcess(t *testing.T) {
+	c, _ := startFake(t, "ok")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := c.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("shutdown too slow")
+	}
+	if !c.Exited() {
+		t.Fatal("process still running")
+	}
+}
+
+func TestForFileTable(t *testing.T) {
+	s, ok := lsp.ForFile("x/a.go")
+	if !ok || s.Command != "gopls" || s.LanguageID != "go" {
+		t.Fatalf(".go -> %+v %v", s, ok)
+	}
+	s, ok = lsp.ForFile("App.TSX")
+	if !ok || s.Command != "typescript-language-server" || s.LanguageID != "typescriptreact" ||
+		len(s.Args) != 1 || s.Args[0] != "--stdio" {
+		t.Fatalf(".tsx -> %+v %v", s, ok)
+	}
+	if _, ok := lsp.ForFile("notes.txt"); ok {
+		t.Fatal(".txt should have no server")
+	}
+}
+
+func TestResolveMissing(t *testing.T) {
+	_, err := lsp.Resolve(lsp.ServerSpec{Name: "x", Command: "vsgo-no-such-server"})
+	if !errors.Is(err, lsp.ErrNotInstalled) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestGoplsIntegration(t *testing.T) {
+	spec, _ := lsp.ForFile("a.go")
+	exe, err := lsp.Resolve(spec)
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644)
+	src := "package main\n\nfunc main() { x := 1 }\n"
+	path := filepath.Join(dir, "main.go")
+	os.WriteFile(path, []byte(src), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, exe, spec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown(context.Background())
+	if err := c.DidOpen(path, "go", 1, src); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case p, ok := <-c.Diagnostics():
+			if !ok {
+				t.Fatal("gopls exited")
+			}
+			for _, d := range p.Diagnostics {
+				if strings.Contains(d.Message, "x") {
+					return
+				}
+			}
+		case <-ctx.Done():
+			t.Fatal("no diagnostic about x within 20s")
+		}
+	}
+}
