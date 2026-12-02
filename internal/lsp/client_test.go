@@ -216,3 +216,27 @@ func TestForFileMasonPackages(t *testing.T) {
 		}
 	}
 }
+
+func TestDidCloseSent(t *testing.T) {
+	c, dir := startFake(t, "ok")
+	path := filepath.Join(dir, "a.go")
+	if err := c.DidOpen(path, "go", 1, "package a"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-c.Diagnostics():
+	case <-time.After(5 * time.Second):
+		t.Fatal("no diagnostics after didOpen")
+	}
+	if err := c.DidClose(path); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-c.Diagnostics(): // the fake server clears a closed file's diagnostics
+		if !lsp.SamePath(lsp.URIToPath(p.URI), path) || len(p.Diagnostics) != 0 {
+			t.Fatalf("after didClose: %s %+v", p.URI, p.Diagnostics)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server never saw didClose")
+	}
+}

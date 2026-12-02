@@ -169,14 +169,21 @@ func (lm *lspManager) stop(clients []*lsp.Client) {
 	wg.Wait()
 }
 
-// syncLSP brings the server for the open buffer up to date: starts it,
-// sends didOpen once per opened file, then didChange whenever the buffer
-// version moved. Called after every Update.
+// syncLSP brings the servers up to date with every open tab: starts each
+// tab's server, sends didOpen once per tab, then didChange whenever that
+// tab's buffer version moved. Called after every Update.
 func (m *Model) syncLSP() tea.Cmd {
-	if m.buf == nil {
-		return nil
+	var cmds []tea.Cmd
+	for _, t := range m.tabs {
+		if c := m.syncTab(t); c != nil {
+			cmds = append(cmds, c)
+		}
 	}
-	spec, ok := lsp.ForFile(m.buf.Path)
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) syncTab(t *tab) tea.Cmd {
+	spec, ok := lsp.ForFile(t.buf.Path)
 	if !ok {
 		return nil
 	}
@@ -201,14 +208,26 @@ func (m *Model) syncLSP() tea.Cmd {
 		return nil
 	}
 	switch {
-	case !m.lspSynced:
-		c.DidOpen(m.buf.Path, spec.LanguageID, m.buf.Version, m.buf.Text())
-		m.lspSynced, m.lspVersion = true, m.buf.Version
-	case m.lspVersion != m.buf.Version:
-		c.DidChange(m.buf.Path, m.buf.Version, m.buf.Text())
-		m.lspVersion = m.buf.Version
+	case !t.lspSynced:
+		c.DidOpen(t.buf.Path, spec.LanguageID, t.buf.Version, t.buf.Text())
+		t.lspSynced, t.lspVersion = true, t.buf.Version
+	case t.lspVersion != t.buf.Version:
+		c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
+		t.lspVersion = t.buf.Version
 	}
 	return nil
+}
+
+// closeLSP tells t's server the file was closed and forgets its diagnostics.
+func (m *Model) closeLSP(t *tab) {
+	delete(m.lsp.diags, t.bufKey)
+	spec, ok := lsp.ForFile(t.buf.Path)
+	if !ok || !t.lspSynced {
+		return
+	}
+	if c := m.lsp.clients[spec.Name]; c != nil && !c.Exited() {
+		c.DidClose(t.buf.Path)
+	}
 }
 
 func (m *Model) notifySaved() {
@@ -217,7 +236,7 @@ func (m *Model) notifySaved() {
 		return
 	}
 	if c := m.lsp.clients[spec.Name]; c != nil && m.lspSynced && !c.Exited() {
-		m.syncLSP() // didChange must precede didSave
+		m.syncTab(m.tab) // didChange must precede didSave
 		c.DidSave(m.buf.Path)
 	}
 }

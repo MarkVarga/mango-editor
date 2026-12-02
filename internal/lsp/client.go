@@ -319,6 +319,13 @@ func (c *Client) DidSave(path string) error {
 	})
 }
 
+// DidClose tells the server a document was closed.
+func (c *Client) DidClose(path string) error {
+	return c.notify("textDocument/didClose", map[string]any{
+		"textDocument": map[string]any{"uri": PathToURI(Canonical(path))},
+	})
+}
+
 // Diagnostics delivers published diagnostics; it is closed when the server exits.
 func (c *Client) Diagnostics() <-chan PublishDiagnosticsParams { return c.diags }
 

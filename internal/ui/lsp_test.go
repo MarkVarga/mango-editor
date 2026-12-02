@@ -220,3 +220,80 @@ func TestQuitDoesNotShareClientMap(t *testing.T) {
 	}
 	<-done
 }
+
+// step is one stage of pumpScript: once when holds, act runs on the model.
+type step struct {
+	when func(Model) bool
+	act  func(Model) (Model, tea.Cmd)
+}
+
+// pumpScript is pumpUntil with actions in between, all in ONE message loop,
+// so no command started earlier is orphaned (its message would be lost).
+func pumpScript(t *testing.T, m Model, cmd tea.Cmd, steps ...step) Model {
+	t.Helper()
+	msgs := make(chan tea.Msg, 64)
+	launch := func(c tea.Cmd) {
+		if c != nil {
+			go func() { msgs <- c() }()
+		}
+	}
+	launch(cmd)
+	deadline := time.After(5 * time.Second)
+	for len(steps) > 0 {
+		if steps[0].when(m) {
+			var c tea.Cmd
+			if steps[0].act != nil {
+				m, c = steps[0].act(m)
+			}
+			launch(c)
+			steps = steps[1:]
+			continue
+		}
+		select {
+		case msg := <-msgs:
+			switch msg := msg.(type) {
+			case nil, tea.QuitMsg:
+			case tea.BatchMsg:
+				for _, c := range msg {
+					launch(c)
+				}
+			default:
+				next, c := m.Update(msg)
+				m = next.(Model)
+				launch(c)
+			}
+		case <-deadline:
+			t.Fatalf("step %d not reached within 5s; status=%q", len(steps), m.status)
+		}
+	}
+	return m
+}
+
+func TestCloseTabSendsDidClose(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"a.go": "x"})
+	withFakeServer(t, m, "ok")
+	m, cmd := openViaTree(t, m, "a.go")
+	key_ := m.bufKey
+	m = pumpScript(t, m, cmd,
+		step{when: func(m Model) bool { return len(m.lsp.diags[key_]) > 0 }, act: func(m Model) (Model, tea.Cmd) {
+			next, c := m.Update(key("ctrl+w"))
+			return next.(Model), c
+		}},
+		step{when: func(m Model) bool {
+			d, ok := m.lsp.diags[key_]
+			return len(m.tabs) == 0 && ok && len(d) == 0 // the fake server answers didClose with empty diagnostics
+		}},
+	)
+}
+
+func TestLateServerSyncsAllTabs(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x", "b.go": "y"})
+	withFakeServer(t, m, "slowinit")
+	m, cmd := openViaTree(t, m, "a.go")                            // starts the server
+	if err := m.OpenFile(filepath.Join(dir, "b.go")); err != nil { // opened before the server is ready
+		t.Fatal(err)
+	}
+	m = pumpUntil(t, m, cmd, func(m Model) bool {
+		return len(m.lsp.diags[m.tabs[0].bufKey]) > 0 && len(m.lsp.diags[m.tabs[1].bufKey]) > 0
+	})
+}

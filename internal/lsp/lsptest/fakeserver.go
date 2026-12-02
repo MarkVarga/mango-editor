@@ -88,6 +88,15 @@ func run(mode string) {
 					Severity: lsp.SeverityError,
 					Message:  DiagnosticMessage,
 				}}}})
+		case m.Method == "textDocument/didClose": // like real servers: clear the file's diagnostics
+			var p struct {
+				TextDocument struct {
+					URI string `json:"uri"`
+				} `json:"textDocument"`
+			}
+			json.Unmarshal(m.Params, &p)
+			send(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+				"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{}}})
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
