@@ -68,3 +68,24 @@ func (in *Installer) Installed(pkg, bin string) (string, bool) // reads receipt
 
 ### Task 6: Real-world check
 - [ ] Throwaway program: install lua-language-server (github zip) and pyright (npm) into a temp root for real, start each with `lsp.Start`, confirm `initialize` succeeds. Not committed.
+
+---
+
+## Changes during implementation (2026-12-02)
+
+- **Task 4:** no `lsp.InstalledLookup` global. `ui.lspManager.find` checks PATH and Go's bin folder, then the installer's receipts (same order, no package-level state).
+- **Prompt keys:** Ctrl+R installs, Esc dismisses (Alt+I/Alt+N type dead-key characters in macOS terminals by default). Ctrl+R first re-checks whether another window installed the server meanwhile.
+- **Install layout:** each install goes to `Root/<name>/<version>-<random>/`; `receipt.json` names that folder and is replaced atomically (with a short retry for Windows sharing violations). Previous folders are never deleted automatically: a running server may still use one, and on Windows a half-deleted folder breaks it.
+- **Process trees:** new package `internal/proc`. Cancelling an install or stopping a server stops every child process (Windows `taskkill /T`; Unix process groups).
+- **Containment:** unpack folder, executable path and archive entries must pass `filepath.IsLocal` (also rejects Windows device names).
+- **Python:** `python3`/`python` (Unix) and `python`/`py -3`/`python3` (Windows), each verified to run as Python 3.
+- **Status bar:** install failures are fitted to the width so the log path stays visible.
+- **Extra template:** `{{source.asset.file}}`.
+
+### Deferred (from the final review)
+- No size cap on downloads/extraction (decompression bomb fills the disk before failing; cleanup frees it).
+- `.cmd` argument quoting: a profile path or registry value containing `&`, `%` or `^` is interpreted by cmd.exe when npm runs.
+- No retry of a failed install within a session (restart VsGo to retry).
+- The prompt appears even when no download exists for the platform (e.g. lua/clangd on windows/arm64); Ctrl+R then fails with "no download".
+- json-lsp, css-lsp and html-lsp each install vscode-langservers-extracted separately.
+- Go ignores the Windows system proxy (PAC); behind such a proxy downloads fail.
