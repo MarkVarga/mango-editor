@@ -170,3 +170,18 @@
 - [ ] **Step 3: Cross-compile** all six; `go vet ./...` — no output.
 - [ ] **Step 4: Linux suite** in Docker — all ok; `-race` on Windows — ok.
 - [ ] **Step 5: Build** `go build -o vsgo.exe ./cmd/vsgo`; **commit** `docs: completion in the first-slice spec; real gopls completion test`.
+
+## Deferred findings (after the final review, 2026-12-02)
+Left on purpose; none loses user text. Fix when touching the area.
+- Auto-open after string literals (`closesString` heuristic): Python literals with escapes, `%` or f-string parts (`"\n".join`, `"%s".format`, `f"{x}".`) and TS template literals do not auto-open after `.`; Go `"ab\"` and Python `"a""` (still open) do. Suggested fix: mark the lone-quote Error token on the Span and accept any string span whose last rune is the quote at that column.
+- The on-demand one-line lex (used while spans are stale) has no context from earlier lines: the closing line of a multi-line raw string/template blocks word-start auto-open while typing fast.
+- The lone-quote string rule applies to every Chroma lexer, not only Go.
+- A manual session's re-ask for an incomplete list that comes back empty and complete shows `no suggestions` while typing.
+- An incomplete reply arriving after the word changed is not re-asked until the next key.
+- `ctrl+h` ends a visible list (the repo maps `ctrl+h` to word-delete); recheck if a terminal sends 0x08 for plain Backspace.
+- `fitRunes` measures per rune, the rest per string (`StringWidth`): ZWJ / VS16 labels may be cut a cell early or late (lines stay clamped).
+- Editors of 3 rows or fewer: the box (min 1 row + borders) may cover the cursor row; hover refuses to open there.
+- `shiftCursor` (resolve) computes each edit from the original cursor column: two resolve edits on the cursor line before the cursor shift wrongly (imports never do this).
+- A resolve reply after a tab switch is dropped with `import not added: file changed` although only the tab changed; could apply to that tab's buffer when its version matches.
+- `Model.insertText` (keys.go) duplicates `cleanInsert`'s newline/control filtering from complete_edit.go.
+- Test gaps: extra edit after the main edit; main range ending on another line than the cursor; `shiftCursor` with an edit below the cursor.
