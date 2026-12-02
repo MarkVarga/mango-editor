@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -221,4 +222,59 @@ func TestDefinitionTimeout(t *testing.T) {
 		step{when: func(Model) bool { return true }, act: pressAct("f12")},
 		step{when: func(m Model) bool { return m.status == "definition failed: timed out" }},
 	)
+}
+
+// f12Reply presses F12 and returns the server's reply without delivering it.
+func f12Reply(t *testing.T, m Model) (Model, definitionMsg) {
+	t.Helper()
+	next, c := m.Update(key("f12"))
+	m = next.(Model)
+	ch := make(chan tea.Msg, 1)
+	go func() { ch <- c() }()
+	select {
+	case msg := <-ch:
+		return m, msg.(definitionMsg)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reply")
+	}
+	return m, definitionMsg{}
+}
+
+func TestReplyAfterLeavingAndReturningIgnored(t *testing.T) {
+	m, dir, cmd := defModel(t, "one", nil)
+	m = pumpScript(t, m, cmd, step{when: ready})
+	if err := m.OpenFile(filepath.Join(dir, "other.go")); err != nil {
+		t.Fatal(err)
+	}
+	m = press(t, m, "ctrl+pgup") // back to a.go, cursor (0,0)
+	m, reply := f12Reply(t, m)
+	m = press(t, m, "ctrl+pgdown", "ctrl+pgup")
+	next, _ := m.Update(reply)
+	if got := next.(Model).cur; got != (buffer.Pos{}) {
+		t.Fatalf("jumped after leaving the tab: %v", got)
+	}
+}
+
+func TestReplyWhileInTreeIgnored(t *testing.T) {
+	m, _, cmd := defModel(t, "one", nil)
+	m = pumpScript(t, m, cmd, step{when: ready})
+	m, reply := f12Reply(t, m)
+	m = press(t, m, "ctrl+b")
+	next, _ := m.Update(reply)
+	m = next.(Model)
+	if m.focus != focusTree || m.cur != (buffer.Pos{}) {
+		t.Fatalf("focus=%v cur=%v", m.focus, m.cur)
+	}
+}
+
+func TestReplyAfterHistoryMoveIgnored(t *testing.T) {
+	m, _, cmd := defModel(t, "one", nil)
+	m = pumpScript(t, m, cmd, step{when: ready})
+	m.back = []place{{path: m.buf.Path}} // a history entry at the very same spot
+	m, reply := f12Reply(t, m)
+	m = press(t, m, "alt+left")
+	next, _ := m.Update(reply)
+	if got := next.(Model).cur; got != (buffer.Pos{}) {
+		t.Fatalf("jumped after a history move: %v", got)
+	}
 }

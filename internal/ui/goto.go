@@ -67,7 +67,7 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 		return
 	}
 	m.defSeq++ // answered: nothing else may use this request
-	if w := m.defWant; w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur {
+	if w := m.defWant; w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur || m.focus != focusEditor {
 		if m.status == defWaiting {
 			m.status = ""
 		}
@@ -83,6 +83,8 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 	case len(msg.locs) > 1:
 		m.status = ""
 		m.pick = newPickList(msg.locs)
+		m.awaitingPaste = false // a late clipboard answer must not land behind the list
+		m.fitPick()
 	default:
 		m.status = ""
 		m.jumpToLocation(msg.locs[0])

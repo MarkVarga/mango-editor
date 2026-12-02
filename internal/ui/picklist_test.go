@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"vsgo/internal/buffer"
@@ -121,5 +122,52 @@ func TestPickListKeepsWidthOverWideRunes(t *testing.T) {
 				t.Fatalf("line %d is %d cells: %q", i, got, l)
 			}
 		}
+	}
+}
+
+func TestPickListBlocksPaste(t *testing.T) {
+	m := openManyPick(t)
+	before := m.buf.Text()
+	next, _ := m.Update(tea.PasteMsg{Content: "ZZZ"})
+	m = next.(Model)
+	if m.buf.Text() != before || m.pick != nil {
+		t.Fatalf("paste with list open: pick=%v text=%q", m.pick != nil, m.buf.Text())
+	}
+}
+
+func TestPickListCancelsPendingClipboard(t *testing.T) {
+	// Ctrl+V asked the terminal for its clipboard; F12 supersedes it. The
+	// late answer must not paste, whether it arrives while the list is open
+	// or after it was closed.
+	for _, closeFirst := range []bool{false, true} {
+		m, _, cmd := defModel(t, "many", nil)
+		m = pumpScript(t, m, cmd,
+			step{when: ready, act: func(m Model) (Model, tea.Cmd) {
+				m.awaitingPaste = true
+				return pressAct("f12")(m)
+			}},
+			step{when: func(m Model) bool { return m.pick != nil }},
+		)
+		before := m.buf.Text()
+		if closeFirst {
+			m = press(t, m, "esc")
+		}
+		m = update(t, m, tea.ClipboardMsg{Content: "late", Selection: 'c'})
+		if m.buf.Text() != before {
+			t.Fatalf("closeFirst=%v: late clipboard pasted: %q", closeFirst, m.buf.Text())
+		}
+	}
+}
+
+func TestPickListFitsShortEditor(t *testing.T) {
+	m := openManyPick(t)
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 5})
+	v := viewText(m)
+	if !strings.Contains(v, "┌") || !strings.Contains(v, "└") {
+		t.Fatalf("box cut off:\n%s", v)
+	}
+	m = press(t, m, "down")
+	if !strings.Contains(viewText(m), "> other.go:4") {
+		t.Fatalf("selected item not visible:\n%s", viewText(m))
 	}
 }

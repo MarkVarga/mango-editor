@@ -90,6 +90,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.scrollToCursor()
+		m.fitPick()
 		return m, nil
 	case highlightMsg:
 		for _, t := range m.tabs { // the tab may be in the background by now
@@ -104,12 +105,19 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
+		if m.pick != nil { // the pick list is modal: a paste closes it like any other key
+			m.pick = nil
+			return m, nil
+		}
 		return m, m.paste(msg.Content)
 	case tea.ClipboardMsg: // the terminal's answer to our OSC 52 read
 		if !m.awaitingPaste {
 			return m, nil // never insert clipboard content nobody asked for
 		}
 		m.awaitingPaste = false
+		if m.pick != nil {
+			return m, nil
+		}
 		return m, m.paste(msg.Content)
 	}
 	return m, nil

@@ -28,6 +28,34 @@ type pickList struct {
 	title    string
 	items    []pickItem
 	sel, top int // selected item, first visible item
+	rows     int // visible item rows; 0 = pickMaxRows
+}
+
+func (p *pickList) maxRows() int {
+	if p.rows > 0 {
+		return p.rows
+	}
+	return pickMaxRows
+}
+
+// scrollToSel keeps the selected item inside the visible rows.
+func (p *pickList) scrollToSel() {
+	if p.sel < p.top {
+		p.top = p.sel
+	}
+	if p.sel >= p.top+p.maxRows() {
+		p.top = p.sel - p.maxRows() + 1
+	}
+}
+
+// fitPick sizes the open pick list to the editor: the box (items plus two
+// border rows) must fit, or its bottom and the selection could be cut off.
+func (m *Model) fitPick() {
+	if m.pick == nil {
+		return
+	}
+	m.pick.rows = max(1, min(pickMaxRows, m.editorHeight()-2))
+	m.pick.scrollToSel()
 }
 
 // newPickList builds the list for locs, labelled like the tab bar.
@@ -57,12 +85,7 @@ func (p *pickList) key(stroke string) (*pickItem, bool) {
 	default:
 		return nil, true
 	}
-	if p.sel < p.top {
-		p.top = p.sel
-	}
-	if p.sel >= p.top+pickMaxRows {
-		p.top = p.sel - pickMaxRows + 1
-	}
+	p.scrollToSel()
 	return nil, false
 }
 
@@ -80,7 +103,7 @@ func (p *pickList) lines(maxW int) []string {
 	}
 	title += strings.Repeat("─", max(0, inner+1-ansi.StringWidth(title))) + "┐"
 	out := []string{pickBoxStyle.Render(title)}
-	end := min(len(p.items), p.top+pickMaxRows)
+	end := min(len(p.items), p.top+p.maxRows())
 	for i := p.top; i < end; i++ {
 		mark, st := "  ", pickBoxStyle
 		if i == p.sel {
