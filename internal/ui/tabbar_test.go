@@ -145,3 +145,50 @@ func TestViewFitsWindowWithTabs(t *testing.T) {
 		}
 	}
 }
+
+func TestClosePromptFullyVisibleOverServerStatus(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, runes("y"))
+	m.lsp.state["gopls"] = stateMissing // long "not installed. Ctrl+R install · Esc not now" on the right
+	m = press(t, m, "ctrl+w")
+	lines := strings.Split(viewText(m), "\n")
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, m.status) || m.status == "" {
+		t.Fatalf("prompt %q not fully visible in status line %q", m.status, last)
+	}
+	if w := ansi.StringWidth(last); w != 80 {
+		t.Fatalf("status line is %d cells", w)
+	}
+}
+
+func TestQuitWarningFullyVisibleOverServerStatus(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, runes("y"))
+	m.lsp.state["gopls"] = stateMissing
+	next, _ := m.Update(key("ctrl+q"))
+	m = next.(Model)
+	lines := strings.Split(viewText(m), "\n")
+	if last := lines[len(lines)-1]; !strings.Contains(last, m.status) || m.status == "" {
+		t.Fatalf("warning %q not fully visible in %q", m.status, last)
+	}
+}
+
+func TestSwitchBackAfterResizeKeepsCursorVisible(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": strings.Repeat("x\n", 100), "b.go": "y"})
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 50})
+	m = openFile(t, m, dir, "a.go")
+	for i := 0; i < 40; i++ {
+		m = press(t, m, "down")
+	}
+	m = openFile(t, m, dir, "b.go")
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
+	m = press(t, m, "ctrl+pgup")
+	if activeName(m) != "a.go" {
+		t.Fatalf("active = %s", activeName(m))
+	}
+	if m.cur.Line < m.top || m.cur.Line >= m.top+m.editorHeight() {
+		t.Fatalf("cursor line %d outside rows %d..%d", m.cur.Line, m.top, m.top+m.editorHeight()-1)
+	}
+}

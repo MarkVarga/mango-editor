@@ -200,7 +200,7 @@ func TestCtrlWDirtyArmsPrompt(t *testing.T) {
 	m, _ := threeTabs(t)
 	m = update(t, m, runes("x"))
 	m = press(t, m, "ctrl+w")
-	want := "unsaved changes: Ctrl+S save and close · Ctrl+W close without saving · Esc cancel" // spec copy
+	want := "unsaved changes: Ctrl+S save and close · Ctrl+W discard · Esc cancel" // spec copy, shortened to fit 80 columns
 	if m.status != want || len(m.tabs) != 3 || !m.closeArmed {
 		t.Fatalf("status=%q tabs=%v", m.status, tabNames(m))
 	}

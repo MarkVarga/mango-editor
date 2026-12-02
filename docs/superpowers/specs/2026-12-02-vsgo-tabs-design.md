@@ -46,7 +46,7 @@ These work with focus in the tree or the editor.
 
 ### Closing
 - Ctrl+W on a saved tab closes it. The tab to the left becomes active (VS Code picks the most recently used; leftmost neighbor is simpler and fine here); if it was the first, the new first tab. Closing the last tab leaves the empty editor, as at startup.
-- Ctrl+W on a tab with unsaved changes: the status bar shows `unsaved changes: Ctrl+S save and close · Ctrl+W close without saving · Esc cancel`. Any other key cancels the prompt and is handled normally (same pattern as the existing quit warning). If the save fails, the tab stays open and the error shows.
+- Ctrl+W on a tab with unsaved changes: the status bar shows `unsaved changes: Ctrl+S save and close · Ctrl+W discard · Esc cancel`. Any other key cancels the prompt and is handled normally (same pattern as the existing quit warning). If the save fails, the tab stays open and the error shows.
 
 ### Quitting
 Ctrl+Q as today, counting all tabs: if any tab has unsaved changes, the first press warns `N unsaved files: Ctrl+Q again to quit, Ctrl+S to save`, the second quits. (Ctrl+S saves only the active tab, as today.)

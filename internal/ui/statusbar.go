@@ -11,6 +11,9 @@ var statusStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foregrou
 
 // renderStatus draws the one-line status bar: file, position, then messages.
 func (m Model) renderStatus() string {
+	if m.closeArmed || m.quitArmed { // a question about unsaved text: never crowd it out
+		return statusStyle.Render(truncate(" "+m.status, max(0, m.width)))
+	}
 	left := " " + m.relPath(m.root)
 	if m.buf != nil {
 		left = " " + m.relPath(m.buf.Path)

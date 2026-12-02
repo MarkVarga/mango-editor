@@ -33,13 +33,14 @@ func (m *Model) activate(i int) {
 		return
 	}
 	m.active, m.tab = i, m.tabs[i]
+	m.scrollToCursor()                            // the window may have been resized while the tab was in the background
 	if sel, ok := m.tree.Reveal(m.buf.Path); ok { // the tree follows the active tab
 		m.treeSel = sel
 		m.scrollTree()
 	}
 }
 
-const closePrompt = "unsaved changes: Ctrl+S save and close · Ctrl+W close without saving · Esc cancel"
+const closePrompt = "unsaved changes: Ctrl+S save and close · Ctrl+W discard · Esc cancel" // fits 80 columns
 
 // nextTab moves delta tabs to the right (negative: left), wrapping around.
 func (m *Model) nextTab(delta int) {
