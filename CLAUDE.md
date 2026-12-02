@@ -14,4 +14,5 @@ Terminal code editor in Go (Bubble Tea v2, Lip Gloss v2, Chroma). Spec and plans
 | Race detector (Windows needs CGO_ENABLED=1 and a gcc, e.g. MSYS2 mingw64) | `go test -race ./...` |
 | Build | `go build -o vsgo.exe ./cmd/vsgo` |
 | Cross-compile check | `GOOS=linux GOARCH=arm64 go build ./...` (repeat per OS/arch) |
-| Linux test run | `docker run --rm -v <repo>:/src:ro -w /tmp golang:<ver> sh -c "cp -r /src /tmp/w && cd /tmp/w && go test ./..."` |
+| Linux test run | `MSYS_NO_PATHCONV=1 docker run --rm -v <repo>:/src:ro -w /tmp golang:<ver> sh -c "cp -r /src /tmp/w && cd /tmp/w && go test ./..."` (`MSYS_NO_PATHCONV=1` only in Git Bash, which otherwise rewrites `-w /tmp` into a Windows path) |
+| Prove a test can fail | `python .claude/tools/mutate/mutate.py <mutants.json> < /dev/null` (see its README) |
