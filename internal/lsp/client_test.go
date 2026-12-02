@@ -172,6 +172,47 @@ func TestGoplsIntegration(t *testing.T) {
 	}
 }
 
+func TestGoplsDefinition(t *testing.T) {
+	spec, _ := lsp.ForFile("a.go")
+	exe, err := lsp.Resolve(spec)
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m"+string(rune(10))+string(rune(10))+"go 1.22"+string(rune(10))), 0o644)
+	nl := string(rune(10))
+	mainSrc := "package main" + nl + nl + "func main() { helper() }" + nl
+	helperSrc := "package main" + nl + nl + "func helper() {}" + nl
+	mainPath, helperPath := filepath.Join(dir, "main.go"), filepath.Join(dir, "helper.go")
+	os.WriteFile(mainPath, []byte(mainSrc), 0o644)
+	os.WriteFile(helperPath, []byte(helperSrc), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, exe, spec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown(context.Background())
+	if err := c.DidOpen(mainPath, "go", 1, mainSrc); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		locs, err := c.Definition(ctx, mainPath, lsp.Position{Line: 2, Character: 15}) // on "helper"
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) == 1 && lsp.SamePath(lsp.URIToPath(locs[0].URI), helperPath) && locs[0].Range.Start == (lsp.Position{Line: 2, Character: 5}) {
+			return
+		}
+		select { // gopls may answer empty while it is still loading the module
+		case <-ctx.Done():
+			t.Fatalf("definition = %+v", locs)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
 func TestWritesDoNotBlockOnHungServer(t *testing.T) {
 	c, dir := startFake(t, "hang")
 	path := filepath.Join(dir, "big.go")
