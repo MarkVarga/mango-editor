@@ -1,0 +1,177 @@
+// Package ui is the Bubble Tea front end: file tree, editor and status bar.
+package ui
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"vsgo/internal/buffer"
+	"vsgo/internal/filetree"
+	"vsgo/internal/highlight"
+	"vsgo/internal/lsp"
+)
+
+type focus int
+
+const (
+	focusTree focus = iota
+	focusEditor
+)
+
+var errDirty = errors.New("current file has unsaved changes")
+
+// Model is the root Bubble Tea model. Pointer fields (tree, buf) are shared
+// between copies, which is fine: Bubble Tea only keeps the latest copy.
+type Model struct {
+	root string
+	tree *filetree.Tree
+
+	treeSel, treeTop int
+
+	buf      *buffer.Buffer
+	cur      buffer.Pos
+	top, lft int // editor scroll: first visible line, first visible column
+	spans    [][]highlight.Span
+
+	focus     focus
+	status    string
+	quitArmed bool
+
+	width, height int
+}
+
+// NewModel opens root in the file tree.
+func NewModel(root string) (Model, error) {
+	tree, err := filetree.New(root)
+	if err != nil {
+		return Model{}, err
+	}
+	return Model{root: tree.Root.Path, tree: tree, width: 80, height: 24}, nil
+}
+
+// Init implements tea.Model.
+func (m Model) Init() tea.Cmd { return nil }
+
+// Update implements tea.Model.
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.scrollToCursor()
+		return m, nil
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+	}
+	return m, nil
+}
+
+// OpenFile loads path into the editor and focuses it. It refuses while the
+// current buffer has unsaved changes; the reason is put in the status bar.
+func (m *Model) OpenFile(path string) error {
+	if m.buf != nil && lsp.SamePath(m.buf.Path, path) {
+		m.focus = focusEditor
+		return nil
+	}
+	if m.buf != nil && m.buf.Dirty {
+		m.status = "save first (Ctrl+S)"
+		return errDirty
+	}
+	b, err := buffer.Load(path)
+	if err != nil {
+		if errors.Is(err, buffer.ErrBinary) {
+			m.status = "binary file: " + filepath.Base(path)
+		} else {
+			m.status = err.Error()
+		}
+		return err
+	}
+	m.buf = b
+	m.cur = buffer.Pos{}
+	m.top, m.lft = 0, 0
+	m.rehighlight()
+	m.focus = focusEditor
+	m.status = ""
+	return nil
+}
+
+func (m *Model) rehighlight() {
+	m.spans = highlight.Highlight(m.buf.Path, m.buf.Text())
+}
+
+func (m *Model) save() {
+	if m.buf == nil {
+		return
+	}
+	if err := m.buf.Save(); err != nil {
+		m.status = "save failed: " + err.Error()
+		return
+	}
+	m.status = "saved " + m.relPath(m.buf.Path)
+}
+
+func (m Model) relPath(p string) string {
+	if r, err := filepath.Rel(m.root, p); err == nil && !strings.HasPrefix(r, "..") {
+		return r
+	}
+	return p
+}
+
+// Layout ------------------------------------------------------------------
+
+const maxTreeWidth = 30
+
+func (m Model) treeWidth() int {
+	if m.width >= 4*maxTreeWidth {
+		return maxTreeWidth
+	}
+	return max(15, m.width/4)
+}
+
+func (m Model) editorWidth() int { return max(1, m.width-m.treeWidth()-1) } // 1 = separator
+func (m Model) bodyHeight() int  { return max(1, m.height-1) }              // 1 = status bar
+
+var separatorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+
+// View implements tea.Model.
+func (m Model) View() string {
+	h := m.bodyHeight()
+	treeLines := m.renderTree(h)
+	editorLines := m.renderEditor(h)
+	sep := separatorStyle.Render("│")
+	var sb strings.Builder
+	for i := 0; i < h; i++ {
+		sb.WriteString(treeLines[i])
+		sb.WriteString(sep)
+		sb.WriteString(editorLines[i])
+		sb.WriteByte('\n')
+	}
+	sb.WriteString(m.renderStatus())
+	return sb.String()
+}
+
+// padRight pads or truncates s (which may contain ANSI codes) to w cells.
+func padRight(s string, w int) string {
+	n := lipgloss.Width(s)
+	if n > w {
+		return truncate(s, w)
+	}
+	return s + strings.Repeat(" ", w-n)
+}
+
+func truncate(s string, w int) string {
+	var sb strings.Builder
+	n := 0
+	for _, r := range s {
+		rw := runeCells(r)
+		if n+rw > w {
+			break
+		}
+		sb.WriteRune(r)
+		n += rw
+	}
+	return sb.String() + strings.Repeat(" ", w-n)
+}

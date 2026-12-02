@@ -1,0 +1,25 @@
+package ui
+
+import (
+	"fmt"
+
+	"github.com/charmbracelet/lipgloss"
+)
+
+var statusStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252"))
+
+// renderStatus draws the one-line status bar: file, position, then messages.
+func (m Model) renderStatus() string {
+	left := " " + m.relPath(m.root)
+	if m.buf != nil {
+		left = " " + m.relPath(m.buf.Path)
+		if m.buf.Dirty {
+			left += " [+]"
+		}
+		left += fmt.Sprintf("  Ln %d, Col %d", m.cur.Line+1, m.cur.Col+1)
+	}
+	if m.status != "" {
+		left += "  │ " + m.status
+	}
+	return statusStyle.Render(truncate(left, max(0, m.width)))
+}

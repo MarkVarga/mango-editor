@@ -1,0 +1,140 @@
+package ui
+
+import (
+	tea "github.com/charmbracelet/bubbletea"
+
+	"vsgo/internal/buffer"
+)
+
+func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if k.Type != tea.KeyCtrlQ {
+		m.quitArmed = false
+	}
+	switch k.Type {
+	case tea.KeyCtrlQ:
+		if m.buf != nil && m.buf.Dirty && !m.quitArmed {
+			m.quitArmed = true
+			m.status = "unsaved changes: Ctrl+Q again to quit, Ctrl+S to save"
+			return m, nil
+		}
+		return m, tea.Quit
+	case tea.KeyCtrlS:
+		m.save()
+		return m, nil
+	case tea.KeyCtrlB:
+		if m.focus == focusTree {
+			m.focus = focusEditor
+		} else {
+			m.focus = focusTree
+		}
+		return m, nil
+	}
+	if m.focus == focusTree {
+		m.treeKey(k)
+		return m, nil
+	}
+	m.editorKey(k)
+	return m, nil
+}
+
+func (m *Model) treeKey(k tea.KeyMsg) {
+	nodes := m.tree.Visible()
+	if len(nodes) == 0 {
+		return
+	}
+	m.treeSel = min(m.treeSel, len(nodes)-1)
+	n := nodes[m.treeSel]
+	switch k.Type {
+	case tea.KeyUp:
+		m.treeSel = max(0, m.treeSel-1)
+	case tea.KeyDown:
+		m.treeSel = min(len(nodes)-1, m.treeSel+1)
+	case tea.KeyPgUp:
+		m.treeSel = max(0, m.treeSel-m.bodyHeight())
+	case tea.KeyPgDown:
+		m.treeSel = min(len(nodes)-1, m.treeSel+m.bodyHeight())
+	case tea.KeyEnter, tea.KeyRight:
+		if !n.IsDir {
+			m.OpenFile(n.Path)
+		} else if !n.Expanded || k.Type == tea.KeyEnter {
+			if err := m.tree.Toggle(n); err != nil {
+				m.status = err.Error()
+			}
+		}
+	case tea.KeyLeft:
+		if n.IsDir && n.Expanded {
+			m.tree.Toggle(n)
+			break
+		}
+		for i := m.treeSel - 1; i >= 0; i-- { // jump to parent
+			if nodes[i].Depth < n.Depth {
+				m.treeSel = i
+				break
+			}
+		}
+	}
+	m.scrollTree()
+}
+
+func (m *Model) editorKey(k tea.KeyMsg) {
+	if m.buf == nil {
+		return
+	}
+	b := m.buf
+	edited := false
+	switch k.Type {
+	case tea.KeyUp:
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: m.cur.Col})
+	case tea.KeyDown:
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + 1, Col: m.cur.Col})
+	case tea.KeyLeft:
+		if m.cur.Col > 0 {
+			m.cur.Col--
+		} else if m.cur.Line > 0 {
+			m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: 1 << 30})
+		}
+	case tea.KeyRight:
+		if m.cur.Col < len(b.Line(m.cur.Line)) {
+			m.cur.Col++
+		} else if m.cur.Line+1 < b.LineCount() {
+			m.cur = buffer.Pos{Line: m.cur.Line + 1}
+		}
+	case tea.KeyHome:
+		m.cur.Col = 0
+	case tea.KeyEnd:
+		m.cur.Col = len(b.Line(m.cur.Line))
+	case tea.KeyPgUp:
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.bodyHeight(), Col: m.cur.Col})
+	case tea.KeyPgDown:
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.bodyHeight(), Col: m.cur.Col})
+	case tea.KeyEnter:
+		m.cur, edited = b.InsertNewline(m.cur), true
+	case tea.KeyBackspace:
+		m.cur, edited = b.Backspace(m.cur), true
+	case tea.KeyDelete:
+		b.DeleteForward(m.cur)
+		edited = true
+	case tea.KeyTab:
+		m.cur, edited = b.Insert(m.cur, '\t'), true
+	case tea.KeySpace:
+		m.cur, edited = b.Insert(m.cur, ' '), true
+	case tea.KeyRunes:
+		if k.Alt {
+			return
+		}
+		for _, r := range k.Runes { // pasted text arrives as one KeyRunes
+			switch r {
+			case '\r':
+			case '\n':
+				m.cur = b.InsertNewline(m.cur)
+			default:
+				m.cur = b.Insert(m.cur, r)
+			}
+		}
+		edited = true
+	}
+	if edited {
+		m.rehighlight()
+	}
+	m.scrollToCursor()
+}
