@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"vsgo/internal/proc"
 )
 
 const diagnosticsBuffer = 64
@@ -67,6 +69,7 @@ func LogPath(name string) string {
 func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*Client, error) {
 	root := Canonical(rootDir)
 	cmd := exec.Command(exe, spec.Args...)
+	proc.Configure(cmd) // killing a .cmd shim server must stop its node.exe as well
 	cmd.Dir = root
 	logFile, err := os.Create(LogPath(spec.Name))
 	if err != nil {
@@ -350,7 +353,7 @@ func (c *Client) Shutdown(ctx context.Context) error {
 
 func (c *Client) kill() {
 	if c.cmd.Process != nil {
-		c.cmd.Process.Kill()
+		proc.KillTree(c.cmd.Process)
 	}
 	<-c.done
 }

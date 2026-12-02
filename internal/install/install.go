@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"vsgo/internal/proc"
 )
 
 // DownloadTimeout bounds one server download.
@@ -46,7 +48,7 @@ func New(root string, log io.Writer) *Installer {
 		LookPath: exec.LookPath,
 		Run: func(ctx context.Context, dir string, env []string, name string, args ...string) error {
 			fmt.Fprintf(log, "> %s %s\n", name, strings.Join(args, " "))
-			cmd := exec.CommandContext(ctx, name, args...)
+			cmd := proc.CommandContext(ctx, name, args...) // cancelling stops npm.cmd's node.exe too
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), env...)
 			cmd.Stdout, cmd.Stderr = log, log
