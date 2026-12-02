@@ -52,6 +52,12 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.quitCmd()
+	case "alt+left", "alt+b": // alt+b: macOS Terminal.app sends ESC b for Option+Left
+		m.goBack()
+		return m, nil
+	case "alt+right", "alt+f":
+		m.goForward()
+		return m, nil
 	case "ctrl+pgdown", "ctrl+tab":
 		m.nextTab(1)
 		return m, nil

@@ -44,6 +44,7 @@ type Model struct {
 	defSeq     int           // number of the newest F12 request
 	defWant    defRequest    // where the editor was when it was sent
 	pick       *pickList     // open pick list (several definitions); nil when closed
+	back, fwd  []place       // navigation history (Alt+Left / Alt+Right)
 
 	focus      focus
 	status     string

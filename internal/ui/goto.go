@@ -92,18 +92,13 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 // jumpToLocation opens loc's file (or switches to its tab) and puts the
 // cursor on the start of loc's range.
 func (m *Model) jumpToLocation(loc lsp.Location) bool {
-	return m.openAt(lsp.URIToPath(loc.URI), func(b *buffer.Buffer) buffer.Pos { return locToPos(b, loc.Range) })
+	return m.openAt(lsp.URIToPath(loc.URI), func(b *buffer.Buffer) buffer.Pos { return locToPos(b, loc.Range) }, true)
 }
 
-// jumpTo opens path and puts the cursor at pos (clamped).
-func (m *Model) jumpTo(path string, pos buffer.Pos) bool {
-	return m.openAt(path, func(*buffer.Buffer) buffer.Pos { return pos })
-}
-
-// openAt is the one jump primitive: it records where the user was, opens
-// path, and places the cursor at where(buffer). False if path cannot be
-// opened (OpenFile put the reason in the status bar).
-func (m *Model) openAt(path string, where func(*buffer.Buffer) buffer.Pos) bool {
+// openAt is the one jump primitive: it opens path and places the cursor at
+// where(buffer), clamped; with record, the place left is added to history.
+// False if path cannot be opened (OpenFile put the reason in the status bar).
+func (m *Model) openAt(path string, where func(*buffer.Buffer) buffer.Pos, record bool) bool {
 	var from place
 	had := m.buf != nil
 	if had {
@@ -116,7 +111,7 @@ func (m *Model) openAt(path string, where func(*buffer.Buffer) buffer.Pos) bool 
 	m.clearSelection()
 	m.scrollToCursor()
 	m.focus = focusEditor
-	if had {
+	if had && record {
 		m.pushBack(from)
 	}
 	return true
@@ -127,12 +122,3 @@ func locToPos(b *buffer.Buffer, r lsp.Range) buffer.Pos {
 	line := min(max(r.Start.Line, 0), b.LineCount()-1)
 	return buffer.Pos{Line: line, Col: lsp.UTF16ToRuneCol(b.Line(line), r.Start.Character)}
 }
-
-// place is a position in a file, for navigation history.
-type place struct {
-	path string
-	pos  buffer.Pos
-}
-
-// pushBack records a place to come back to (history arrives in a later task).
-func (m *Model) pushBack(place) {}
