@@ -70,7 +70,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	switch stroke {
+	switch stroke { // the global keys here must match globalKeys (hover.go); add to both
 	case "ctrl+q":
 		if n := m.dirtyCount(); n > 0 && !m.quitArmed {
 			m.quitArmed = true

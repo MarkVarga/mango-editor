@@ -117,7 +117,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pick = nil
 			return m, nil
 		}
-		return m, m.paste(msg.Content)
+		if m.hover != nil && m.hover.focused { // so is the focused hover box
+			m.hover = nil
+			return m, nil
+		}
+		return m, m.pasted(msg.Content)
 	case tea.ClipboardMsg: // the terminal's answer to our OSC 52 read
 		if !m.awaitingPaste {
 			return m, nil // never insert clipboard content nobody asked for
@@ -126,9 +130,26 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.pick != nil {
 			return m, nil
 		}
-		return m, m.paste(msg.Content)
+		if m.hover != nil && m.hover.focused {
+			m.hover = nil
+			return m, nil
+		}
+		return m, m.pasted(msg.Content)
 	}
 	return m, nil
+}
+
+// pasted is paste for a message arriving from the terminal: like a key, it
+// ends an armed chord, and the text change drops a hover box or a pending
+// request that described the old text.
+func (m *Model) pasted(text string) tea.Cmd {
+	if m.chordArmed && m.status == chordWaiting {
+		m.status = ""
+	}
+	m.chordArmed = false
+	cmd := m.paste(text)
+	m.dropStaleRequests()
+	return cmd
 }
 
 // paste inserts text as one undo step that replaces any selection.

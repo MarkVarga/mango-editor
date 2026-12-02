@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -65,7 +67,7 @@ type outLine struct {
 var (
 	reHeading = regexp.MustCompile(`^#{1,6}\s+(.*?)(?:\s+#+)?\s*$`)
 	reList    = regexp.MustCompile(`^(\s*)([-*+]|\d+[.)])\s+(\S.*)$`)
-	reLink    = regexp.MustCompile(`!?\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)`)
+	reLink    = regexp.MustCompile(`!?\[([^\]]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)`)
 	reBold1   = regexp.MustCompile(`\*\*(.+?)\*\*`)
 	reBold2   = regexp.MustCompile(`__(.+?)__`)
 	reItalic  = regexp.MustCompile(`\*([^\s*](?:[^*]*[^\s*])?)\*`)
@@ -129,6 +131,12 @@ func tidy(lines []outLine) []outLine {
 
 func renderPart(p lsp.HoverPart, w int, fileLang string) []outLine {
 	text := strings.ReplaceAll(strings.ReplaceAll(p.Value, "\r\n", "\n"), "\t", "    ")
+	text = strings.Map(func(r rune) rune { // the server's text must not drive the terminal; same set as the editor's isInvisible
+		if r != '\n' && (unicode.IsControl(r) || r == 0xFEFF) {
+			return '·'
+		}
+		return r
+	}, text)
 	switch p.Kind {
 	case "plaintext":
 		var out []outLine
@@ -456,6 +464,7 @@ func isPunct(c byte) bool {
 
 // inline strips inline Markdown from one paragraph's text.
 func inline(s string) string {
+	s = dropPlaceholderRunes(s) // text from the server must not forge a placeholder
 	var held []string
 	hold := func(lit string) string {
 		held = append(held, lit)
@@ -499,12 +508,56 @@ func inline(s string) string {
 	}
 	t := sb.String()
 	t = reLink.ReplaceAllString(t, "$1")
-	t = reBold1.ReplaceAllString(t, "$1")
-	t = reBold2.ReplaceAllString(t, "$1")
-	t = reItalic.ReplaceAllString(t, "$1")
-	t = html.UnescapeString(t)
-	return rePlace.ReplaceAllStringFunc(t, func(m string) string {
-		idx, _ := strconv.Atoi(rePlace.FindStringSubmatch(m)[1])
-		return held[idx]
-	})
+	t = stripDelims(reBold1, t)
+	t = stripDelims(reBold2, t)
+	t = stripDelims(reItalic, t)
+	// Unescape only between placeholders, and drop placeholder lookalikes that
+	// an entity could produce (&#xE000;).
+	var out strings.Builder
+	last := 0
+	for _, loc := range rePlace.FindAllStringSubmatchIndex(t, -1) {
+		out.WriteString(dropPlaceholderRunes(html.UnescapeString(t[last:loc[0]])))
+		idx, err := strconv.Atoi(t[loc[2]:loc[3]])
+		if err == nil && idx >= 0 && idx < len(held) {
+			out.WriteString(held[idx])
+		} else {
+			out.WriteString(t[loc[0]:loc[1]])
+		}
+		last = loc[1]
+	}
+	out.WriteString(dropPlaceholderRunes(html.UnescapeString(t[last:])))
+	return out.String()
+}
+
+func dropPlaceholderRunes(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == 0xE000 || r == 0xE001 {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// stripDelims replaces each match of re by its first group, but only when the
+// match is not glued to a letter, digit or underscore (so __init__ and 2*x*y
+// keep their characters, like CommonMark).
+func stripDelims(re *regexp.Regexp, t string) string {
+	var out strings.Builder
+	last := 0
+	for _, loc := range re.FindAllStringSubmatchIndex(t, -1) {
+		before, _ := utf8.DecodeLastRuneInString(t[:loc[0]])
+		after, _ := utf8.DecodeRuneInString(t[loc[1]:])
+		if wordRune(before) || wordRune(after) {
+			continue
+		}
+		out.WriteString(t[last:loc[0]])
+		out.WriteString(t[loc[2]:loc[3]])
+		last = loc[1]
+	}
+	out.WriteString(t[last:])
+	return out.String()
+}
+
+func wordRune(r rune) bool {
+	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_')
 }

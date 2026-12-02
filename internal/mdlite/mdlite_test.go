@@ -198,3 +198,48 @@ func TestLangExt(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderPlaceholderLookalikesDoNotPanic(t *testing.T) {
+	lo, hi := string(rune(0xE000)), string(rune(0xE001))
+	for name, src := range map[string]string{
+		"raw private-use": lo + "9" + hi,
+		"raw with code":   "`x` " + lo + "0" + hi + lo + "7" + hi,
+		"entities":        "&#xE000;7&#xE001;",
+		"entities, code":  "`x` &#xE000;5&#xE001;",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := strings.Join(plain(Render(md(src), 80, "")), "\n")
+			if strings.ContainsAny(got, lo+hi) {
+				t.Fatalf("placeholder runes leaked: %q", got)
+			}
+		})
+	}
+	// a real held span still comes back
+	eq(t, plain(Render(md("a `b` c"), 80, "")), []string{"a b c"})
+}
+
+func TestRenderControlCharactersNeutralized(t *testing.T) {
+	esc, cr, bel := string(rune(27)), string(rune(13)), string(rune(7))
+	for _, kind := range []string{"markdown", "plaintext", "code"} {
+		for _, in := range []string{"a" + esc + "[2Jb", "a" + cr + "b", "a" + bel + "b"} {
+			got := strings.Join(Render([]lsp.HoverPart{{Kind: kind, Value: in}}, 80, ""), "\n")
+			if strings.ContainsAny(got, esc+cr+bel) {
+				t.Fatalf("%s: control character reached the output: %q", kind, got)
+			}
+			if !strings.Contains(got, "a") || !strings.Contains(got, "·") {
+				t.Fatalf("%s: want a placeholder dot in %q", kind, got)
+			}
+		}
+	}
+	got := strings.Join(Render(md("x\r\ny\tz"), 80, ""), "\n")
+	if strings.Contains(got, "·") {
+		t.Fatalf("CRLF and tab must not become placeholders: %q", got)
+	}
+}
+
+func TestRenderPythonProseKeepsCharacters(t *testing.T) {
+	eq(t, plain(Render(md("call a__init__b and 2*x*y"), 80, "")), []string{"call a__init__b and 2*x*y"})
+	eq(t, plain(Render(md("**b** and *c* and __d__ and _e_"), 80, "")), []string{"b and c and d and _e_"})
+	eq(t, plain(Render(md("[a](https://x/f(y))"), 80, "")), []string{"a"})
+	eq(t, plain(Render(md("see [a](https://x/y) now"), 80, "")), []string{"see a now"})
+}

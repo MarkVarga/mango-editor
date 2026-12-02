@@ -509,7 +509,7 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 	next, _ := m.Update(key("ctrl+k"))
 	next, c := next.(Model).Update(key("ctrl+i"))
 	m = next.(Model)
-	if c != nil || !m.hover.focused || m.hover == nil || m.status != "" {
+	if c != nil || m.hover == nil || !m.hover.focused || m.status != "" {
 		t.Fatalf("focus: cmd=%v hover=%+v status=%q", c != nil, m.hover, m.status)
 	}
 	if n := countHovers(t, count); n != 1 {
@@ -692,5 +692,98 @@ func TestBoxFillKeepsBackground(t *testing.T) {
 	got := boxFill("a\x1b[31mb\x1b[mc\x1b[0md", 6)
 	if n := strings.Count(got, boxOpen); n != 3 || ansi.StringWidth(got) != 6 || !strings.HasPrefix(got, boxOpen) {
 		t.Fatalf("background not restored after resets (%d opens, width %d): %q", n, ansi.StringWidth(got), got)
+	}
+}
+
+func TestPasteWithFocusedBoxClosesItOnly(t *testing.T) {
+	m, _ := boxModel(t, "long", defSrc)
+	m = pressNoRun(m, "ctrl+k", "ctrl+i")
+	if m.hover == nil || !m.hover.focused {
+		t.Fatal("setup: box not focused")
+	}
+	next, _ := m.Update(tea.PasteMsg{Content: "ZZZ"})
+	m = next.(Model)
+	if m.hover != nil || m.buf.Text() != defSrc {
+		t.Fatalf("paste into a focused box: hover=%v text changed=%v", m.hover != nil, m.buf.Text() != defSrc)
+	}
+	m, _ = boxModel(t, "long", defSrc)
+	m = pressNoRun(m, "ctrl+k", "ctrl+i")
+	m.awaitingPaste = true
+	next, _ = m.Update(tea.ClipboardMsg{Content: "ZZZ", Selection: 'c'})
+	m = next.(Model)
+	if m.hover != nil || m.buf.Text() != defSrc {
+		t.Fatalf("clipboard into a focused box: hover=%v text changed=%v", m.hover != nil, m.buf.Text() != defSrc)
+	}
+}
+
+func TestPasteWithUnfocusedBoxInsertsAndClosesIt(t *testing.T) {
+	m, _ := boxModel(t, "markdown", defSrc)
+	next, _ := m.Update(tea.PasteMsg{Content: "ZZZ"})
+	m = next.(Model)
+	if m.hover != nil || !strings.HasPrefix(m.buf.Text(), "ZZZ") {
+		t.Fatalf("paste: hover=%v text=%.10q", m.hover != nil, m.buf.Text())
+	}
+	m, _ = boxModel(t, "markdown", defSrc)
+	m.awaitingPaste = true
+	next, _ = m.Update(tea.ClipboardMsg{Content: "ZZZ", Selection: 'c'})
+	m = next.(Model)
+	if m.hover != nil || !strings.HasPrefix(m.buf.Text(), "ZZZ") {
+		t.Fatalf("clipboard: hover=%v text=%.10q", m.hover != nil, m.buf.Text())
+	}
+}
+
+func TestPasteDisarmsChordAndClearsLoading(t *testing.T) {
+	m, _, cmd := hoverModel(t, "markdown")
+	m = pumpScript(t, m, cmd, step{when: ready})
+	m = pressNoRun(m, "ctrl+k")
+	next, _ := m.Update(tea.PasteMsg{Content: "ZZZ"})
+	m = next.(Model)
+	if m.chordArmed {
+		t.Fatal("paste left the chord armed")
+	}
+	m, reply := chordReply(t, m)
+	if m.status != hoverWaiting {
+		t.Fatalf("setup: status = %q", m.status)
+	}
+	next, _ = m.Update(tea.PasteMsg{Content: "YYY"})
+	m = next.(Model)
+	if m.status == hoverWaiting {
+		t.Fatal("loading status left behind after paste")
+	}
+	next, _ = m.Update(reply)
+	if next.(Model).hover != nil {
+		t.Fatal("reply for pre-paste text opened a box")
+	}
+}
+
+func TestAsyncTabChangeDisarmsChord(t *testing.T) {
+	m, dir, cmd := hoverModel(t, "markdown")
+	m = pumpScript(t, m, cmd, step{when: ready})
+	m = pressNoRun(m, "ctrl+k")
+	if !m.chordArmed {
+		t.Fatal("setup: chord not armed")
+	}
+	if err := m.OpenFile(filepath.Join(dir, "other.go")); err != nil { // what an F12 reply that jumps to another file does
+		t.Fatal(err)
+	}
+	if m.chordArmed {
+		t.Fatal("chord still armed after the active tab changed")
+	}
+}
+
+func TestHoverWithNoRoomSaysSoAndOpensNothing(t *testing.T) {
+	m, _, cmd := hoverModel(t, "markdown")
+	m = pumpScript(t, m, cmd, step{when: ready})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 4})
+	m = next.(Model)
+	m = pumpScript(t, m, nil, step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "ctrl+i")},
+		step{when: func(m Model) bool { return m.status != hoverWaiting }})
+	if m.hover != nil || m.status != "no room for hover" {
+		t.Fatalf("hover=%v status=%q", m.hover != nil, m.status)
+	}
+	m = pressNoRun(m, "ctrl+k", "ctrl+i") // no invisible focused box may swallow keys
+	m = pressNoRun(m, "x")
+	if !strings.HasPrefix(m.buf.Text(), "x") {
+		t.Fatalf("an invisible box swallowed a key: %.10q", m.buf.Text())
 	}
 }

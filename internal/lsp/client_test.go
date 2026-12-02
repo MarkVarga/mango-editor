@@ -222,13 +222,17 @@ func TestGoplsHover(t *testing.T) {
 	}
 	dir := t.TempDir()
 	nl := string(rune(10))
-	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m"+nl+nl+"go 1.22"+nl), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m"+nl+nl+"go 1.22"+nl), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	src := "package main" + nl + nl +
 		"// Add returns the sum of a and b." + nl +
 		"func Add(a, b int) int { return a + b }" + nl + nl +
 		"func main() { Add(1, 2) }" + nl
 	path := filepath.Join(dir, "main.go")
-	os.WriteFile(path, []byte(src), 0o644)
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

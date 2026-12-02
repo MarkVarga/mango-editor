@@ -164,7 +164,8 @@ func (m *Model) focusedHoverKey(stroke string) {
 	}
 }
 
-// globalKeys win over an armed chord and an open hover box.
+// globalKeys win over an armed chord and an open hover box. Keep it in sync
+// with the global switch in handleKeyPress (keys.go).
 var globalKeys = map[string]bool{
 	"ctrl+q": true, "ctrl+s": true, "ctrl+w": true, "ctrl+b": true,
 	"ctrl+tab": true, "ctrl+shift+tab": true, "ctrl+pgdown": true, "ctrl+pgup": true,
@@ -248,6 +249,8 @@ func (m *Model) applyHover(msg hoverMsg) {
 		m.status = "hover failed: " + msg.err.Error()
 	case len(msg.parts) == 0:
 		m.status = "no hover information"
+	case m.hoverRoom() < 3: // a box needs two borders and one row; an invisible one would still take keys
+		m.status = "no room for hover"
 	default:
 		m.status = ""
 		m.hover = &hoverBox{tab: m.tab, version: m.buf.Version, parts: msg.parts}
