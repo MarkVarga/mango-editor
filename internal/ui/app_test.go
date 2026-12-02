@@ -373,3 +373,31 @@ func TestCtrlBackspaceJoinsLineAtColumnZero(t *testing.T) {
 
 // viewText is the rendered screen without color codes.
 func viewText(m Model) string { return ansi.Strip(m.View().Content) }
+
+func TestCtrlDeleteDeletesWord(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "foo.bar baz"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, key("ctrl+delete"))
+	if got := m.buf.Text(); got != ".bar baz" {
+		t.Fatalf("after 1st: %q", got)
+	}
+	m = update(t, m, key("ctrl+delete"))
+	m = update(t, m, key("ctrl+delete")) // "bar"
+	if got := m.buf.Text(); got != " baz" || m.cur.Col != 0 {
+		t.Fatalf("after 3rd: %q col %d", got, m.cur.Col)
+	}
+	m = update(t, m, key("delete")) // plain delete still removes one character
+	if got := m.buf.Text(); got != "baz" {
+		t.Fatalf("after delete: %q", got)
+	}
+}
+
+func TestCtrlDeleteJoinsNextLineAtEnd(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "ab\ncd"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, key("end"))
+	m = update(t, m, key("ctrl+delete"))
+	if got := m.buf.Text(); got != "abcd" || m.cur != (buffer.Pos{Line: 0, Col: 2}) {
+		t.Fatalf("text = %q cur = %v", got, m.cur)
+	}
+}

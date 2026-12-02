@@ -126,6 +126,8 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	case "delete":
 		b.DeleteForward(m.cur)
 		edited = true
+	case "ctrl+delete":
+		edited = m.deleteWordRight()
 	case "tab":
 		m.cur, edited = b.Insert(m.cur, '\t'), true
 	default:
@@ -149,6 +151,20 @@ func (m *Model) deleteWordLeft() bool {
 		m.cur, edited = m.buf.Backspace(m.cur), true
 	}
 	return edited
+}
+
+// deleteWordRight deletes from the cursor to the Ctrl+Right position. At the
+// end of a line that position is the next line's start, so the lines join.
+func (m *Model) deleteWordRight() bool {
+	target := m.buf.WordRight(m.cur)
+	n := target.Col - m.cur.Col
+	if target.Line != m.cur.Line {
+		n = 1 // the line break
+	}
+	for i := 0; i < n; i++ {
+		m.buf.DeleteForward(m.cur)
+	}
+	return n > 0
 }
 
 // insertText inserts typed or pasted text. Line breaks in any style become
