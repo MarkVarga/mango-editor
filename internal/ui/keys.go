@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -17,14 +18,46 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
+	if m.closeArmed { // answer to the close prompt; any other key cancels it and is handled normally
+		m.closeArmed = false
+		m.status = ""
+		switch stroke {
+		case "ctrl+s":
+			m.save()
+			if !m.buf.Dirty {
+				return m, m.closeTab(m.active)
+			}
+			return m, nil
+		case "ctrl+w":
+			return m, m.closeTab(m.active)
+		case "esc":
+			return m, nil
+		}
+	}
 	switch stroke {
 	case "ctrl+q":
-		if m.buf != nil && m.buf.Dirty && !m.quitArmed {
+		if n := m.dirtyCount(); n > 0 && !m.quitArmed {
 			m.quitArmed = true
-			m.status = "unsaved changes: Ctrl+Q again to quit, Ctrl+S to save"
+			m.status = fmt.Sprintf("%d unsaved files: Ctrl+Q again to quit, Ctrl+S to save", n)
 			return m, nil
 		}
 		return m, m.quitCmd()
+	case "ctrl+pgdown", "ctrl+tab":
+		m.nextTab(1)
+		return m, nil
+	case "ctrl+pgup", "ctrl+shift+tab":
+		m.nextTab(-1)
+		return m, nil
+	case "ctrl+w":
+		if m.buf == nil {
+			return m, nil
+		}
+		if m.buf.Dirty {
+			m.closeArmed = true
+			m.status = closePrompt
+			return m, nil
+		}
+		return m, m.closeTab(m.active)
 	case "ctrl+s":
 		m.save()
 		return m, nil
@@ -206,7 +239,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	}
 	m.scrollToCursor()
 	if edited {
-		return tea.Batch(cmd, scheduleHighlight(m.buf.Version))
+		return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
 	}
 	return cmd
 }
@@ -240,9 +273,9 @@ func (m *Model) move(stroke string) {
 	case "end":
 		m.cur.Col = len(b.Line(m.cur.Line))
 	case "pgup":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.bodyHeight(), Col: m.cur.Col})
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.editorHeight(), Col: m.cur.Col})
 	case "pgdown":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.bodyHeight(), Col: m.cur.Col})
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.editorHeight(), Col: m.cur.Col})
 	}
 }
 

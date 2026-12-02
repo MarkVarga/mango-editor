@@ -4,6 +4,7 @@ package filetree
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -93,4 +94,53 @@ func (t *Tree) Toggle(n *Node) error {
 	}
 	n.Expanded = true
 	return nil
+}
+
+// Reveal expands every directory between the root and path and returns
+// path's index in Visible(). A path outside the root or not in the tree
+// returns false and changes nothing.
+func (t *Tree) Reveal(path string) (int, bool) {
+	rel, err := filepath.Rel(t.Root.Path, path)
+	if err != nil { // ".." components (outside the root) and "." match no child below
+		return 0, false
+	}
+	var chain []*Node // directories to expand, then the target
+	n := t.Root
+	for _, name := range strings.Split(rel, string(filepath.Separator)) {
+		if n.Children == nil || !n.Expanded { // re-read collapsed dirs, as Toggle does
+			if err := load(n); err != nil {
+				return 0, false
+			}
+		}
+		var next *Node
+		for _, c := range n.Children {
+			if sameName(c.Name, name) {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			return 0, false
+		}
+		chain = append(chain, next)
+		n = next
+	}
+	for _, d := range chain[:len(chain)-1] {
+		d.Expanded = true
+	}
+	for i, v := range t.Visible() {
+		if v == n {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// sameName compares file names the way the OS does: case-insensitively on
+// Windows and macOS (same rule as lsp.SamePath, which filetree must not import).
+func sameName(a, b string) bool {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

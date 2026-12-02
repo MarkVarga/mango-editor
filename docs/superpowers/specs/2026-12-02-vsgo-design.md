@@ -24,12 +24,14 @@ Installing servers automatically (planned source: the mason-org/mason-registry d
 | Editor: typing, Enter, Backspace, Delete, Tab | edit (Tab inserts a tab character) |
 | Ctrl+S | save |
 | Ctrl+Q | quit; with unsaved changes the first press warns, the second quits |
+| Ctrl+PgDn / Ctrl+PgUp (also Ctrl+Tab / Ctrl+Shift+Tab) | next / previous tab (added by the tabs slice) |
+| Ctrl+W | close the tab; with unsaved changes it asks first (added by the tabs slice) |
 
 ## Rules
 - Files keep their line endings: a CRLF file is saved as CRLF.
 - Tabs display as 4 columns.
 - Binary files (a NUL byte in the first 8 KiB) don't open. Files over 1 MiB open without highlighting.
-- Opening another file while the current one has unsaved changes is refused ("save first").
+- ~~Opening another file while the current one has unsaved changes is refused ("save first").~~ Superseded by tabs: every file opens in its own tab (`2026-12-02-vsgo-tabs-design.md`).
 - Language server stderr goes to a log file, never to the terminal.
 
 ## Known server table (first slice)

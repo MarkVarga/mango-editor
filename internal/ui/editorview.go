@@ -62,7 +62,7 @@ func (m *Model) scrollToCursor() {
 	if m.buf == nil {
 		return
 	}
-	h := m.bodyHeight()
+	h := m.editorHeight()
 	if m.cur.Line < m.top {
 		m.top = m.cur.Line
 	}
