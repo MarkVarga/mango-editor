@@ -808,7 +808,7 @@ func TestNonWordKeyClosesAndActs(t *testing.T) {
 			t.Fatalf("line = %q comp = %+v", string(m.buf.Line(1)), m.comp)
 		}
 		lines := waitLog(t, logPath, "completion", 2)
-		if got := lines[len(lines)-1]; got != "completion 1:6 2" {
+		if got := lines[len(lines)-1]; got != "completion 1:6 2 ." {
 			t.Fatalf("log = %q", lines)
 		}
 	})

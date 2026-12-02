@@ -45,7 +45,8 @@ func TestParseCompletionShapes(t *testing.T) {
 			CompletionList{Items: []CompletionItem{{Label: "A", Edit: &TextEdit{Range: r(1, 0, 1, 1), NewText: "Z"}}}}, false},
 		{"garbage", `{bad`, CompletionList{}, true},
 		{"scalar", `5`, CompletionList{}, true},
-		{"bad item", `[{"label":5}]`, CompletionList{}, true},
+		{"bad item skipped", `[{"label":5},{"label":"B"}]`, CompletionList{Items: []CompletionItem{{Label: "B"}}}, false},
+		{"all items bad", `{"items":[{"label":5}]}`, CompletionList{}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

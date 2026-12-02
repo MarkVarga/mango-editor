@@ -484,7 +484,7 @@ func TestCompletionAgainstFakeServer(t *testing.T) {
 					t.Fatalf("first item: %+v", it)
 				}
 				log, _ := os.ReadFile(logFile)
-				if string(log) != "completion 3:5 2\n" {
+				if string(log) != "completion 3:5 2 .\n" {
 					t.Fatalf("server saw %q", log)
 				}
 			case "import":

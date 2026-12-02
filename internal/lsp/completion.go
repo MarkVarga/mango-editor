@@ -167,7 +167,7 @@ func parseCompletion(raw json.RawMessage) (CompletionList, error) {
 	for _, ri := range rawItems {
 		it, err := defaults.item(ri)
 		if err != nil {
-			return CompletionList{}, fmt.Errorf("completion item: %w", err)
+			continue // one bad item must not drop the list
 		}
 		out.Items = append(out.Items, it)
 	}
@@ -213,9 +213,15 @@ func (c *Client) ResolveCompletion(ctx context.Context, it CompletionItem) ([]Te
 	return r.AdditionalTextEdits, nil
 }
 
-// CompletionProvider reports the completionProvider the server advertised in
-// its initialize result; ok is false when it advertised none.
-func (c *Client) CompletionProvider() (triggers []string, resolve bool, ok bool) {
+// completionProvider is the completionProvider capability, parsed once from
+// the initialize result.
+type completionProvider struct {
+	triggers []string
+	resolve  bool
+	ok       bool
+}
+
+func parseCompletionProvider(initResult json.RawMessage) completionProvider {
 	var r struct {
 		Capabilities struct {
 			CompletionProvider *struct {
@@ -224,9 +230,15 @@ func (c *Client) CompletionProvider() (triggers []string, resolve bool, ok bool)
 			} `json:"completionProvider"`
 		} `json:"capabilities"`
 	}
-	if json.Unmarshal(c.initResult, &r) != nil || r.Capabilities.CompletionProvider == nil {
-		return nil, false, false
+	if json.Unmarshal(initResult, &r) != nil || r.Capabilities.CompletionProvider == nil {
+		return completionProvider{}
 	}
 	p := r.Capabilities.CompletionProvider
-	return p.TriggerCharacters, p.ResolveProvider, true
+	return completionProvider{triggers: p.TriggerCharacters, resolve: p.ResolveProvider, ok: true}
+}
+
+// CompletionProvider reports the completionProvider the server advertised in
+// its initialize result; ok is false when it advertised none.
+func (c *Client) CompletionProvider() (triggers []string, resolve bool, ok bool) {
+	return c.compProv.triggers, c.compProv.resolve, c.compProv.ok
 }

@@ -40,7 +40,7 @@ type Client struct {
 	nextID  int
 	pending map[int]chan response
 
-	initResult json.RawMessage // the initialize result, for capability queries
+	compProv completionProvider // the completionProvider capability, parsed at initialize
 
 	diags chan PublishDiagnosticsParams
 	done  chan struct{} // closed after the process has exited
@@ -106,7 +106,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	go c.writeLoop()
 
 	rootURI := PathToURI(root)
-	c.initResult, err = c.request(ctx, "initialize", map[string]any{
+	initResult, err := c.request(ctx, "initialize", map[string]any{
 		"processId": os.Getpid(),
 		"rootUri":   rootURI,
 		"workspaceFolders": []map[string]string{
@@ -135,6 +135,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		c.kill()
 		return nil, fmt.Errorf("%s initialize: %w", spec.Name, err)
 	}
+	c.compProv = parseCompletionProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.
 	_ = c.notify("initialized", map[string]any{})

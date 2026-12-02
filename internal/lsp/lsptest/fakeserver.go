@@ -50,7 +50,7 @@ const HoverMarkdown = "```go\nfunc F(a int) string\n```\n\nF does **things**."
 const CompletionEnvVar = "VSGO_FAKE_COMPLETION"
 
 // CompletionCountFile, when set, names a file the fake server appends one line
-// per completion request ("completion <line>:<char> <triggerKind>") and per
+// per completion request ("completion <line>:<char> <triggerKind> [<triggerChar>]") and per
 // didChange ("change <version>") to, in arrival order.
 const CompletionCountFile = "VSGO_FAKE_COMPLETION_LOG"
 
@@ -216,11 +216,16 @@ func answerCompletion(send func(any), m msg, docs map[string]string) {
 		} `json:"textDocument"`
 		Position lsp.Position `json:"position"`
 		Context  struct {
-			TriggerKind int `json:"triggerKind"`
+			TriggerKind      int    `json:"triggerKind"`
+			TriggerCharacter string `json:"triggerCharacter"`
 		} `json:"context"`
 	}
 	json.Unmarshal(m.Params, &p)
-	appendLog(fmt.Sprintf("completion %d:%d %d", p.Position.Line, p.Position.Character, p.Context.TriggerKind))
+	logLine := fmt.Sprintf("completion %d:%d %d", p.Position.Line, p.Position.Character, p.Context.TriggerKind)
+	if p.Context.TriggerCharacter != "" {
+		logLine += " " + p.Context.TriggerCharacter
+	}
+	appendLog(logLine)
 
 	// The identifier run before the cursor, from the document text.
 	prefix := ""
