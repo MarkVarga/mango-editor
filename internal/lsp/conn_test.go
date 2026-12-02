@@ -77,3 +77,18 @@ func TestSamePathShortName(t *testing.T) {
 		t.Fatalf("SamePath(%q, %q) = false", short, long)
 	}
 }
+
+func TestDidChangeCoalescesQueuedChanges(t *testing.T) {
+	c := &Client{wake: make(chan struct{}, 1), done: make(chan struct{})} // no writer running
+	for v := 1; v <= 3; v++ {
+		c.DidChange("a.go", v, "text")
+	}
+	c.DidSave("a.go")
+	c.DidChange("a.go", 4, "text")
+	if len(c.queue) != 3 {
+		t.Fatalf("queue length = %d, want 3 (change v3, save, change v4)", len(c.queue))
+	}
+	if got := c.queue[0].v.(map[string]any)["params"].(map[string]any)["textDocument"].(map[string]any)["version"]; got != 3 {
+		t.Fatalf("first queued change has version %v, want 3", got)
+	}
+}

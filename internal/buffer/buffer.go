@@ -6,10 +6,15 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // ErrBinary is returned by Load for files that look binary.
 var ErrBinary = errors.New("binary file")
+
+// ErrNotUTF8 is returned by Load for text that is not valid UTF-8. Opening it
+// would turn every invalid byte into U+FFFD on save.
+var ErrNotUTF8 = errors.New("not UTF-8 (other encodings are not supported yet)")
 
 const binarySniffBytes = 8 << 10
 
@@ -43,6 +48,9 @@ func Load(path string) (*Buffer, error) {
 	}
 	if bytes.IndexByte(sniff, 0) >= 0 {
 		return nil, ErrBinary
+	}
+	if !utf8.Valid(data) {
+		return nil, ErrNotUTF8
 	}
 	b := &Buffer{Path: path, crlf: bytes.Contains(data, []byte("\r\n"))}
 	for _, l := range strings.Split(string(data), "\n") {

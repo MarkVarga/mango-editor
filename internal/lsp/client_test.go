@@ -163,3 +163,23 @@ func TestGoplsIntegration(t *testing.T) {
 		}
 	}
 }
+
+func TestWritesDoNotBlockOnHungServer(t *testing.T) {
+	c, dir := startFake(t, "hang")
+	path := filepath.Join(dir, "big.go")
+	text := strings.Repeat("// padding line that is long enough\n", 4000) // ~150 KB
+	done := make(chan struct{})
+	go func() {
+		c.DidOpen(path, "go", 1, text)
+		for v := 2; v < 10; v++ {
+			c.DidChange(path, v, text)
+		}
+		c.DidSave(path)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("notifications blocked on a server that stopped reading")
+	}
+}

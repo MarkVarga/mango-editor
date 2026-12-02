@@ -28,7 +28,12 @@ type Client struct {
 	stdin io.WriteCloser
 	log   *os.File
 
-	writeMu sync.Mutex
+	// Outgoing messages go through a queue drained by writeLoop, so callers
+	// (the UI thread) never block on a server that stopped reading stdin.
+	queueMu sync.Mutex
+	queue   []outgoing
+	wake    chan struct{}
+
 	mu      sync.Mutex
 	nextID  int
 	pending map[int]chan response
@@ -90,8 +95,10 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		pending: map[int]chan response{},
 		diags:   make(chan PublishDiagnosticsParams, diagnosticsBuffer),
 		done:    make(chan struct{}),
+		wake:    make(chan struct{}, 1),
 	}
 	go c.readLoop(bufio.NewReader(stdout))
+	go c.writeLoop()
 
 	rootURI := PathToURI(root)
 	_, err = c.request(ctx, "initialize", map[string]any{
@@ -198,10 +205,54 @@ func (c *Client) answerServerRequest(m envelope) {
 	c.write(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 }
 
-func (c *Client) write(v any) error {
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	return WriteMessage(c.stdin, v)
+// outgoing is one queued message. changeURI is set for didChange, whose
+// full-text payload makes an earlier queued change to the same document
+// obsolete. closeStdin asks writeLoop to close stdin once it gets there.
+type outgoing struct {
+	v          any
+	changeURI  string
+	closeStdin bool
+}
+
+func (c *Client) enqueue(o outgoing) {
+	c.queueMu.Lock()
+	if n := len(c.queue); n > 0 && o.changeURI != "" && c.queue[n-1].changeURI == o.changeURI {
+		c.queue[n-1] = o // coalesce keystroke bursts
+	} else {
+		c.queue = append(c.queue, o)
+	}
+	c.queueMu.Unlock()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Client) write(v any) { c.enqueue(outgoing{v: v}) }
+
+func (c *Client) writeLoop() {
+	for {
+		select {
+		case <-c.wake:
+		case <-c.done:
+			return
+		}
+		for {
+			c.queueMu.Lock()
+			if len(c.queue) == 0 {
+				c.queueMu.Unlock()
+				break
+			}
+			o := c.queue[0]
+			c.queue = c.queue[1:]
+			c.queueMu.Unlock()
+			if o.closeStdin {
+				c.enqueue(outgoing{closeStdin: true})
+				continue
+			}
+			WriteMessage(c.stdin, o.v) // errors mean the server is gone; readLoop reports that
+		}
+	}
 }
 
 func (c *Client) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -215,12 +266,7 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 	id := c.nextID
 	c.pending[id] = ch
 	c.mu.Unlock()
-	if err := c.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return nil, err
-	}
+	c.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 	select {
 	case r := <-ch:
 		return r.result, r.err
@@ -236,7 +282,8 @@ func (c *Client) notify(method string, params any) error {
 	if c.Exited() {
 		return ErrServerExited
 	}
-	return c.write(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+	c.write(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+	return nil
 }
 
 // DidOpen tells the server a document was opened.
@@ -250,10 +297,16 @@ func (c *Client) DidOpen(path, languageID string, version int, text string) erro
 
 // DidChange sends the full new text of a document.
 func (c *Client) DidChange(path string, version int, text string) error {
-	return c.notify("textDocument/didChange", map[string]any{
-		"textDocument":   map[string]any{"uri": PathToURI(Canonical(path)), "version": version},
-		"contentChanges": []map[string]any{{"text": text}},
-	})
+	if c.Exited() {
+		return ErrServerExited
+	}
+	uri := PathToURI(Canonical(path))
+	c.enqueue(outgoing{changeURI: uri, v: map[string]any{
+		"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
+			"textDocument":   map[string]any{"uri": uri, "version": version},
+			"contentChanges": []map[string]any{{"text": text}},
+		}}})
+	return nil
 }
 
 // DidSave tells the server a document was saved.

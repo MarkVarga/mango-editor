@@ -207,3 +207,49 @@ func TestViewFitsWindow(t *testing.T) {
 		t.Fatalf("view has %d lines, want 24", len(lines))
 	}
 }
+
+func TestAltGrCharactersAreTyped(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": ""})
+	m = openFile(t, m, dir, "a.go")
+	for _, r := range `{}[]\@#;$<>&` { // AltGr on a Hungarian keyboard reports Alt=true on Windows
+		m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}, Alt: true})
+	}
+	if got := m.buf.Text(); got != `{}[]\@#;$<>&` {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestAltLetterIsNotTyped(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": ""})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x"), Alt: true})
+	if got := m.buf.Text(); got != "" {
+		t.Fatalf("Alt+x typed %q", got)
+	}
+}
+
+func TestNotUTF8FileNotOpened(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"legacy.txt": "\xf5r\xfclt\n"})
+	m.OpenFile(filepath.Join(dir, "legacy.txt"))
+	if m.buf != nil || !strings.Contains(m.status, "legacy.txt: not UTF-8") {
+		t.Fatalf("buf=%v status=%q", m.buf, m.status)
+	}
+}
+
+func TestHighlightIsDebounced(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "package a\n"})
+	m = openFile(t, m, dir, "a.go")
+	next, _ := m.Update(runes("x")) // don't run the tick
+	m = next.(Model)
+	if m.spansVersion == m.buf.Version {
+		t.Fatal("highlighted synchronously on a keystroke")
+	}
+	next, _ = m.Update(highlightMsg{version: m.buf.Version - 1})
+	if next.(Model).spansVersion == m.buf.Version {
+		t.Fatal("stale tick re-highlighted")
+	}
+	next, _ = m.Update(highlightMsg{version: m.buf.Version})
+	if next.(Model).spansVersion != m.buf.Version {
+		t.Fatal("current tick did not re-highlight")
+	}
+}

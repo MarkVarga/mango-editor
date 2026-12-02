@@ -33,8 +33,7 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.treeKey(k)
 		return m, nil
 	}
-	m.editorKey(k)
-	return m, nil
+	return m, m.editorKey(k)
 }
 
 func (m *Model) treeKey(k tea.KeyMsg) {
@@ -76,9 +75,9 @@ func (m *Model) treeKey(k tea.KeyMsg) {
 	m.scrollTree()
 }
 
-func (m *Model) editorKey(k tea.KeyMsg) {
+func (m *Model) editorKey(k tea.KeyMsg) tea.Cmd {
 	if m.buf == nil {
-		return
+		return nil
 	}
 	b := m.buf
 	edited := false
@@ -119,8 +118,8 @@ func (m *Model) editorKey(k tea.KeyMsg) {
 	case tea.KeySpace:
 		m.cur, edited = b.Insert(m.cur, ' '), true
 	case tea.KeyRunes:
-		if k.Alt {
-			return
+		if k.Alt && asciiAlnum(k.Runes) {
+			return nil // Alt+letter is a shortcut, not text. AltGr symbols ({, @, ő...) also arrive with Alt set on Windows.
 		}
 		for _, r := range k.Runes { // pasted text arrives as one KeyRunes
 			switch r {
@@ -133,10 +132,11 @@ func (m *Model) editorKey(k tea.KeyMsg) {
 		}
 		edited = true
 	}
-	if edited {
-		m.rehighlight()
-	}
 	m.scrollToCursor()
+	if edited {
+		return scheduleHighlight(m.buf.Version)
+	}
+	return nil
 }
 
 // quitCmd stops the language servers, then quits.
@@ -146,4 +146,13 @@ func (m Model) quitCmd() tea.Cmd {
 		lm.shutdownAll()
 		return tea.QuitMsg{}
 	}
+}
+
+func asciiAlnum(rs []rune) bool {
+	for _, r := range rs {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return len(rs) > 0
 }

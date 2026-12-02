@@ -70,3 +70,18 @@ func TestViewLinesExactWidthWithColor(t *testing.T) {
 		m = update(t, m, key(k))
 	}
 }
+
+func TestControlCharactersNotSentToTerminal(t *testing.T) {
+	bom := string(rune(0xFEFF))
+	m, dir := newTestModel(t, map[string]string{"a.log": bom + "ok\x1b[2Jboom\rX\x0c"})
+	m = openFile(t, m, dir, "a.log")
+	v := m.View()
+	if strings.ContainsAny(v, string([]rune{0x1b, 0x0d, 0x0c, 0xFEFF})) {
+		t.Fatalf("raw control characters in view: %q", v)
+	}
+	for i, line := range strings.Split(v, "\n") {
+		if w := lipgloss.Width(line); w != 80 {
+			t.Fatalf("line %d is %d cells wide", i, w)
+		}
+	}
+}

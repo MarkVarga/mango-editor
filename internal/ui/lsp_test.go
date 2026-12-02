@@ -134,3 +134,37 @@ func TestEditsReachServer(t *testing.T) {
 		t.Fatalf("server has version %d, buffer %d", m.lspVersion, m.buf.Version)
 	}
 }
+
+func TestHungServerDoesNotBlockEditing(t *testing.T) {
+	big := strings.Repeat("// a long comment line to make the file big enough\n", 3000) // ~150 KB
+	m, dir := newTestModel(t, map[string]string{"a.go": big})
+	withFakeServer(t, m, "hang")
+	m, cmd := openViaTree(t, m, "a.go")
+	m = pumpUntil(t, m, cmd, func(m Model) bool { return m.lsp.state["gopls"] == "ready" })
+	done := make(chan Model)
+	go func() {
+		mm := update(t, m, runes("abc"))
+		done <- update(t, mm, key(tea.KeyCtrlS))
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("editor blocked by a server that stopped reading")
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "a.go")); !strings.HasPrefix(string(got), "abc//") {
+		t.Fatal("save did not reach the disk")
+	}
+}
+
+func TestMultilineDiagnosticKeepsLayout(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
+	m = openFile(t, m, dir, "a.go")
+	m.lsp.diags[m.bufKey] = []lsp.Diagnostic{{Message: "not enough arguments in call to f\n\thave ()\n\twant (int)", Severity: 1}}
+	v := m.View()
+	if n := len(strings.Split(v, "\n")); n != 24 {
+		t.Fatalf("view has %d lines, want 24", n)
+	}
+	if !strings.Contains(v, "not enough arguments in call to f") {
+		t.Fatal("first line of the message missing")
+	}
+}

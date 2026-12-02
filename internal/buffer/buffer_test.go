@@ -145,3 +145,11 @@ func TestSaveClearsDirty(t *testing.T) {
 		t.Fatal("still dirty")
 	}
 }
+
+func TestLoadRefusesInvalidUTF8(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.txt")
+	os.WriteFile(path, []byte("\xf5r\xfclt\n"), 0o644) // "őrült" in Windows-1250
+	if _, err := Load(path); !errors.Is(err, ErrNotUTF8) {
+		t.Fatalf("err = %v, want ErrNotUTF8", err)
+	}
+}

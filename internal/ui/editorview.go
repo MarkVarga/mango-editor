@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
@@ -12,6 +13,12 @@ import (
 )
 
 const tabWidth = 4
+
+// controlPlaceholder is drawn for characters a terminal would act on or
+// not draw at all (ESC, CR, form feed, BOM...).
+const controlPlaceholder = '·'
+
+func isInvisible(r rune) bool { return unicode.IsControl(r) || r == 0xFEFF }
 
 var (
 	gutterStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
@@ -97,6 +104,9 @@ func lineCells(line []rune, spans []highlight.Span, cursorCol int) []cell {
 				cells = append(cells, cell{r: ' ', span: span, cursor: cur && j == 0})
 			}
 			continue
+		}
+		if isInvisible(r) {
+			r = controlPlaceholder
 		}
 		cells = append(cells, cell{r: r, span: span, cursor: cur})
 		for j := 1; j < runeCells(r); j++ {

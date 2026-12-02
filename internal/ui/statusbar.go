@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 )
@@ -23,7 +24,8 @@ func (m Model) renderStatus() string {
 	}
 	if m.buf != nil {
 		if ds := m.diagnosticsAt(m.cur.Line); len(ds) > 0 {
-			left += "  │ " + ds[0].msg
+			first, _, _ := strings.Cut(ds[0].msg, string(rune(10))) // first line only
+			left += "  │ " + first
 		}
 	}
 	right := m.serverStatus()

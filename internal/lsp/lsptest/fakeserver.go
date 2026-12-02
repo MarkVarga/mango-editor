@@ -7,11 +7,12 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"time"
 
 	"vsgo/internal/lsp"
 )
 
-// EnvVar selects the fake server mode: "ok" or "crash".
+// EnvVar selects the fake server mode: "ok", "crash" or "hang".
 const EnvVar = "VSGO_FAKE_LSP"
 
 // ConfigReplyFile, when set, receives the raw result of the
@@ -57,6 +58,9 @@ func run(mode string) {
 				"result": map[string]any{"capabilities": map[string]any{"textDocumentSync": 1}}})
 			if mode == "crash" {
 				os.Exit(3)
+			}
+			if mode == "hang" {
+				time.Sleep(time.Hour) // alive, but never reads stdin again (a bare select{} would abort as a deadlock)
 			}
 		case m.Method == "initialized":
 			send(map[string]any{"jsonrpc": "2.0", "id": "cfg1", "method": "workspace/configuration",

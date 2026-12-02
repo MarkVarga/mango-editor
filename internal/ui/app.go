@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -36,6 +37,8 @@ type Model struct {
 	cur      buffer.Pos
 	top, lft int // editor scroll: first visible line, first visible column
 	spans    [][]highlight.Span
+
+	spansVersion int // buffer version the spans were computed for
 
 	lsp        *lspManager
 	bufKey     string // lsp.Canonical(buf.Path)
@@ -81,6 +84,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.scrollToCursor()
 		return m, nil
+	case highlightMsg:
+		if m.buf != nil && msg.version == m.buf.Version {
+			m.rehighlight()
+		}
+		return m, nil
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	}
@@ -102,6 +110,8 @@ func (m *Model) OpenFile(path string) error {
 	if err != nil {
 		if errors.Is(err, buffer.ErrBinary) {
 			m.status = "binary file: " + filepath.Base(path)
+		} else if errors.Is(err, buffer.ErrNotUTF8) {
+			m.status = filepath.Base(path) + ": " + err.Error()
 		} else {
 			m.status = err.Error()
 		}
@@ -120,6 +130,17 @@ func (m *Model) OpenFile(path string) error {
 
 func (m *Model) rehighlight() {
 	m.spans = highlight.Highlight(m.buf.Path, m.buf.Text())
+	m.spansVersion = m.buf.Version
+}
+
+// highlightDelay is how long typing must pause before the whole file is
+// re-tokenized; meanwhile the previous spans stay on screen.
+const highlightDelay = 150 * time.Millisecond
+
+type highlightMsg struct{ version int }
+
+func scheduleHighlight(version int) tea.Cmd {
+	return tea.Tick(highlightDelay, func(time.Time) tea.Msg { return highlightMsg{version: version} })
 }
 
 func (m *Model) save() {
@@ -187,6 +208,9 @@ func truncate(s string, w int) string {
 	var sb strings.Builder
 	n := 0
 	for _, r := range s {
+		if isInvisible(r) {
+			r = ' '
+		}
 		rw := runeCells(r)
 		if n+rw > w {
 			break
