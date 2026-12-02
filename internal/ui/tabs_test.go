@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func tabNames(m Model) []string {
@@ -120,5 +123,189 @@ func TestHighlightMsgTargetsItsOwnTab(t *testing.T) {
 	m.activate(0)
 	if m.spansVersion != a.Version {
 		t.Fatalf("a not rehighlighted: spansVersion=%d version=%d", m.spansVersion, a.Version)
+	}
+}
+
+// threeTabs opens a, b, c (c active).
+func threeTabs(t *testing.T) (Model, string) {
+	t.Helper()
+	m, dir := newTestModel(t, map[string]string{"a": "1", "b": "2", "c": "3"})
+	for _, n := range []string{"a", "b", "c"} {
+		m = openFile(t, m, dir, n)
+	}
+	return m, dir
+}
+
+func activeName(m Model) string {
+	if m.buf == nil {
+		return ""
+	}
+	return filepath.Base(m.buf.Path)
+}
+
+func TestCtrlPgDnPgUpWrap(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = press(t, m, "ctrl+pgdown")
+	if activeName(m) != "a" {
+		t.Fatalf("pgdown from last: %s", activeName(m))
+	}
+	m = press(t, m, "ctrl+pgup")
+	if activeName(m) != "c" {
+		t.Fatalf("pgup from first: %s", activeName(m))
+	}
+	m = press(t, m, "ctrl+pgup")
+	if activeName(m) != "b" {
+		t.Fatalf("pgup: %s", activeName(m))
+	}
+}
+
+func TestCtrlTabSwitches(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = press(t, m, "ctrl+tab")
+	if activeName(m) != "a" {
+		t.Fatalf("ctrl+tab: %s", activeName(m))
+	}
+	m = press(t, m, "ctrl+shift+tab")
+	if activeName(m) != "c" {
+		t.Fatalf("ctrl+shift+tab: %s", activeName(m))
+	}
+}
+
+func TestCtrlWClosesCleanTabActivatesLeft(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = press(t, m, "ctrl+pgup") // b
+	m = press(t, m, "ctrl+w")
+	if got := strings.Join(tabNames(m), ","); got != "a,c" || activeName(m) != "a" {
+		t.Fatalf("tabs=%s active=%s", got, activeName(m))
+	}
+	m = press(t, m, "ctrl+w") // closing the first: the new first becomes active
+	if activeName(m) != "c" || len(m.tabs) != 1 {
+		t.Fatalf("tabs=%v active=%s", tabNames(m), activeName(m))
+	}
+}
+
+func TestCloseLastTabShowsEmptyEditor(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a": "1"})
+	m = openFile(t, m, dir, "a")
+	m = press(t, m, "ctrl+w")
+	if len(m.tabs) != 0 || m.buf != nil {
+		t.Fatalf("tabs=%v", tabNames(m))
+	}
+	if !strings.Contains(viewText(m), "Open a file from the tree") {
+		t.Fatalf("view:\n%s", viewText(m))
+	}
+}
+
+func TestCtrlWDirtyArmsPrompt(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = update(t, m, runes("x"))
+	m = press(t, m, "ctrl+w")
+	want := "unsaved changes: Ctrl+S save and close · Ctrl+W close without saving · Esc cancel" // spec copy
+	if m.status != want || len(m.tabs) != 3 || !m.closeArmed {
+		t.Fatalf("status=%q tabs=%v", m.status, tabNames(m))
+	}
+}
+
+func TestCtrlWTwiceDiscards(t *testing.T) {
+	m, dir := threeTabs(t)
+	m = update(t, m, runes("x"))
+	m = press(t, m, "ctrl+w", "ctrl+w")
+	if len(m.tabs) != 2 || activeName(m) != "b" {
+		t.Fatalf("tabs=%v active=%s", tabNames(m), activeName(m))
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "c")); string(got) != "3" {
+		t.Fatalf("disk = %q", got)
+	}
+}
+
+func TestCtrlSInPromptSavesAndCloses(t *testing.T) {
+	m, dir := threeTabs(t)
+	m = update(t, m, runes("x"))
+	m = press(t, m, "ctrl+w", "ctrl+s")
+	if len(m.tabs) != 2 || m.closeArmed {
+		t.Fatalf("tabs=%v armed=%v", tabNames(m), m.closeArmed)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "c")); string(got) != "x3" {
+		t.Fatalf("disk = %q", got)
+	}
+}
+
+func TestCtrlSInPromptKeepsTabWhenSaveFails(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"s/a": "1"})
+	m = openFile(t, m, dir, "s/a")
+	m = update(t, m, runes("x"))
+	if err := os.RemoveAll(filepath.Join(dir, "s")); err != nil {
+		t.Fatal(err)
+	}
+	m = press(t, m, "ctrl+w", "ctrl+s")
+	if len(m.tabs) != 1 || !strings.HasPrefix(m.status, "save failed") {
+		t.Fatalf("tabs=%v status=%q", tabNames(m), m.status)
+	}
+	if m.buf.Text() != "x1" {
+		t.Fatalf("text = %q", m.buf.Text())
+	}
+}
+
+func TestEscCancelsClosePrompt(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = update(t, m, runes("x"))
+	m = press(t, m, "ctrl+w", "esc")
+	if len(m.tabs) != 3 || m.closeArmed || m.status == closePrompt {
+		t.Fatalf("tabs=%v armed=%v status=%q", tabNames(m), m.closeArmed, m.status)
+	}
+	m = press(t, m, "ctrl+w")
+	if !m.closeArmed || len(m.tabs) != 3 {
+		t.Fatal("ctrl+w after esc should arm again, not close")
+	}
+}
+
+func TestOtherKeyCancelsClosePrompt(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = update(t, m, runes("x"))
+	m = press(t, m, "ctrl+w")
+	m = update(t, m, runes("q"))
+	if len(m.tabs) != 3 || m.closeArmed || m.buf.Text() != "xq3" {
+		t.Fatalf("tabs=%v armed=%v text=%q", tabNames(m), m.closeArmed, m.buf.Text())
+	}
+}
+
+func TestQuitCountsDirtyTabs(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = update(t, m, runes("x"))
+	m = press(t, m, "ctrl+pgup")
+	m = update(t, m, runes("y"))
+	m = press(t, m, "ctrl+pgup") // a: clean, but others are dirty
+	next, cmd := m.Update(key("ctrl+q"))
+	m = next.(Model)
+	if cmd != nil {
+		if _, quit := cmd().(tea.QuitMsg); quit {
+			t.Fatal("quit on first press")
+		}
+	}
+	if m.status != "2 unsaved files: Ctrl+Q again to quit, Ctrl+S to save" {
+		t.Fatalf("status = %q", m.status)
+	}
+	_, cmd = m.Update(key("ctrl+q"))
+	if cmd == nil {
+		t.Fatal("no quit on second press")
+	}
+	if _, quit := cmd().(tea.QuitMsg); !quit {
+		t.Fatal("second press should quit")
+	}
+}
+
+func TestTabKeysWorkFromTree(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = press(t, m, "ctrl+b")
+	if m.focus != focusTree {
+		t.Fatal("setup: focus")
+	}
+	m = press(t, m, "ctrl+pgdown")
+	if activeName(m) != "a" {
+		t.Fatalf("pgdown from tree: %s", activeName(m))
+	}
+	m = press(t, m, "ctrl+w")
+	if len(m.tabs) != 2 {
+		t.Fatalf("ctrl+w from tree: %v", tabNames(m))
 	}
 }

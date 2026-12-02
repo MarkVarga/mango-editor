@@ -40,9 +40,10 @@ type Model struct {
 
 	lsp *lspManager
 
-	focus     focus
-	status    string
-	quitArmed bool
+	focus      focus
+	status     string
+	quitArmed  bool
+	closeArmed bool // Ctrl+W on a tab with unsaved changes asked what to do
 
 	width, height int
 }

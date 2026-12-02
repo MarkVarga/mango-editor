@@ -1,6 +1,8 @@
 package ui
 
 import (
+	tea "charm.land/bubbletea/v2"
+
 	"vsgo/internal/buffer"
 	"vsgo/internal/highlight"
 	"vsgo/internal/lsp"
@@ -31,6 +33,45 @@ func (m *Model) activate(i int) {
 		return
 	}
 	m.active, m.tab = i, m.tabs[i]
+}
+
+const closePrompt = "unsaved changes: Ctrl+S save and close · Ctrl+W close without saving · Esc cancel"
+
+// nextTab moves delta tabs to the right (negative: left), wrapping around.
+func (m *Model) nextTab(delta int) {
+	n := len(m.tabs)
+	if n < 2 {
+		return
+	}
+	m.activate(((m.active+delta)%n + n) % n)
+}
+
+// closeTab closes tab i without asking; the tab to its left (or the new
+// first tab) becomes active. The returned command, if any, tells the
+// language server.
+func (m *Model) closeTab(i int) tea.Cmd {
+	m.closeArmed = false
+	if i < 0 || i >= len(m.tabs) {
+		return nil
+	}
+	m.tabs = append(m.tabs[:i], m.tabs[i+1:]...)
+	if len(m.tabs) == 0 {
+		m.activate(-1)
+	} else {
+		m.activate(max(i-1, 0))
+	}
+	return nil
+}
+
+// dirtyCount is the number of tabs with unsaved changes.
+func (m Model) dirtyCount() int {
+	n := 0
+	for _, t := range m.tabs {
+		if t.buf.Dirty {
+			n++
+		}
+	}
+	return n
 }
 
 // findTab returns the index of the tab showing path, or -1.
