@@ -1,0 +1,76 @@
+// Package highlight turns source text into styled spans per line using Chroma.
+package highlight
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v2/styles"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// Span styles runes [Start, End) of one line.
+type Span struct {
+	Start, End int
+	Style      lipgloss.Style
+}
+
+// MaxBytes is the largest text that gets highlighted.
+const MaxBytes = 1 << 20
+
+const styleName = "monokai"
+
+// Highlight tokenizes the whole text (so multi-line constructs work) and
+// returns one span slice per line. It returns nil above MaxBytes.
+func Highlight(filename, text string) [][]Span {
+	if len(text) > MaxBytes {
+		return nil
+	}
+	lexer := lexers.Match(filename)
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+	lexer = chroma.Coalesce(lexer)
+	style := styles.Get(styleName)
+
+	out := make([][]Span, strings.Count(text, "\n")+1)
+	it, err := lexer.Tokenise(nil, text)
+	if err != nil {
+		return out
+	}
+	line, col := 0, 0
+	for tok := it(); tok != chroma.EOF; tok = it() {
+		st := toLipgloss(style.Get(tok.Type))
+		parts := strings.Split(tok.Value, "\n")
+		for i, part := range parts {
+			if i > 0 {
+				line, col = line+1, 0
+				if line >= len(out) {
+					return out // lexers may append a trailing newline
+				}
+			}
+			n := utf8.RuneCountInString(part)
+			if n > 0 {
+				out[line] = append(out[line], Span{Start: col, End: col + n, Style: st})
+				col += n
+			}
+		}
+	}
+	return out
+}
+
+func toLipgloss(e chroma.StyleEntry) lipgloss.Style {
+	s := lipgloss.NewStyle()
+	if e.Colour.IsSet() {
+		s = s.Foreground(lipgloss.Color(e.Colour.String()))
+	}
+	if e.Bold == chroma.Yes {
+		s = s.Bold(true)
+	}
+	if e.Italic == chroma.Yes {
+		s = s.Italic(true)
+	}
+	return s
+}
