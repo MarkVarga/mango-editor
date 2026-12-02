@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"time"
 
 	"vsgo/internal/lsp"
@@ -18,6 +19,17 @@ const EnvVar = "VSGO_FAKE_LSP"
 // ConfigReplyFile, when set, receives the raw result of the
 // workspace/configuration request the fake server sends.
 const ConfigReplyFile = "VSGO_FAKE_LSP_CFG_OUT"
+
+// DefEnvVar selects how textDocument/definition is answered: "one", "other",
+// "many", "link", "null" (default), "error" or "slow" (never answers).
+const DefEnvVar = "VSGO_FAKE_DEF"
+
+// DefOtherFile is the file (next to the requested one) that "other" and
+// "many" point into.
+const DefOtherFile = "other.go"
+
+// InitParamsFile, when set, receives the raw params of the initialize request.
+const InitParamsFile = "VSGO_FAKE_LSP_INIT_OUT"
 
 // DiagnosticMessage is the message of the diagnostic published on didOpen.
 const DiagnosticMessage = "fake: something is wrong"
@@ -54,6 +66,9 @@ func run(mode string) {
 		json.Unmarshal(body, &m)
 		switch {
 		case m.Method == "initialize":
+			if out := os.Getenv(InitParamsFile); out != "" {
+				os.WriteFile(out, m.Params, 0o644)
+			}
 			if mode == "slowinit" {
 				time.Sleep(700 * time.Millisecond)
 			}
@@ -97,10 +112,49 @@ func run(mode string) {
 			json.Unmarshal(m.Params, &p)
 			send(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
 				"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{}}})
+		case m.Method == "textDocument/definition":
+			answerDefinition(send, m)
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
 			return
 		}
 	}
+}
+
+// answerDefinition replies to textDocument/definition per DefEnvVar.
+func answerDefinition(send func(any), m msg) {
+	var p struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+	}
+	json.Unmarshal(m.Params, &p)
+	uri := p.TextDocument.URI
+	other := lsp.PathToURI(filepath.Join(filepath.Dir(lsp.URIToPath(uri)), DefOtherFile))
+	at := func(u string, line, char int) map[string]any {
+		r := lsp.Range{Start: lsp.Position{Line: line, Character: char}, End: lsp.Position{Line: line, Character: char + 1}}
+		return map[string]any{"uri": u, "range": r}
+	}
+	var result any
+	switch os.Getenv(DefEnvVar) {
+	case "one":
+		result = at(uri, 2, 5)
+	case "other":
+		result = []any{at(other, 3, 1)}
+	case "many":
+		result = []any{at(uri, 0, 0), at(other, 3, 1), at(uri, 0, 0)}
+	case "link":
+		result = []any{map[string]any{
+			"targetUri":            uri,
+			"targetRange":          lsp.Range{End: lsp.Position{Line: 5}},
+			"targetSelectionRange": lsp.Range{Start: lsp.Position{Line: 1, Character: 2}, End: lsp.Position{Line: 1, Character: 3}},
+		}}
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+		return
+	case "slow":
+		return // never answers
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 }

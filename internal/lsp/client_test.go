@@ -2,6 +2,7 @@ package lsp_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -238,5 +239,76 @@ func TestDidCloseSent(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("server never saw didClose")
+	}
+}
+
+func TestDefinitionAgainstFakeServer(t *testing.T) {
+	for _, mode := range []string{"one", "other", "many", "link", "null", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv(lsptest.DefEnvVar, mode)
+			c, dir := startFake(t, "ok")
+			path := filepath.Join(dir, "a.go")
+			c.DidOpen(path, "go", 1, "package a")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			locs, err := c.Definition(ctx, path, lsp.Position{Line: 0, Character: 3})
+			lines := func() (out []int) {
+				for _, l := range locs {
+					out = append(out, l.Range.Start.Line)
+				}
+				return
+			}
+			switch mode {
+			case "one":
+				if err != nil || len(locs) != 1 || !lsp.SamePath(lsp.URIToPath(locs[0].URI), path) || locs[0].Range.Start != (lsp.Position{Line: 2, Character: 5}) {
+					t.Fatalf("one: %+v %v", locs, err)
+				}
+			case "other":
+				if err != nil || len(locs) != 1 || filepath.Base(lsp.URIToPath(locs[0].URI)) != lsptest.DefOtherFile || locs[0].Range.Start != (lsp.Position{Line: 3, Character: 1}) {
+					t.Fatalf("other: %+v %v", locs, err)
+				}
+			case "many":
+				if err != nil || len(locs) != 2 || filepath.Base(lsp.URIToPath(locs[1].URI)) != lsptest.DefOtherFile {
+					t.Fatalf("many (duplicate removed): %+v %v lines %v", locs, err, lines())
+				}
+			case "link":
+				if err != nil || len(locs) != 1 || locs[0].Range.Start != (lsp.Position{Line: 1, Character: 2}) {
+					t.Fatalf("link: %+v %v", locs, err)
+				}
+			case "null":
+				if err != nil || len(locs) != 0 {
+					t.Fatalf("null: %+v %v", locs, err)
+				}
+			case "error":
+				if err == nil || !strings.Contains(err.Error(), "boom") {
+					t.Fatalf("error: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestInitializeAdvertisesDefinition(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "init.json")
+	t.Setenv(lsptest.InitParamsFile, out)
+	startFake(t, "ok")
+	var p struct {
+		Capabilities struct {
+			TextDocument struct {
+				Definition *struct {
+					LinkSupport bool `json:"linkSupport"`
+				} `json:"definition"`
+			} `json:"textDocument"`
+		} `json:"capabilities"`
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.Capabilities.TextDocument.Definition; d == nil || !d.LinkSupport {
+		t.Fatalf("initialize capabilities: %s", raw)
 	}
 }
