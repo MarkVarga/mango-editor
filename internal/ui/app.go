@@ -40,6 +40,10 @@ type Model struct {
 
 	spansVersion int // buffer version the spans were computed for
 
+	anchor    buffer.Pos // selection anchor; the cursor is the other end
+	selecting bool
+	clip      clipboard
+
 	lsp        *lspManager
 	bufKey     string // lsp.Canonical(buf.Path)
 	lspSynced  bool   // didOpen sent for buf
@@ -58,7 +62,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	return Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), width: 80, height: 24}, nil
+	return Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24}, nil
 }
 
 // Init implements tea.Model.
@@ -96,7 +100,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		edited := false
-		m.buf.Atomic(func() { edited = m.insertText(msg.Content) }) // one undo step
+		m.buf.Atomic(func() { // one undo step that replaces any selection
+			m.deleteSelection()
+			edited = m.insertText(msg.Content)
+		})
 		m.scrollToCursor()
 		if edited {
 			return m, scheduleHighlight(m.buf.Version)
@@ -131,6 +138,7 @@ func (m *Model) OpenFile(path string) error {
 	m.bufKey = lsp.Canonical(path)
 	m.lspSynced, m.lspVersion = false, 0
 	m.cur = buffer.Pos{}
+	m.clearSelection()
 	m.top, m.lft = 0, 0
 	m.rehighlight()
 	m.focus = focusEditor

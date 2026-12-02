@@ -35,6 +35,7 @@ func newTestModel(t *testing.T, files map[string]string) (Model, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.clip = &fakeClipboard{} // never touch the real clipboard in tests
 	// Hermetic by default: never start a real language server in tests.
 	m.lsp.resolve = func(s lsp.ServerSpec) (string, error) {
 		return "", fmt.Errorf("%w: %s (install: %s)", lsp.ErrNotInstalled, s.Name, s.InstallHint)

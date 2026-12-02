@@ -194,3 +194,28 @@ func TestUndoRandomEditsRoundTrip(t *testing.T) {
 		t.Fatal("redo all did not restore the final text")
 	}
 }
+
+func TestTextRange(t *testing.T) {
+	b := fromString("aőb\ncd😀\nef")
+	if got := b.TextRange(Pos{0, 1}, Pos{2, 1}); got != "őb\ncd😀\ne" {
+		t.Fatalf("TextRange = %q", got)
+	}
+	if got := b.TextRange(Pos{2, 1}, Pos{0, 1}); got != "őb\ncd😀\ne" {
+		t.Fatalf("reversed TextRange = %q", got)
+	}
+	if got := b.TextRange(Pos{1, 1}, Pos{1, 1}); got != "" {
+		t.Fatalf("empty TextRange = %q", got)
+	}
+}
+
+func TestDeleteRangeIsUndoable(t *testing.T) {
+	b := fromString("abc\ndef\nghi")
+	b.BreakUndoGroup()
+	if p := b.DeleteRange(Pos{2, 1}, Pos{0, 1}); p != (Pos{0, 1}) { // either order
+		t.Fatalf("DeleteRange returned %v", p)
+	}
+	if b.Text() != "ahi" {
+		t.Fatalf("text = %q", b.Text())
+	}
+	mustUndo(t, b, "abc\ndef\nghi", Pos{2, 1})
+}

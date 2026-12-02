@@ -25,6 +25,7 @@ var (
 	errorMark   = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("●")
 	warnMark    = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("●")
 	cursorStyle = lipgloss.NewStyle().Reverse(true)
+	selectionBg = lipgloss.Color("#264F78") // VS Code's dark-theme selection
 	hintStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Italic(true)
 )
 
@@ -84,9 +85,12 @@ type cell struct {
 	span   int  // index into the line's spans, -1 for unstyled
 	cursor bool // the cursor is on this cell
 	cont   bool // right half of a wide rune
+	sel    bool // inside the selection
 }
 
-func lineCells(line []rune, spans []highlight.Span, cursorCol int) []cell {
+// lineCells lays a line out in screen cells. Runes [selFrom, selTo) are
+// selected; selTo > len(line) means the line break is selected too.
+func lineCells(line []rune, spans []highlight.Span, cursorCol, selFrom, selTo int) []cell {
 	var cells []cell
 	si := 0
 	for i, r := range line {
@@ -98,23 +102,24 @@ func lineCells(line []rune, spans []highlight.Span, cursorCol int) []cell {
 			span = si
 		}
 		cur := i == cursorCol
+		sel := i >= selFrom && i < selTo
 		if r == '\t' {
 			n := tabWidth - len(cells)%tabWidth
 			for j := 0; j < n; j++ {
-				cells = append(cells, cell{r: ' ', span: span, cursor: cur && j == 0})
+				cells = append(cells, cell{r: ' ', span: span, cursor: cur && j == 0, sel: sel})
 			}
 			continue
 		}
 		if isInvisible(r) {
 			r = controlPlaceholder
 		}
-		cells = append(cells, cell{r: r, span: span, cursor: cur})
+		cells = append(cells, cell{r: r, span: span, cursor: cur, sel: sel})
 		for j := 1; j < runeCells(r); j++ {
-			cells = append(cells, cell{span: span, cont: true})
+			cells = append(cells, cell{span: span, cont: true, sel: sel})
 		}
 	}
-	if cursorCol >= len(line) {
-		cells = append(cells, cell{r: ' ', span: -1, cursor: true})
+	if breakSel := selTo > len(line); cursorCol >= len(line) || breakSel {
+		cells = append(cells, cell{r: ' ', span: -1, cursor: cursorCol >= len(line), sel: breakSel})
 	}
 	return cells
 }
@@ -147,7 +152,8 @@ func (m Model) renderEditor(h int) []string {
 		if ln == m.cur.Line && m.focus == focusEditor {
 			cursorCol = m.cur.Col
 		}
-		out[i] = gutter + m.renderCells(lineCells(m.buf.Line(ln), spans, cursorCol), spans, tw)
+		selFrom, selTo := m.selectionOnLine(ln)
+		out[i] = gutter + m.renderCells(lineCells(m.buf.Line(ln), spans, cursorCol, selFrom, selTo), spans, tw)
 	}
 	return out
 }
@@ -156,7 +162,7 @@ func (m Model) renderEditor(h int) []string {
 func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 	var sb strings.Builder
 	var run strings.Builder
-	runSpan, runCursor := -2, false
+	runSpan, runCursor, runSel := -2, false, false
 	flush := func() {
 		if run.Len() == 0 {
 			return
@@ -164,6 +170,9 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 		st := lipgloss.NewStyle()
 		if runSpan >= 0 {
 			st = spans[runSpan].Style
+		}
+		if runSel {
+			st = st.Background(selectionBg)
 		}
 		if runCursor {
 			st = cursorStyle
@@ -181,9 +190,9 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 				continue
 			}
 		}
-		if c.span != runSpan || c.cursor != runCursor {
+		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel {
 			flush()
-			runSpan, runCursor = c.span, c.cursor
+			runSpan, runCursor, runSel = c.span, c.cursor, c.sel
 		}
 		cw := 1
 		if c.r != ' ' {
@@ -212,4 +221,21 @@ func (m Model) lineMarker(line int) string {
 		return warnMark
 	}
 	return " "
+}
+
+// selectionOnLine returns the selected rune range on line ln, [-1, -1) when
+// none. The end is len(line)+1 when the line break is selected.
+func (m Model) selectionOnLine(ln int) (int, int) {
+	a, e, ok := m.selection()
+	if !ok || ln < a.Line || ln > e.Line {
+		return -1, -1
+	}
+	from, to := 0, len(m.buf.Line(ln))+1
+	if ln == a.Line {
+		from = a.Col
+	}
+	if ln == e.Line {
+		to = e.Col
+	}
+	return from, to
 }

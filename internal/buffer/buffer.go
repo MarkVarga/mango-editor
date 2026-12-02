@@ -257,3 +257,40 @@ func (b *Buffer) WordLeft(p Pos) Pos {
 	}
 	return Pos{p.Line, c}
 }
+
+// Less reports whether a comes before b.
+func Less(a, b Pos) bool { return a.Line < b.Line || a.Line == b.Line && a.Col < b.Col }
+
+// Ordered returns a and b with the earlier one first.
+func Ordered(a, b Pos) (Pos, Pos) {
+	if Less(b, a) {
+		return b, a
+	}
+	return a, b
+}
+
+// TextRange returns the text between a and b (either order), lines joined by "\n".
+func (b *Buffer) TextRange(a, e Pos) string {
+	a, e = Ordered(b.Clamp(a), b.Clamp(e))
+	if a.Line == e.Line {
+		return string(b.lines[a.Line][a.Col:e.Col])
+	}
+	parts := []string{string(b.lines[a.Line][a.Col:])}
+	for i := a.Line + 1; i < e.Line; i++ {
+		parts = append(parts, string(b.lines[i]))
+	}
+	parts = append(parts, string(b.lines[e.Line][:e.Col]))
+	return strings.Join(parts, "\n")
+}
+
+// DeleteRange deletes the text between a and b (either order) as one
+// recorded edit and returns the start, where the cursor belongs.
+func (b *Buffer) DeleteRange(a, e Pos) Pos {
+	a, e = Ordered(b.Clamp(a), b.Clamp(e))
+	if a == e {
+		return a
+	}
+	del := b.rawDelete(a, e)
+	b.record(kindDelete, op{at: a, del: del, before: e, after: a})
+	return a
+}

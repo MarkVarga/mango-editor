@@ -87,17 +87,117 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		return nil
 	}
 	b := m.buf
+	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection
+		if !m.selecting {
+			m.anchor, m.selecting = m.cur, true
+		}
+		m.move(base)
+		b.BreakUndoGroup()
+		m.scrollToCursor()
+		return nil
+	}
+	start, end, hasSel := m.selection()
+	// replace runs edit as one undo step that first removes the selection.
+	replace := func(edit func() bool) bool {
+		if !hasSel {
+			return edit()
+		}
+		done := false
+		b.Atomic(func() {
+			m.deleteSelection()
+			edit()
+			done = true
+		})
+		return done
+	}
 	edited := false
+	var cmd tea.Cmd
 	before := m.cur
 	switch stroke {
+	case "ctrl+a":
+		last := b.LineCount() - 1
+		m.anchor, m.selecting = buffer.Pos{}, true
+		m.cur = buffer.Pos{Line: last, Col: len(b.Line(last))}
+	case "esc":
+		m.clearSelection()
+	case "ctrl+c":
+		cmd = m.copySelection()
+	case "ctrl+x":
+		if hasSel {
+			cmd = m.copySelection()
+			b.Atomic(func() { edited = m.deleteSelection() })
+		}
+	case "ctrl+v":
+		s, err := m.clip.Read()
+		if err != nil {
+			m.status = "clipboard: " + err.Error()
+			break
+		}
+		edited = replace(func() bool { return m.insertText(s) })
 	case "ctrl+z":
+		m.clearSelection()
 		if p, ok := b.Undo(); ok {
 			m.cur, edited = b.Clamp(p), true
 		}
 	case "ctrl+y", "ctrl+shift+z":
+		m.clearSelection()
 		if p, ok := b.Redo(); ok {
 			m.cur, edited = b.Clamp(p), true
 		}
+	case "left", "right":
+		if hasSel { // collapse to the selection's edge, like VS Code
+			m.clearSelection()
+			m.cur = start
+			if stroke == "right" {
+				m.cur = end
+			}
+			break
+		}
+		m.move(stroke)
+	case "up", "down", "home", "end", "pgup", "pgdown", "ctrl+left", "ctrl+right":
+		m.clearSelection()
+		m.move(stroke)
+	case "enter":
+		edited = replace(func() bool { m.cur = b.InsertNewline(m.cur); return true })
+	case "tab":
+		edited = replace(func() bool { m.cur = b.Insert(m.cur, '\t'); return true })
+	case "backspace", "delete", "ctrl+backspace", "ctrl+h", "ctrl+delete":
+		if hasSel {
+			b.Atomic(func() { edited = m.deleteSelection() })
+			break
+		}
+		switch stroke {
+		case "backspace":
+			m.cur, edited = b.Backspace(m.cur), true
+		case "delete":
+			b.DeleteForward(m.cur)
+			edited = true
+		case "ctrl+backspace", "ctrl+h": // many Unix terminals send Ctrl+H for Ctrl+Backspace
+			b.Atomic(func() { edited = m.deleteWordLeft() })
+		case "ctrl+delete":
+			b.Atomic(func() { edited = m.deleteWordRight() })
+		}
+	default:
+		// Printable keys carry Text (AltGr symbols included); bare modifiers,
+		// Alt+letter and other shortcuts don't, and leave a selection alone.
+		if insertable(text) {
+			edited = replace(func() bool { return m.insertText(text) })
+		}
+	}
+	if !edited && m.cur != before {
+		b.BreakUndoGroup() // typing after a cursor move is a new undo step
+	}
+	m.scrollToCursor()
+	if edited {
+		return tea.Batch(cmd, scheduleHighlight(m.buf.Version))
+	}
+	return cmd
+}
+
+// move applies a cursor movement key.
+func (m *Model) move(stroke string) {
+	b := m.buf
+	switch stroke {
 	case "up":
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: m.cur.Col})
 	case "down":
@@ -126,32 +226,17 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.bodyHeight(), Col: m.cur.Col})
 	case "pgdown":
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.bodyHeight(), Col: m.cur.Col})
-	case "enter":
-		m.cur, edited = b.InsertNewline(m.cur), true
-	case "backspace":
-		m.cur, edited = b.Backspace(m.cur), true
-	case "ctrl+backspace", "ctrl+h": // many Unix terminals send Ctrl+H for Ctrl+Backspace
-		b.Atomic(func() { edited = m.deleteWordLeft() })
-	case "delete":
-		b.DeleteForward(m.cur)
-		edited = true
-	case "ctrl+delete":
-		b.Atomic(func() { edited = m.deleteWordRight() })
-	case "tab":
-		m.cur, edited = b.Insert(m.cur, '\t'), true
-	default:
-		// Printable keys carry Text (AltGr symbols included); bare modifiers,
-		// Alt+letter and other shortcuts don't.
-		edited = m.insertText(text)
 	}
-	if !edited && m.cur != before {
-		b.BreakUndoGroup() // typing after a cursor move is a new undo step
+}
+
+// insertable reports whether insertText would insert anything from s.
+func insertable(s string) bool {
+	for _, r := range s {
+		if r == '\n' || r == '\r' || r == '\t' || !unicode.IsControl(r) {
+			return true
+		}
 	}
-	m.scrollToCursor()
-	if edited {
-		return scheduleHighlight(m.buf.Version)
-	}
-	return nil
+	return false
 }
 
 // deleteWordLeft deletes from the cursor back to the previous word start
