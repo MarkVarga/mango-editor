@@ -4,9 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	"charm.land/lipgloss/v2"
 )
 
 func TestCursorVisualColumnWithTabs(t *testing.T) {
@@ -29,12 +27,12 @@ func TestHorizontalScrollFollowsCursor(t *testing.T) {
 	line := sb.String() // 200 chars
 	m, dir := newTestModel(t, map[string]string{"long.txt": line})
 	m = openFile(t, m, dir, "long.txt")
-	m = update(t, m, key(tea.KeyEnd))
-	if v := m.View(); !strings.Contains(v, line[190:]) {
+	m = update(t, m, key("end"))
+	if v := viewText(m); !strings.Contains(v, line[190:]) {
 		t.Fatalf("view lacks line end %q:\n%s", line[190:], v)
 	}
-	m = update(t, m, key(tea.KeyHome))
-	if v := m.View(); !strings.Contains(v, line[:10]) {
+	m = update(t, m, key("home"))
+	if v := viewText(m); !strings.Contains(v, line[:10]) {
 		t.Fatal("view lacks line start after Home")
 	}
 }
@@ -48,21 +46,19 @@ func TestVerticalScrollFollowsCursor(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": sb.String()})
 	m = openFile(t, m, dir, "a.txt")
 	for i := 0; i < 10; i++ {
-		m = update(t, m, key(tea.KeyPgDown))
+		m = update(t, m, key("pgdown"))
 	}
-	if !strings.Contains(m.View(), "LAST") {
+	if !strings.Contains(viewText(m), "LAST") {
 		t.Fatal("last line not visible after paging down")
 	}
 }
 
 func TestViewLinesExactWidthWithColor(t *testing.T) {
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(termenv.Ascii) })
 	src := "package main\n\n// ő😀 世界\nfunc main() {\n\tx := \"tab\there\"\n}\n" + strings.Repeat("y", 300)
 	m, dir := newTestModel(t, map[string]string{"sub/": "", "main.go": src})
 	m = openFile(t, m, dir, "main.go")
-	for _, k := range []tea.KeyType{tea.KeyDown, tea.KeyDown, tea.KeyEnd, tea.KeyCtrlB} {
-		for i, line := range strings.Split(m.View(), "\n") {
+	for _, k := range []string{"down", "down", "end", "ctrl+b"} {
+		for i, line := range strings.Split(m.View().Content, "\n") { // with color codes
 			if w := lipgloss.Width(line); w != 80 {
 				t.Fatalf("after %v: line %d is %d cells wide: %q", k, i, w, line)
 			}
@@ -75,11 +71,15 @@ func TestControlCharactersNotSentToTerminal(t *testing.T) {
 	bom := string(rune(0xFEFF))
 	m, dir := newTestModel(t, map[string]string{"a.log": bom + "ok\x1b[2Jboom\rX\x0c"})
 	m = openFile(t, m, dir, "a.log")
-	v := m.View()
-	if strings.ContainsAny(v, string([]rune{0x1b, 0x0d, 0x0c, 0xFEFF})) {
+	// The view always carries color codes now, so check that each control
+	// character became the placeholder instead of looking for raw ESC bytes.
+	if v := viewText(m); !strings.Contains(v, "·ok·[2Jboom·X·") {
+		t.Fatalf("control characters not replaced by placeholders: %q", v)
+	}
+	if v := m.View().Content; strings.ContainsAny(v, string([]rune{0x0d, 0x0c, 0xFEFF})) || strings.Contains(v, "\x1b[2J") {
 		t.Fatalf("raw control characters in view: %q", v)
 	}
-	for i, line := range strings.Split(v, "\n") {
+	for i, line := range strings.Split(m.View().Content, "\n") {
 		if w := lipgloss.Width(line); w != 80 {
 			t.Fatalf("line %d is %d cells wide", i, w)
 		}

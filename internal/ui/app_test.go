@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
+	"vsgo/internal/buffer"
 	"vsgo/internal/lsp"
 )
 
@@ -76,8 +78,48 @@ func runCmds(t *testing.T, m Model, cmd tea.Cmd, depth int) Model {
 	}
 }
 
-func key(k tea.KeyType) tea.KeyMsg { return tea.KeyMsg{Type: k} }
-func runes(s string) tea.KeyMsg    { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+var namedKeys = map[string]rune{
+	"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
+	"home": tea.KeyHome, "end": tea.KeyEnd, "pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown,
+	"enter": tea.KeyEnter, "tab": tea.KeyTab, "backspace": tea.KeyBackspace,
+	"delete": tea.KeyDelete, "space": tea.KeySpace, "esc": tea.KeyEscape,
+}
+
+// key builds a key press from a keystroke such as "ctrl+s", "down" or "a",
+// the way Bubble Tea v2 reports it: Text only for printable, unmodified keys.
+func key(stroke string) tea.KeyPressMsg {
+	var k tea.KeyPressMsg
+	for {
+		switch {
+		case strings.HasPrefix(stroke, "ctrl+"):
+			k.Mod |= tea.ModCtrl
+			stroke = strings.TrimPrefix(stroke, "ctrl+")
+			continue
+		case strings.HasPrefix(stroke, "alt+"):
+			k.Mod |= tea.ModAlt
+			stroke = strings.TrimPrefix(stroke, "alt+")
+			continue
+		}
+		break
+	}
+	if code, ok := namedKeys[stroke]; ok {
+		k.Code = code
+	} else {
+		k.Code = []rune(stroke)[0]
+	}
+	if k.Mod == 0 && (k.Code == tea.KeySpace || len([]rune(stroke)) == 1) {
+		k.Text = string(k.Code)
+	}
+	return k
+}
+
+// runes types one character, or pastes several.
+func runes(s string) tea.Msg {
+	if len([]rune(s)) == 1 {
+		return tea.KeyPressMsg{Code: []rune(s)[0], Text: s}
+	}
+	return tea.PasteMsg{Content: s}
+}
 
 func openFile(t *testing.T, m Model, dir, name string) Model {
 	t.Helper()
@@ -89,8 +131,8 @@ func openFile(t *testing.T, m Model, dir, name string) Model {
 
 func TestOpenFileFromTree(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{"z/": "", "a.go": "package a\n"})
-	m = update(t, m, key(tea.KeyDown))
-	m = update(t, m, key(tea.KeyEnter))
+	m = update(t, m, key("down"))
+	m = update(t, m, key("enter"))
 	if m.buf == nil || filepath.Base(m.buf.Path) != "a.go" {
 		t.Fatalf("buffer = %+v", m.buf)
 	}
@@ -103,7 +145,7 @@ func TestTypeAndSave(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
 	m = openFile(t, m, dir, "a.go")
 	m = update(t, m, runes("y"))
-	m = update(t, m, key(tea.KeyCtrlS))
+	m = update(t, m, key("ctrl+s"))
 	got, _ := os.ReadFile(filepath.Join(dir, "a.go"))
 	if string(got) != "yx" {
 		t.Fatalf("disk = %q", got)
@@ -117,7 +159,7 @@ func TestQuitNeedsSecondPressWhenDirty(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
 	m = openFile(t, m, dir, "a.go")
 	m = update(t, m, runes("y"))
-	next, cmd := m.Update(key(tea.KeyCtrlQ))
+	next, cmd := m.Update(key("ctrl+q"))
 	m = next.(Model)
 	if cmd != nil {
 		if _, quit := cmd().(tea.QuitMsg); quit {
@@ -127,7 +169,7 @@ func TestQuitNeedsSecondPressWhenDirty(t *testing.T) {
 	if !strings.Contains(m.status, "unsaved") {
 		t.Fatalf("status = %q", m.status)
 	}
-	_, cmd = m.Update(key(tea.KeyCtrlQ))
+	_, cmd = m.Update(key("ctrl+q"))
 	if cmd == nil {
 		t.Fatal("no quit on second press")
 	}
@@ -138,7 +180,7 @@ func TestQuitNeedsSecondPressWhenDirty(t *testing.T) {
 
 func TestQuitImmediatelyWhenClean(t *testing.T) {
 	m, _ := newTestModel(t, nil)
-	_, cmd := m.Update(key(tea.KeyCtrlQ))
+	_, cmd := m.Update(key("ctrl+q"))
 	if cmd == nil {
 		t.Fatal("no cmd")
 	}
@@ -172,11 +214,11 @@ func TestCtrlBTogglesFocus(t *testing.T) {
 	if m.focus != focusTree {
 		t.Fatal("starts on tree")
 	}
-	m = update(t, m, key(tea.KeyCtrlB))
+	m = update(t, m, key("ctrl+b"))
 	if m.focus != focusEditor {
 		t.Fatal("ctrl+b -> editor")
 	}
-	m = update(t, m, key(tea.KeyCtrlB))
+	m = update(t, m, key("ctrl+b"))
 	if m.focus != focusTree {
 		t.Fatal("ctrl+b -> tree")
 	}
@@ -185,15 +227,15 @@ func TestCtrlBTogglesFocus(t *testing.T) {
 func TestEditingKeys(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": "ab"})
 	m = openFile(t, m, dir, "a.txt")
-	m = update(t, m, key(tea.KeyEnd))
-	m = update(t, m, key(tea.KeyEnter))
-	m = update(t, m, key(tea.KeyTab))
-	m = update(t, m, key(tea.KeySpace))
+	m = update(t, m, key("end"))
+	m = update(t, m, key("enter"))
+	m = update(t, m, key("tab"))
+	m = update(t, m, key("space"))
 	m = update(t, m, runes("c"))
-	m = update(t, m, key(tea.KeyBackspace))
-	m = update(t, m, key(tea.KeyHome))
-	m = update(t, m, key(tea.KeyUp))
-	m = update(t, m, key(tea.KeyDelete))
+	m = update(t, m, key("backspace"))
+	m = update(t, m, key("home"))
+	m = update(t, m, key("up"))
+	m = update(t, m, key("delete"))
 	if got := m.buf.Text(); got != "b\n\t " {
 		t.Fatalf("text = %q", got)
 	}
@@ -202,7 +244,7 @@ func TestEditingKeys(t *testing.T) {
 func TestViewFitsWindow(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": strings.Repeat("x := 1\n", 100)})
 	m = openFile(t, m, dir, "a.go")
-	lines := strings.Split(m.View(), "\n")
+	lines := strings.Split(viewText(m), "\n")
 	if len(lines) != 24 {
 		t.Fatalf("view has %d lines, want 24", len(lines))
 	}
@@ -211,8 +253,8 @@ func TestViewFitsWindow(t *testing.T) {
 func TestAltGrCharactersAreTyped(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": ""})
 	m = openFile(t, m, dir, "a.go")
-	for _, r := range `{}[]\@#;$<>&` { // AltGr on a Hungarian keyboard reports Alt=true on Windows
-		m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}, Alt: true})
+	for _, r := range `{}[]\@#;$<>&` { // AltGr = Ctrl+Alt on Windows; v2 fills in Text
+		m = update(t, m, tea.KeyPressMsg{Code: r, Text: string(r), Mod: tea.ModCtrl | tea.ModAlt})
 	}
 	if got := m.buf.Text(); got != `{}[]\@#;$<>&` {
 		t.Fatalf("text = %q", got)
@@ -222,7 +264,7 @@ func TestAltGrCharactersAreTyped(t *testing.T) {
 func TestAltLetterIsNotTyped(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": ""})
 	m = openFile(t, m, dir, "a.go")
-	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x"), Alt: true})
+	m = update(t, m, key("alt+x"))
 	if got := m.buf.Text(); got != "" {
 		t.Fatalf("Alt+x typed %q", got)
 	}
@@ -257,25 +299,26 @@ func TestHighlightIsDebounced(t *testing.T) {
 func TestCtrlArrowsJumpWords(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "func main() {"})
 	m = openFile(t, m, dir, "a.go")
-	m = update(t, m, key(tea.KeyCtrlRight))
-	m = update(t, m, key(tea.KeyCtrlRight))
+	m = update(t, m, key("ctrl+right"))
+	m = update(t, m, key("ctrl+right"))
 	if m.cur.Col != 9 {
 		t.Fatalf("after 2x Ctrl+Right col = %d, want 9", m.cur.Col)
 	}
-	m = update(t, m, key(tea.KeyCtrlLeft))
+	m = update(t, m, key("ctrl+left"))
 	if m.cur.Col != 5 {
 		t.Fatalf("after Ctrl+Left col = %d, want 5", m.cur.Col)
 	}
 }
 
-// On Windows, holding a bare modifier (Ctrl, Alt, CapsLock) repeats a key
-// event that Bubble Tea reports as KeyRunes with a NUL rune.
+// On Windows, holding a bare modifier repeats key events for the modifier
+// itself (no Text). They must not insert anything.
 func TestBareModifierKeysInsertNothing(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "ab"})
 	m = openFile(t, m, dir, "a.go")
-	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{0}})
-	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{0}, Alt: true})
-	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{0x1b}})
+	m = update(t, m, tea.KeyPressMsg{Code: tea.KeyLeftCtrl, Mod: tea.ModCtrl})
+	m = update(t, m, tea.KeyPressMsg{Code: tea.KeyLeftAlt, Mod: tea.ModAlt})
+	m = update(t, m, tea.KeyPressMsg{Code: tea.KeyCapsLock})
+	m = update(t, m, tea.KeyPressMsg{Code: 0, Text: string(rune(0))}) // a NUL in Text is still not text
 	if got := m.buf.Text(); got != "ab" || m.buf.Dirty {
 		t.Fatalf("text = %q dirty = %v, want unchanged", got, m.buf.Dirty)
 	}
@@ -284,8 +327,49 @@ func TestBareModifierKeysInsertNothing(t *testing.T) {
 func TestPastedTabsAndNewlinesStillInserted(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": ""})
 	m = openFile(t, m, dir, "a.go")
-	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a', 9, 'b', 10, 'c'}})
+	m = update(t, m, tea.PasteMsg{Content: string([]rune{'a', 9, 'b', 10, 'c'})})
 	if got := m.buf.Text(); got != string([]rune{'a', 9, 'b', 10, 'c'}) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+// Windows terminals paste line breaks as CR LF, some as a lone CR.
+func TestPastedCRLFBecomesOneNewline(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": ""})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, tea.PasteMsg{Content: string([]rune{'a', 13, 10, 'b', 13, 'c'})})
+	if got := m.buf.Text(); got != string([]rune{'a', 10, 'b', 10, 'c'}) {
+		t.Fatalf("text = %q", got)
+	}
+}
+
+func TestCtrlBackspaceDeletesWord(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "foo.bar baz"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, key("end"))
+	m = update(t, m, key("ctrl+backspace"))
+	if got := m.buf.Text(); got != "foo.bar " {
+		t.Fatalf("after 1st: %q", got)
+	}
+	m = update(t, m, key("ctrl+backspace")) // space then "bar"
+	if got := m.buf.Text(); got != "foo." {
+		t.Fatalf("after 2nd: %q", got)
+	}
+	m = update(t, m, key("backspace")) // plain backspace still deletes one character
+	if got := m.buf.Text(); got != "foo" {
+		t.Fatalf("after backspace: %q", got)
+	}
+}
+
+func TestCtrlBackspaceJoinsLineAtColumnZero(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "ab\ncd"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, key("down"))
+	m = update(t, m, key("ctrl+backspace"))
+	if got := m.buf.Text(); got != "abcd" || m.cur != (buffer.Pos{Line: 0, Col: 2}) {
+		t.Fatalf("text = %q cur = %v", got, m.cur)
+	}
+}
+
+// viewText is the rendered screen without color codes.
+func viewText(m Model) string { return ansi.Strip(m.View().Content) }

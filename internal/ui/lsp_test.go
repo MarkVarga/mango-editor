@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"vsgo/internal/lsp"
 	"vsgo/internal/lsp/lsptest"
@@ -53,7 +53,7 @@ func pumpUntil(t *testing.T, m Model, cmd tea.Cmd, cond func(Model) bool) Model 
 				launch(c)
 			}
 		case <-deadline:
-			t.Fatalf("condition not met within 5s; status=%q view:\n%s", m.status, m.View())
+			t.Fatalf("condition not met within 5s; status=%q view:\n%s", m.status, viewText(m))
 		}
 	}
 	return m
@@ -67,7 +67,7 @@ func openViaTree(t *testing.T, m Model, name string) (Model, tea.Cmd) {
 			m.treeSel = i
 		}
 	}
-	next, cmd := m.Update(key(tea.KeyEnter))
+	next, cmd := m.Update(key("enter"))
 	return next.(Model), cmd
 }
 
@@ -76,11 +76,11 @@ func TestMissingServerShowsHint(t *testing.T) {
 	m = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 24})
 	m, cmd := openViaTree(t, m, "a.go")
 	m = runCmds(t, m, cmd, 0)
-	if v := m.View(); !strings.Contains(v, "go install golang.org/x/tools/gopls@latest") {
+	if v := viewText(m); !strings.Contains(v, "go install golang.org/x/tools/gopls@latest") {
 		t.Fatalf("no install hint in view:\n%s", v)
 	}
 	m = update(t, m, runes("y"))
-	m = update(t, m, key(tea.KeyCtrlS))
+	m = update(t, m, key("ctrl+s"))
 	if got, _ := os.ReadFile(filepath.Join(dir, "a.go")); string(got) != "yx" {
 		t.Fatalf("disk = %q", got)
 	}
@@ -92,7 +92,7 @@ func TestDiagnosticsShowInGutter(t *testing.T) {
 	withFakeServer(t, m, "ok")
 	m, cmd := openViaTree(t, m, "a.go")
 	m = pumpUntil(t, m, cmd, func(m Model) bool { return len(m.diagnosticsAt(0)) > 0 })
-	v := m.View()
+	v := viewText(m)
 	if !strings.Contains(v, "●") {
 		t.Fatalf("no gutter marker:\n%s", v)
 	}
@@ -116,9 +116,9 @@ func TestServerExitShowsState(t *testing.T) {
 	m = update(t, m, tea.WindowSizeMsg{Width: 160, Height: 24})
 	withFakeServer(t, m, "crash")
 	m, cmd := openViaTree(t, m, "a.go")
-	m = pumpUntil(t, m, cmd, func(m Model) bool { return strings.Contains(m.View(), "exited") })
+	m = pumpUntil(t, m, cmd, func(m Model) bool { return strings.Contains(viewText(m), "exited") })
 	m = update(t, m, runes("y"))
-	m = update(t, m, key(tea.KeyCtrlS))
+	m = update(t, m, key("ctrl+s"))
 	if got, _ := os.ReadFile(filepath.Join(dir, "a.go")); string(got) != "yx" {
 		t.Fatalf("disk = %q", got)
 	}
@@ -144,7 +144,7 @@ func TestHungServerDoesNotBlockEditing(t *testing.T) {
 	done := make(chan Model)
 	go func() {
 		mm := update(t, m, runes("abc"))
-		done <- update(t, mm, key(tea.KeyCtrlS))
+		done <- update(t, mm, key("ctrl+s"))
 	}()
 	select {
 	case <-done:
@@ -160,7 +160,7 @@ func TestMultilineDiagnosticKeepsLayout(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
 	m = openFile(t, m, dir, "a.go")
 	m.lsp.diags[m.bufKey] = []lsp.Diagnostic{{Message: "not enough arguments in call to f\n\thave ()\n\twant (int)", Severity: 1}}
-	v := m.View()
+	v := viewText(m)
 	if n := len(strings.Split(v, "\n")); n != 24 {
 		t.Fatalf("view has %d lines, want 24", n)
 	}

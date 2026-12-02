@@ -1,29 +1,34 @@
 package ui
 
 import (
+	"strings"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"vsgo/internal/buffer"
 )
 
-func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if k.Type != tea.KeyCtrlQ {
+// Keys are matched on their keystroke name ("ctrl+s", "shift+tab", "pgdown"),
+// which Bubble Tea v2 builds from the key code plus modifiers. Anything not
+// bound below that carries Text is typed.
+func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	stroke := k.Keystroke()
+	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
-	switch k.Type {
-	case tea.KeyCtrlQ:
+	switch stroke {
+	case "ctrl+q":
 		if m.buf != nil && m.buf.Dirty && !m.quitArmed {
 			m.quitArmed = true
 			m.status = "unsaved changes: Ctrl+Q again to quit, Ctrl+S to save"
 			return m, nil
 		}
 		return m, m.quitCmd()
-	case tea.KeyCtrlS:
+	case "ctrl+s":
 		m.save()
 		return m, nil
-	case tea.KeyCtrlB:
+	case "ctrl+b":
 		if m.focus == focusTree {
 			m.focus = focusEditor
 		} else {
@@ -32,37 +37,37 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.focus == focusTree {
-		m.treeKey(k)
+		m.treeKey(stroke)
 		return m, nil
 	}
-	return m, m.editorKey(k)
+	return m, m.editorKey(stroke, k.Text)
 }
 
-func (m *Model) treeKey(k tea.KeyMsg) {
+func (m *Model) treeKey(stroke string) {
 	nodes := m.tree.Visible()
 	if len(nodes) == 0 {
 		return
 	}
 	m.treeSel = min(m.treeSel, len(nodes)-1)
 	n := nodes[m.treeSel]
-	switch k.Type {
-	case tea.KeyUp:
+	switch stroke {
+	case "up":
 		m.treeSel = max(0, m.treeSel-1)
-	case tea.KeyDown:
+	case "down":
 		m.treeSel = min(len(nodes)-1, m.treeSel+1)
-	case tea.KeyPgUp:
+	case "pgup":
 		m.treeSel = max(0, m.treeSel-m.bodyHeight())
-	case tea.KeyPgDown:
+	case "pgdown":
 		m.treeSel = min(len(nodes)-1, m.treeSel+m.bodyHeight())
-	case tea.KeyEnter, tea.KeyRight:
+	case "enter", "right":
 		if !n.IsDir {
 			m.OpenFile(n.Path)
-		} else if !n.Expanded || k.Type == tea.KeyEnter {
+		} else if !n.Expanded || stroke == "enter" {
 			if err := m.tree.Toggle(n); err != nil {
 				m.status = err.Error()
 			}
 		}
-	case tea.KeyLeft:
+	case "left":
 		if n.IsDir && n.Expanded {
 			m.tree.Toggle(n)
 			break
@@ -77,73 +82,90 @@ func (m *Model) treeKey(k tea.KeyMsg) {
 	m.scrollTree()
 }
 
-func (m *Model) editorKey(k tea.KeyMsg) tea.Cmd {
+func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if m.buf == nil {
 		return nil
 	}
 	b := m.buf
 	edited := false
-	switch k.Type {
-	case tea.KeyUp:
+	switch stroke {
+	case "up":
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: m.cur.Col})
-	case tea.KeyDown:
+	case "down":
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + 1, Col: m.cur.Col})
-	case tea.KeyLeft:
+	case "left":
 		if m.cur.Col > 0 {
 			m.cur.Col--
 		} else if m.cur.Line > 0 {
 			m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: 1 << 30})
 		}
-	case tea.KeyRight:
+	case "right":
 		if m.cur.Col < len(b.Line(m.cur.Line)) {
 			m.cur.Col++
 		} else if m.cur.Line+1 < b.LineCount() {
 			m.cur = buffer.Pos{Line: m.cur.Line + 1}
 		}
-	case tea.KeyCtrlLeft:
+	case "ctrl+left":
 		m.cur = b.WordLeft(m.cur)
-	case tea.KeyCtrlRight:
+	case "ctrl+right":
 		m.cur = b.WordRight(m.cur)
-	case tea.KeyHome:
+	case "home":
 		m.cur.Col = 0
-	case tea.KeyEnd:
+	case "end":
 		m.cur.Col = len(b.Line(m.cur.Line))
-	case tea.KeyPgUp:
+	case "pgup":
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.bodyHeight(), Col: m.cur.Col})
-	case tea.KeyPgDown:
+	case "pgdown":
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.bodyHeight(), Col: m.cur.Col})
-	case tea.KeyEnter:
+	case "enter":
 		m.cur, edited = b.InsertNewline(m.cur), true
-	case tea.KeyBackspace:
+	case "backspace":
 		m.cur, edited = b.Backspace(m.cur), true
-	case tea.KeyDelete:
+	case "ctrl+backspace", "ctrl+h": // many Unix terminals send Ctrl+H for Ctrl+Backspace
+		edited = m.deleteWordLeft()
+	case "delete":
 		b.DeleteForward(m.cur)
 		edited = true
-	case tea.KeyTab:
+	case "tab":
 		m.cur, edited = b.Insert(m.cur, '\t'), true
-	case tea.KeySpace:
-		m.cur, edited = b.Insert(m.cur, ' '), true
-	case tea.KeyRunes:
-		if k.Alt && asciiAlnum(k.Runes) {
-			return nil // Alt+letter is a shortcut, not text. AltGr symbols ({, @, ő...) also arrive with Alt set on Windows.
-		}
-		for _, r := range k.Runes { // pasted text arrives as one KeyRunes
-			switch {
-			case r == '\n':
-				m.cur, edited = b.InsertNewline(m.cur), true
-			case r == '\t' || !unicode.IsControl(r):
-				m.cur, edited = b.Insert(m.cur, r), true
-			default:
-				// \r, and the NUL that Windows sends while a bare Ctrl, Alt or
-				// CapsLock is held down: not text.
-			}
-		}
+	default:
+		// Printable keys carry Text (AltGr symbols included); bare modifiers,
+		// Alt+letter and other shortcuts don't.
+		edited = m.insertText(text)
 	}
 	m.scrollToCursor()
 	if edited {
 		return scheduleHighlight(m.buf.Version)
 	}
 	return nil
+}
+
+// deleteWordLeft deletes from the cursor back to the previous word start
+// (the Ctrl+Left position), joining lines at column 0.
+func (m *Model) deleteWordLeft() bool {
+	target := m.buf.WordLeft(m.cur)
+	edited := false
+	for m.cur != target {
+		m.cur, edited = m.buf.Backspace(m.cur), true
+	}
+	return edited
+}
+
+// insertText inserts typed or pasted text. Line breaks in any style become
+// one newline; other control characters (NUL, ESC...) are dropped.
+func (m *Model) insertText(s string) bool {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	edited := false
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			m.cur, edited = m.buf.InsertNewline(m.cur), true
+		case r == '\t' || !unicode.IsControl(r):
+			m.cur, edited = m.buf.Insert(m.cur, r), true
+		}
+	}
+	return edited
 }
 
 // quitCmd stops the language servers, then quits.
@@ -153,13 +175,4 @@ func (m Model) quitCmd() tea.Cmd {
 		lm.shutdownAll()
 		return tea.QuitMsg{}
 	}
-}
-
-func asciiAlnum(rs []rune) bool {
-	for _, r := range rs {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return len(rs) > 0
 }

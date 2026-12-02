@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"vsgo/internal/ui"
 )
@@ -20,7 +20,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "vsgo:", err)
 		os.Exit(1)
 	}
-	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
+	if _, err := tea.NewProgram(m).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "vsgo:", err)
 		os.Exit(1)
 	}

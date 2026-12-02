@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"vsgo/internal/buffer"
 	"vsgo/internal/filetree"
@@ -89,8 +89,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.rehighlight()
 		}
 		return m, nil
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+	case tea.PasteMsg:
+		if m.focus != focusEditor || m.buf == nil {
+			return m, nil
+		}
+		edited := m.insertText(msg.Content)
+		m.scrollToCursor()
+		if edited {
+			return m, scheduleHighlight(m.buf.Version)
+		}
 	}
 	return m, nil
 }
@@ -178,8 +187,14 @@ func (m Model) bodyHeight() int  { return max(1, m.height-1) }              // 1
 
 var separatorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 
-// View implements tea.Model.
-func (m Model) View() string {
+// View implements tea.Model: the full-screen (alternate screen) layout.
+func (m Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	return v
+}
+
+func (m Model) render() string {
 	h := m.bodyHeight()
 	treeLines := m.renderTree(h)
 	editorLines := m.renderEditor(h)
