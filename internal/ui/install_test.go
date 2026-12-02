@@ -57,18 +57,18 @@ func TestMissingServerOffersInstall(t *testing.T) {
 	m, cmd := openViaTree(t, m, "a.go")
 	m = runCmds(t, m, cmd, 0)
 	m = update(t, m, windowSize(160))
-	if v := viewText(m); !strings.Contains(v, "gopls is not installed") || !strings.Contains(v, "Alt+I install") {
+	if v := viewText(m); !strings.Contains(v, "gopls is not installed") || !strings.Contains(v, "Ctrl+R install") {
 		t.Fatalf("no install prompt:\n%s", v)
 	}
 }
 
-func TestAltIInstallsAndStartsServer(t *testing.T) {
+func TestCtrlRInstallsAndStartsServer(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{"a.go": "package a\n"})
 	f := &fakeServerInstaller{exe: os.Args[0]}
 	withInstaller(t, m, f, "ok")
 	m, cmd := openViaTree(t, m, "a.go")
 	m = runCmds(t, m, cmd, 0)
-	next, cmd := m.Update(key("alt+i"))
+	next, cmd := m.Update(key("ctrl+r"))
 	m = pumpUntil(t, next.(Model), cmd, func(m Model) bool { return len(m.diagnosticsAt(0)) > 0 })
 	if len(f.calls) != 1 || f.calls[0] != "gopls" {
 		t.Fatalf("installer calls: %v", f.calls)
@@ -83,7 +83,7 @@ func TestInstallFailureShowsReason(t *testing.T) {
 	withInstaller(t, m, &fakeServerInstaller{err: errors.New("gopls needs go (the Go toolchain), which is not installed")}, "")
 	m, cmd := openViaTree(t, m, "a.go")
 	m = runCmds(t, m, cmd, 0)
-	next, cmd := m.Update(key("alt+i"))
+	next, cmd := m.Update(key("ctrl+r"))
 	m = pumpUntil(t, next.(Model), cmd, func(m Model) bool { return strings.HasPrefix(m.lsp.state["gopls"], "install failed") })
 	m = update(t, m, windowSize(220))
 	if v := viewText(m); !strings.Contains(v, "needs go") || !strings.Contains(v, "install-gopls.log") {
@@ -95,25 +95,25 @@ func TestInstallFailureShowsReason(t *testing.T) {
 	}
 }
 
-func TestAltNDismissesPrompt(t *testing.T) {
+func TestEscDismissesPrompt(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "x", "b.go": "y"})
 	f := &fakeServerInstaller{}
 	withInstaller(t, m, f, "")
 	m, cmd := openViaTree(t, m, "a.go")
 	m = runCmds(t, m, cmd, 0)
-	m = update(t, m, key("alt+n"))
+	m = update(t, m, key("esc"))
 	m = update(t, m, windowSize(160))
-	if v := viewText(m); strings.Contains(v, "Alt+I") {
+	if v := viewText(m); strings.Contains(v, "Ctrl+R install") {
 		t.Fatalf("prompt still shown:\n%s", v)
 	}
 	m = openFile(t, m, dir, "b.go")
 	m = update(t, m, windowSize(160))
-	if v := viewText(m); strings.Contains(v, "Alt+I") {
+	if v := viewText(m); strings.Contains(v, "Ctrl+R install") {
 		t.Fatal("prompt came back for another file of the same language")
 	}
-	m = update(t, m, key("alt+i"))
+	m = update(t, m, key("ctrl+r"))
 	if len(f.calls) != 0 {
-		t.Fatal("Alt+I installed after the prompt was dismissed")
+		t.Fatal("Ctrl+R installed after the prompt was dismissed")
 	}
 }
 
@@ -129,9 +129,9 @@ func TestPromptDoesNotStealKeys(t *testing.T) {
 	}
 	m = update(t, m, key("ctrl+s"))
 	m = openFile(t, m, dir, "n.txt") // no server for .txt
-	m = update(t, m, key("alt+i"))
+	m = update(t, m, key("ctrl+r"))
 	if len(f.calls) != 0 || m.buf.Text() != "t" {
-		t.Fatalf("Alt+I without a prompt: calls %v text %q", f.calls, m.buf.Text())
+		t.Fatalf("Ctrl+R without a prompt: calls %v text %q", f.calls, m.buf.Text())
 	}
 }
 
@@ -140,7 +140,69 @@ func TestInstalledServerIsUsedWithoutPrompt(t *testing.T) {
 	withInstaller(t, m, &fakeServerInstaller{installed: map[string]string{"gopls": os.Args[0]}}, "ok")
 	m, cmd := openViaTree(t, m, "a.go")
 	m = pumpUntil(t, m, cmd, func(m Model) bool { return m.lsp.state["gopls"] == "ready" })
-	if strings.Contains(viewText(m), "Alt+I") {
+	if strings.Contains(viewText(m), "Ctrl+R install") {
 		t.Fatal("prompt shown for an installed server")
+	}
+}
+
+func TestInstallFailureKeepsLogPathVisible(t *testing.T) {
+	for _, width := range []int{80, 120} {
+		m, _ := newTestModel(t, map[string]string{"a.go": "x"})
+		long := "unlinkat C:/Users/someone/AppData/Local/vsgo/servers/gopls/v0.24.0-123/bin/gopls.exe: Access is denied. " + strings.Repeat("more detail ", 8)
+		withInstaller(t, m, &fakeServerInstaller{err: errors.New(long)}, "")
+		m, cmd := openViaTree(t, m, "a.go")
+		m = runCmds(t, m, cmd, 0)
+		next, cmd := m.Update(key("ctrl+r"))
+		m = pumpUntil(t, next.(Model), cmd, func(m Model) bool { return strings.HasPrefix(m.lsp.state["gopls"], "install failed") })
+		m = update(t, m, windowSize(width))
+		v := viewText(m)
+		if !strings.Contains(v, "install-gopls.log") || !strings.Contains(v, "install failed") {
+			t.Fatalf("width %d: log path not visible:\n%s", width, v)
+		}
+	}
+}
+
+// Another VsGo window may have installed the server since the prompt
+// appeared: Ctrl+R then just starts it.
+func TestCtrlRStartsServerInstalledMeanwhile(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"a.go": "package a\n"})
+	f := &fakeServerInstaller{}
+	withInstaller(t, m, f, "ok")
+	m, cmd := openViaTree(t, m, "a.go")
+	m = runCmds(t, m, cmd, 0)
+	f.mu.Lock()
+	f.installed = map[string]string{"gopls": os.Args[0]}
+	f.mu.Unlock()
+	next, cmd := m.Update(key("ctrl+r"))
+	m = pumpUntil(t, next.(Model), cmd, func(m Model) bool { return m.lsp.state["gopls"] == "ready" })
+	if len(f.calls) != 0 {
+		t.Fatalf("installed again: %v", f.calls)
+	}
+}
+
+func TestEscWithPromptKeepsWorkingAsEscAfterwards(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"a.go": "abc"})
+	withInstaller(t, m, &fakeServerInstaller{}, "")
+	m, cmd := openViaTree(t, m, "a.go")
+	m = runCmds(t, m, cmd, 0)
+	m = update(t, m, key("esc")) // dismisses the prompt
+	m = update(t, m, key("shift+right"))
+	m = update(t, m, key("esc")) // now clears the selection
+	if m.selectedText() != "" {
+		t.Fatalf("Esc did not clear the selection: %q", m.selectedText())
+	}
+}
+
+func TestFitFailureAlwaysKeepsTheLogFile(t *testing.T) {
+	log := "C:/Users/someone/AppData/Local/vsgo/install-lua-language-server.log"
+	reason := "download https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/x.zip: 404 Not Found"
+	for _, width := range []int{200, 100, 70, 40} {
+		got := fitFailure("lua-language-server", reason, log, width)
+		if w := len([]rune(got)); w > width {
+			t.Errorf("width %d: %d runes: %q", width, w, got)
+		}
+		if !strings.Contains(got, "install-lua-language-server.log") {
+			t.Errorf("width %d: log file missing: %q", width, got)
+		}
 	}
 }

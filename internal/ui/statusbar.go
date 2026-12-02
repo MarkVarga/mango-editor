@@ -28,7 +28,7 @@ func (m Model) renderStatus() string {
 			left += "  │ " + first
 		}
 	}
-	right := m.serverStatus()
+	right := m.serverStatus(max(0, m.width-1))
 	if right != "" {
 		right += " "
 	}

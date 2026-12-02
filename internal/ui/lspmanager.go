@@ -27,6 +27,7 @@ type lspManager struct {
 	clients   map[string]*lsp.Client
 	state     map[string]string           // server name -> "starting", "ready", ...
 	diags     map[string][]lsp.Diagnostic // lsp.Canonical(path) -> diagnostics
+	failures  map[string]installFailure   // server name -> why its install failed
 
 	ctx      context.Context // cancelled on quit: aborts starts in progress
 	cancel   context.CancelFunc
@@ -38,13 +39,14 @@ type lspManager struct {
 func newLSPManager(root string) *lspManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &lspManager{
-		ctx:     ctx,
-		cancel:  cancel,
-		root:    root,
-		resolve: lsp.Resolve,
-		clients: map[string]*lsp.Client{},
-		state:   map[string]string{},
-		diags:   map[string][]lsp.Diagnostic{},
+		ctx:      ctx,
+		cancel:   cancel,
+		root:     root,
+		resolve:  lsp.Resolve,
+		clients:  map[string]*lsp.Client{},
+		state:    map[string]string{},
+		diags:    map[string][]lsp.Diagnostic{},
+		failures: map[string]installFailure{},
 	}
 }
 
@@ -220,8 +222,9 @@ func (m *Model) notifySaved() {
 	}
 }
 
-// serverStatus is the status-bar text for the open buffer's server.
-func (m Model) serverStatus() string {
+// serverStatus is the status-bar text for the open buffer's server, fitted
+// into width cells.
+func (m Model) serverStatus(width int) string {
 	if m.buf == nil {
 		return ""
 	}
@@ -230,7 +233,10 @@ func (m Model) serverStatus() string {
 		return ""
 	}
 	if st := m.lsp.state[spec.Name]; st == stateMissing {
-		return spec.Name + " is not installed. Alt+I install · Alt+N not now"
+		return spec.Name + " is not installed. Ctrl+R install · Esc not now"
+	} else if st == stateFailed {
+		f := m.lsp.failures[spec.Name]
+		return fitFailure(spec.Name, f.reason, shortenHome(f.log), width)
 	} else if st != "" {
 		return spec.Name + ": " + st
 	}

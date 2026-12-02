@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mattn/go-runewidth"
 
 	"vsgo/internal/install"
 	"vsgo/internal/lsp"
@@ -76,6 +78,11 @@ func (mi *masonInstaller) Install(ctx context.Context, spec lsp.ServerSpec) (str
 // stateMissing marks a server that can be installed; the status bar asks.
 const stateMissing = "missing"
 
+// stateFailed marks a failed install; lspManager.failures holds why.
+const stateFailed = "install failed"
+
+type installFailure struct{ reason, log string }
+
 type serverInstalledMsg struct {
 	spec lsp.ServerSpec
 	exe  string
@@ -110,7 +117,8 @@ func (lm *lspManager) installServer(spec lsp.ServerSpec) tea.Cmd {
 
 func (lm *lspManager) handleInstalled(msg serverInstalledMsg) tea.Cmd {
 	if msg.err != nil {
-		lm.state[msg.spec.Name] = "install failed: " + msg.err.Error() + " (log: " + lm.installer.LogPath(msg.spec.Mason) + ")"
+		lm.state[msg.spec.Name] = stateFailed
+		lm.failures[msg.spec.Name] = installFailure{reason: msg.err.Error(), log: lm.installer.LogPath(msg.spec.Mason)}
 		return nil
 	}
 	lm.state[msg.spec.Name] = "starting"
@@ -128,4 +136,43 @@ func (m Model) pendingInstall() (lsp.ServerSpec, bool) {
 		return lsp.ServerSpec{}, false
 	}
 	return spec, true
+}
+
+// fitFailure builds "<name>: install failed: <reason> (log: <path>)" within
+// width cells. The log path is what the user needs, so the reason is
+// shortened first, then dropped, and finally only the end of the path stays.
+func fitFailure(name, reason, log string, width int) string {
+	tail := " (log: " + log + ")"
+	head := name + ": install failed: "
+	if full := head + reason + tail; runewidth.StringWidth(full) <= width {
+		return full
+	}
+	if avail := width - runewidth.StringWidth(head+tail); avail >= 12 {
+		return head + ellipsize(reason, avail) + tail
+	}
+	if short := name + ": install failed" + tail; runewidth.StringWidth(short) <= width {
+		return short
+	}
+	// Very narrow: the path matters more than the label.
+	prefix := "log: …"
+	if keep := width - runewidth.StringWidth(prefix); keep > 0 {
+		r := []rune(log)
+		return prefix + string(r[max(0, len(r)-keep):])
+	}
+	return ""
+}
+
+func ellipsize(s string, width int) string {
+	if runewidth.StringWidth(s) <= width {
+		return s
+	}
+	return runewidth.Truncate(s, width, "…")
+}
+
+// shortenHome writes the home folder as ~ to save status-bar space.
+func shortenHome(path string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(path, home) {
+		return "~" + path[len(home):]
+	}
+	return path
 }

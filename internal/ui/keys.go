@@ -28,15 +28,21 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+s":
 		m.save()
 		return m, nil
-	case "alt+i", "alt+n": // answers to the install prompt; nothing otherwise
+	case "ctrl+r", "esc": // answers to the install prompt (keys that work in every terminal)
 		if spec, ok := m.pendingInstall(); ok {
-			if stroke == "alt+n" {
+			if stroke == "esc" {
 				m.lsp.state[spec.Name] = "not installed: " + spec.InstallHint
 				return m, nil
 			}
+			if exe, err := m.lsp.find(spec); err == nil { // installed meanwhile (another window)
+				m.lsp.state[spec.Name] = "starting"
+				return m, m.lsp.startServer(spec, exe)
+			}
 			return m, m.lsp.installServer(spec)
 		}
-		return m, nil
+		if stroke == "ctrl+r" {
+			return m, nil
+		}
 	case "ctrl+b":
 		if m.focus == focusTree {
 			m.focus = focusEditor
