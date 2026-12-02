@@ -153,3 +153,44 @@ func TestLoadRefusesInvalidUTF8(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotUTF8", err)
 	}
 }
+
+func TestWordRight(t *testing.T) {
+	cases := []struct {
+		text     string
+		from, to Pos
+	}{
+		{"foo bar", Pos{0, 0}, Pos{0, 3}},
+		{"foo bar", Pos{0, 3}, Pos{0, 7}},
+		{"foo.bar(x)", Pos{0, 3}, Pos{0, 4}}, // punctuation is its own stop
+		{"foo.bar(x)", Pos{0, 4}, Pos{0, 7}},
+		{"őrült szó", Pos{0, 0}, Pos{0, 5}}, // accented letters are word characters
+		{"snake_case x", Pos{0, 0}, Pos{0, 10}},
+		{"a\nb", Pos{0, 1}, Pos{1, 0}}, // end of line -> next line
+		{"a", Pos{0, 1}, Pos{0, 1}},    // end of buffer stays
+	}
+	for _, c := range cases {
+		if got := fromString(c.text).WordRight(c.from); got != c.to {
+			t.Errorf("WordRight(%q, %v) = %v, want %v", c.text, c.from, got, c.to)
+		}
+	}
+}
+
+func TestWordLeft(t *testing.T) {
+	cases := []struct {
+		text     string
+		from, to Pos
+	}{
+		{"foo bar", Pos{0, 7}, Pos{0, 4}},
+		{"foo bar", Pos{0, 4}, Pos{0, 0}},
+		{"foo.bar(x)", Pos{0, 7}, Pos{0, 4}},
+		{"foo.bar(x)", Pos{0, 4}, Pos{0, 3}},
+		{"x   ", Pos{0, 4}, Pos{0, 0}}, // trailing spaces skipped
+		{"a\nb", Pos{1, 0}, Pos{0, 1}}, // start of line -> previous line end
+		{"a", Pos{0, 0}, Pos{0, 0}},    // start of buffer stays
+	}
+	for _, c := range cases {
+		if got := fromString(c.text).WordLeft(c.from); got != c.to {
+			t.Errorf("WordLeft(%q, %v) = %v, want %v", c.text, c.from, got, c.to)
+		}
+	}
+}

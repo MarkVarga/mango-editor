@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -157,4 +158,72 @@ func (b *Buffer) DeleteForward(p Pos) {
 	} else if p.Line+1 < len(b.lines) {
 		b.Backspace(Pos{p.Line + 1, 0})
 	}
+}
+
+type runeClass int
+
+const (
+	classSpace runeClass = iota
+	classWord
+	classPunct
+)
+
+func classOf(r rune) runeClass {
+	switch {
+	case unicode.IsSpace(r):
+		return classSpace
+	case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+		return classWord
+	default:
+		return classPunct
+	}
+}
+
+// WordRight returns the end of the next word (Ctrl+Right): spaces are
+// skipped, then one run of word or punctuation characters. At the end of a
+// line it moves to the start of the next line.
+func (b *Buffer) WordRight(p Pos) Pos {
+	p = b.Clamp(p)
+	l := b.lines[p.Line]
+	if p.Col == len(l) {
+		if p.Line+1 < len(b.lines) {
+			return Pos{p.Line + 1, 0}
+		}
+		return p
+	}
+	c := p.Col
+	for c < len(l) && classOf(l[c]) == classSpace {
+		c++
+	}
+	if c < len(l) {
+		cls := classOf(l[c])
+		for c < len(l) && classOf(l[c]) == cls {
+			c++
+		}
+	}
+	return Pos{p.Line, c}
+}
+
+// WordLeft returns the start of the previous word (Ctrl+Left). At the start
+// of a line it moves to the end of the previous line.
+func (b *Buffer) WordLeft(p Pos) Pos {
+	p = b.Clamp(p)
+	if p.Col == 0 {
+		if p.Line > 0 {
+			return Pos{p.Line - 1, len(b.lines[p.Line-1])}
+		}
+		return p
+	}
+	l := b.lines[p.Line]
+	c := p.Col
+	for c > 0 && classOf(l[c-1]) == classSpace {
+		c--
+	}
+	if c > 0 {
+		cls := classOf(l[c-1])
+		for c > 0 && classOf(l[c-1]) == cls {
+			c--
+		}
+	}
+	return Pos{p.Line, c}
 }

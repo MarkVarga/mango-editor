@@ -98,6 +98,10 @@ func (m *Model) editorKey(k tea.KeyMsg) tea.Cmd {
 		} else if m.cur.Line+1 < b.LineCount() {
 			m.cur = buffer.Pos{Line: m.cur.Line + 1}
 		}
+	case tea.KeyCtrlLeft:
+		m.cur = b.WordLeft(m.cur)
+	case tea.KeyCtrlRight:
+		m.cur = b.WordRight(m.cur)
 	case tea.KeyHome:
 		m.cur.Col = 0
 	case tea.KeyEnd:

@@ -253,3 +253,17 @@ func TestHighlightIsDebounced(t *testing.T) {
 		t.Fatal("current tick did not re-highlight")
 	}
 }
+
+func TestCtrlArrowsJumpWords(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "func main() {"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, key(tea.KeyCtrlRight))
+	m = update(t, m, key(tea.KeyCtrlRight))
+	if m.cur.Col != 9 {
+		t.Fatalf("after 2x Ctrl+Right col = %d, want 9", m.cur.Col)
+	}
+	m = update(t, m, key(tea.KeyCtrlLeft))
+	if m.cur.Col != 5 {
+		t.Fatalf("after Ctrl+Left col = %d, want 5", m.cur.Col)
+	}
+}
