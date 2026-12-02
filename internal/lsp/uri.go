@@ -45,10 +45,14 @@ func Canonical(path string) string {
 	return abs
 }
 
-// SamePath reports whether a and b name the same file (case-insensitive on Windows).
+// SamePath reports whether a and b name the same file (case-insensitive on
+// Windows and macOS, whose default file systems ignore case).
 func SamePath(a, b string) bool {
-	a, b = Canonical(a), Canonical(b)
-	if runtime.GOOS == "windows" {
+	return samePathRule(runtime.GOOS, Canonical(a), Canonical(b))
+}
+
+func samePathRule(goos, a, b string) bool {
+	if goos == "windows" || goos == "darwin" {
 		return strings.EqualFold(a, b)
 	}
 	return a == b

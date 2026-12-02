@@ -32,6 +32,10 @@ func (m *Model) activate(i int) {
 		m.active, m.tab = -1, &tab{}
 		return
 	}
+	if m.tab != m.tabs[i] { // a message or pending paste about one file must not reach another
+		m.status = ""
+		m.awaitingPaste = false
+	}
 	m.active, m.tab = i, m.tabs[i]
 	m.scrollToCursor()                            // the window may have been resized while the tab was in the background
 	if sel, ok := m.tree.Reveal(m.buf.Path); ok { // the tree follows the active tab

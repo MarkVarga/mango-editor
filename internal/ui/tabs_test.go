@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -321,5 +322,35 @@ func TestSwitchingTabSelectsTreeNode(t *testing.T) {
 	m = press(t, m, "ctrl+pgdown")
 	if got := m.tree.Visible()[m.treeSel].Path; got != filepath.Join(dir, "y", "b.go") {
 		t.Fatalf("tree selection = %s", got)
+	}
+}
+
+func TestSwitchClearsStatus(t *testing.T) {
+	m, _ := threeTabs(t)
+	m = update(t, m, runes("x"))
+	m = press(t, m, "ctrl+s")
+	if !strings.HasPrefix(m.status, "saved") {
+		t.Fatalf("setup: status = %q", m.status)
+	}
+	m = press(t, m, "ctrl+pgdown")
+	if m.status != "" {
+		t.Fatalf("status after switch = %q", m.status)
+	}
+}
+
+func TestSwitchCancelsPendingPaste(t *testing.T) {
+	m, _ := threeTabs(t)
+	clip := &fakeClipboard{err: errors.New("no clipboard utilities available")}
+	m.clip = clip
+	m = press(t, m, "ctrl+v")
+	if !m.awaitingPaste {
+		t.Fatal("setup: no terminal clipboard request")
+	}
+	m = press(t, m, "ctrl+pgdown")
+	m = update(t, m, tea.ClipboardMsg{Content: "zz", Selection: 'c'})
+	for _, tb := range m.tabs {
+		if strings.Contains(tb.buf.Text(), "zz") {
+			t.Fatalf("clipboard pasted into %s after a tab switch", tb.buf.Path)
+		}
 	}
 }
