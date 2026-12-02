@@ -62,3 +62,65 @@ func TestSpanColsAreRunes(t *testing.T) {
 		}
 	}
 }
+
+func lineKind(t *testing.T, lines [][]Span, line, col int) TokenKind {
+	t.Helper()
+	return KindAt(lines[line], col)
+}
+
+func TestSpanKinds(t *testing.T) {
+	lines := Highlight("a.go", "// c\nx := \"s\" + `r` + 'q'\n//go:build x")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d", len(lines))
+	}
+	cases := []struct {
+		name      string
+		line, col int
+		want      TokenKind
+	}{
+		{"line comment", 0, 0, TokenComment},
+		{"identifier", 1, 0, TokenOther},
+		{"interpreted string", 1, 5, TokenString},
+		{"raw string", 1, 11, TokenString},
+		{"rune literal", 1, 17, TokenString},
+		{"operator", 1, 9, TokenOther},
+		{"preprocessor comment", 2, 0, TokenComment},
+	}
+	for _, c := range cases {
+		if got := lineKind(t, lines, c.line, c.col); got != c.want {
+			t.Errorf("%s: kind at %d:%d = %d, want %d", c.name, c.line, c.col, got, c.want)
+		}
+	}
+}
+
+func TestSpanKindsPython(t *testing.T) {
+	lines := Highlight("a.py", "\"\"\"doc\"\"\"\n# c\n")
+	if got := lineKind(t, lines, 0, 4); got != TokenString {
+		t.Errorf("docstring kind = %d, want string", got)
+	}
+	if got := lineKind(t, lines, 1, 0); got != TokenComment {
+		t.Errorf("hash comment kind = %d, want comment", got)
+	}
+}
+
+func TestKindAt(t *testing.T) {
+	spans := []Span{
+		{Start: 2, End: 5, Kind: TokenString},
+		{Start: 5, End: 8, Kind: TokenComment},
+	}
+	cases := []struct {
+		col  int
+		want TokenKind
+	}{
+		{1, TokenOther}, {2, TokenString}, {4, TokenString},
+		{5, TokenComment}, {7, TokenComment}, {8, TokenOther}, {100, TokenOther},
+	}
+	for _, c := range cases {
+		if got := KindAt(spans, c.col); got != c.want {
+			t.Errorf("KindAt(%d) = %d, want %d", c.col, got, c.want)
+		}
+	}
+	if KindAt(nil, 0) != TokenOther {
+		t.Error("nil spans must be other")
+	}
+}

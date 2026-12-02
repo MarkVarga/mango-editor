@@ -11,10 +11,41 @@ import (
 	"github.com/alecthomas/chroma/v2/styles"
 )
 
+// TokenKind is the coarse category of a span, used to tell comments and
+// strings from code.
+type TokenKind uint8
+
+const (
+	TokenOther TokenKind = iota
+	TokenComment
+	TokenString
+)
+
 // Span styles runes [Start, End) of one line.
 type Span struct {
 	Start, End int
 	Style      lipgloss.Style
+	Kind       TokenKind
+}
+
+// KindAt returns the kind of the span covering rune col, or TokenOther.
+func KindAt(spans []Span, col int) TokenKind {
+	for _, s := range spans {
+		if s.Start <= col && col < s.End {
+			return s.Kind
+		}
+	}
+	return TokenOther
+}
+
+func kindOf(t chroma.TokenType) TokenKind {
+	switch {
+	case t.InCategory(chroma.Comment):
+		return TokenComment
+	case t.InSubCategory(chroma.LiteralString):
+		return TokenString
+	}
+	return TokenOther
 }
 
 // MaxBytes is the largest text that gets highlighted.
@@ -43,6 +74,7 @@ func Highlight(filename, text string) [][]Span {
 	line, col := 0, 0
 	for tok := it(); tok != chroma.EOF; tok = it() {
 		st := toLipgloss(style.Get(tok.Type))
+		kind := kindOf(tok.Type)
 		parts := strings.Split(tok.Value, "\n")
 		for i, part := range parts {
 			if i > 0 {
@@ -53,7 +85,7 @@ func Highlight(filename, text string) [][]Span {
 			}
 			n := utf8.RuneCountInString(part)
 			if n > 0 {
-				out[line] = append(out[line], Span{Start: col, End: col + n, Style: st})
+				out[line] = append(out[line], Span{Start: col, End: col + n, Style: st, Kind: kind})
 				col += n
 			}
 		}
