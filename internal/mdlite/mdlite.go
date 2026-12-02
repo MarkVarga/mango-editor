@@ -1,0 +1,510 @@
+// Package mdlite renders language-server hover text (light Markdown) into
+// styled terminal lines.
+package mdlite
+
+import (
+	"html"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"charm.land/lipgloss/v2"
+
+	"vsgo/internal/highlight"
+	"vsgo/internal/lsp"
+)
+
+var langExts = map[string]string{
+	"go": ".go", "golang": ".go",
+	"python": ".py", "py": ".py",
+	"typescript": ".ts", "ts": ".ts", "tsx": ".tsx",
+	"javascript": ".js", "js": ".js", "jsx": ".jsx",
+	"rust": ".rs", "rs": ".rs",
+	"lua": ".lua", "json": ".json",
+	"c": ".c", "cpp": ".cpp", "c++": ".cpp",
+	"java":   ".java",
+	"csharp": ".cs", "cs": ".cs", "c#": ".cs",
+	"sh": ".sh", "bash": ".sh", "shell": ".sh", "zsh": ".sh",
+	"yaml": ".yaml", "yml": ".yaml", "toml": ".toml",
+	"html": ".html", "css": ".css", "sql": ".sql", "xml": ".xml",
+	"ruby": ".rb", "php": ".php", "kotlin": ".kt", "swift": ".swift", "zig": ".zig",
+}
+
+// LangExt maps a fence language to a file extension ("" if unknown).
+func LangExt(lang string) string {
+	return langExts[strings.ToLower(strings.TrimSpace(lang))]
+}
+
+type kind int
+
+const (
+	kPara kind = iota
+	kList
+	kHead
+	kRule
+	kQuote
+	kCode
+)
+
+type block struct {
+	kind        kind
+	lines       []string
+	ext         string // code: extension used for coloring
+	indent      int    // list: leading spaces
+	marker      string // list: "-", "1."
+	blankBefore bool
+}
+
+type outLine struct {
+	s    string
+	rule bool
+}
+
+var (
+	reHeading = regexp.MustCompile(`^#{1,6}\s+(.*?)(?:\s+#+)?\s*$`)
+	reList    = regexp.MustCompile(`^(\s*)([-*+]|\d+[.)])\s+(\S.*)$`)
+	reLink    = regexp.MustCompile(`!?\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)`)
+	reBold1   = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	reBold2   = regexp.MustCompile(`__(.+?)__`)
+	reItalic  = regexp.MustCompile(`\*([^\s*](?:[^*]*[^\s*])?)\*`)
+	rePlace   = regexp.MustCompile(`\x{E000}(\d+)\x{E001}`)
+	headStyle = lipgloss.NewStyle().Bold(true)
+)
+
+// Render turns hover parts into styled lines, each at most maxWidth cells.
+// fileLang is a file extension (".go") used to color indented code blocks.
+func Render(parts []lsp.HoverPart, maxWidth int, fileLang string) []string {
+	if maxWidth < 1 {
+		maxWidth = 1
+	}
+	var all []outLine
+	for _, p := range parts {
+		lines := renderPart(p, maxWidth, fileLang)
+		lines = tidy(lines)
+		if len(lines) == 0 {
+			continue
+		}
+		if len(all) > 0 {
+			all = append(all, outLine{rule: true})
+		}
+		all = append(all, lines...)
+	}
+	w := 0
+	for _, l := range all {
+		if !l.rule {
+			w = max(w, ansi.StringWidth(l.s))
+		}
+	}
+	if w == 0 {
+		w = maxWidth
+	}
+	w = min(w, maxWidth)
+	out := make([]string, len(all))
+	for i, l := range all {
+		if l.rule {
+			out[i] = strings.Repeat("─", w)
+		} else {
+			out[i] = l.s
+		}
+	}
+	return out
+}
+
+// tidy drops leading/trailing blank lines and collapses blank runs.
+func tidy(lines []outLine) []outLine {
+	var out []outLine
+	for _, l := range lines {
+		if !l.rule && l.s == "" && (len(out) == 0 || (!out[len(out)-1].rule && out[len(out)-1].s == "")) {
+			continue
+		}
+		out = append(out, l)
+	}
+	for len(out) > 0 && !out[len(out)-1].rule && out[len(out)-1].s == "" {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+func renderPart(p lsp.HoverPart, w int, fileLang string) []outLine {
+	text := strings.ReplaceAll(strings.ReplaceAll(p.Value, "\r\n", "\n"), "\t", "    ")
+	switch p.Kind {
+	case "plaintext":
+		var out []outLine
+		for _, line := range strings.Split(text, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				out = append(out, outLine{})
+				continue
+			}
+			lead := line[:len(line)-len(strings.TrimLeft(line, " "))]
+			if len(lead) >= w {
+				lead = ""
+			}
+			out = append(out, wrapLines(trimmed, w, lead, lead, nil)...)
+		}
+		return out
+	case "code":
+		return codeLines(strings.Split(text, "\n"), LangExt(p.Lang), w)
+	}
+	var out []outLine
+	for _, b := range classify(text, fileLang) {
+		if b.blankBefore {
+			out = append(out, outLine{})
+		}
+		out = append(out, layout(b, w)...)
+	}
+	return out
+}
+
+func indentWidth(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+
+func isRule(trimmed string) bool {
+	s := strings.ReplaceAll(trimmed, " ", "")
+	if len(s) < 3 || (s[0] != '-' && s[0] != '*' && s[0] != '_') {
+		return false
+	}
+	return strings.Count(s, s[:1]) == len(s)
+}
+
+// classify is pass one: lines to blocks.
+func classify(text, fileLang string) []block {
+	lines := strings.Split(text, "\n")
+	var blocks []block
+	blank := false
+	last := func() *block {
+		if len(blocks) == 0 {
+			return nil
+		}
+		return &blocks[len(blocks)-1]
+	}
+	for i := 0; i < len(lines); {
+		line := lines[i]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			blank = true
+			i++
+			continue
+		}
+		hadBlank := blank
+		blank = false
+		lb := last()
+
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fc := trimmed[:1]
+			run := trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, fc))]
+			fields := strings.Fields(trimmed[len(run):])
+			lang := ""
+			if len(fields) > 0 {
+				lang = fields[0]
+			}
+			b := block{kind: kCode, ext: LangExt(lang), blankBefore: hadBlank}
+			i++
+			for i < len(lines) {
+				t := strings.TrimSpace(lines[i])
+				i++
+				if strings.HasPrefix(t, run) && strings.Trim(t, fc) == "" {
+					break
+				}
+				b.lines = append(b.lines, lines[i-1])
+			}
+			blocks = append(blocks, b)
+			continue
+		}
+		if hadBlank && indentWidth(line) >= 4 && (lb == nil || lb.kind != kList) {
+			b := block{kind: kCode, ext: fileLang, blankBefore: true}
+			for i < len(lines) {
+				if indentWidth(lines[i]) >= 4 && strings.TrimSpace(lines[i]) != "" {
+					b.lines = append(b.lines, lines[i])
+					i++
+					continue
+				}
+				if strings.TrimSpace(lines[i]) == "" {
+					j := i
+					for j < len(lines) && strings.TrimSpace(lines[j]) == "" {
+						j++
+					}
+					if j < len(lines) && indentWidth(lines[j]) >= 4 {
+						for ; i < j; i++ {
+							b.lines = append(b.lines, "")
+						}
+						continue
+					}
+				}
+				break
+			}
+			blocks = append(blocks, b)
+			continue
+		}
+		i++
+		if m := reHeading.FindStringSubmatch(trimmed); m != nil {
+			blocks = append(blocks, block{kind: kHead, lines: []string{m[1]}, blankBefore: hadBlank})
+			continue
+		}
+		if isRule(trimmed) {
+			blocks = append(blocks, block{kind: kRule, blankBefore: hadBlank})
+			continue
+		}
+		if strings.HasPrefix(trimmed, ">") {
+			q := strings.TrimPrefix(strings.TrimPrefix(trimmed, ">"), " ")
+			if lb != nil && lb.kind == kQuote && !hadBlank {
+				lb.lines = append(lb.lines, q)
+			} else {
+				blocks = append(blocks, block{kind: kQuote, lines: []string{q}, blankBefore: hadBlank})
+			}
+			continue
+		}
+		if m := reList.FindStringSubmatch(line); m != nil {
+			blocks = append(blocks, block{kind: kList, lines: []string{m[3]}, indent: len(m[1]), marker: m[2], blankBefore: hadBlank})
+			continue
+		}
+		if lb != nil && !hadBlank && (lb.kind == kPara || lb.kind == kList || lb.kind == kQuote) {
+			lb.lines = append(lb.lines, trimmed)
+			continue
+		}
+		blocks = append(blocks, block{kind: kPara, lines: []string{trimmed}, blankBefore: hadBlank})
+	}
+	return blocks
+}
+
+// layout is pass two: one block to lines at width w.
+func layout(b block, w int) []outLine {
+	switch b.kind {
+	case kRule:
+		return []outLine{{rule: true}}
+	case kCode:
+		return codeLines(b.lines, b.ext, w)
+	case kHead:
+		return wrapLines(inline(b.lines[0]), w, "", "", &headStyle)
+	case kQuote:
+		prefix := "  "
+		if w < 3 {
+			prefix = ""
+		}
+		var out []outLine
+		var para []string
+		flush := func() {
+			if len(para) > 0 {
+				out = append(out, wrapLines(inline(strings.Join(para, " ")), w, prefix, prefix, nil)...)
+				para = nil
+			}
+		}
+		for _, l := range b.lines {
+			if strings.TrimSpace(l) == "" {
+				flush()
+				out = append(out, outLine{})
+				continue
+			}
+			para = append(para, l)
+		}
+		flush()
+		return out
+	case kList:
+		first := strings.Repeat(" ", b.indent) + b.marker + " "
+		if ansi.StringWidth(first) > w-1 {
+			first = b.marker + " "
+		}
+		rest := strings.Repeat(" ", ansi.StringWidth(first))
+		if ansi.StringWidth(first) > w-1 {
+			first, rest = "", ""
+		}
+		return wrapLines(inline(strings.Join(b.lines, " ")), w, first, rest, nil)
+	}
+	return wrapLines(inline(strings.Join(b.lines, " ")), w, "", "", nil)
+}
+
+// wrapLines word-wraps text; the first row gets firstPfx, later rows restPfx.
+func wrapLines(text string, w int, firstPfx, restPfx string, st *lipgloss.Style) []outLine {
+	var rows []string
+	pfx := firstPfx
+	avail := func() int { return max(1, w-ansi.StringWidth(pfx)) }
+	cur, curW := "", 0
+	flush := func() {
+		rows = append(rows, pfx+cur)
+		pfx = restPfx
+		cur, curW = "", 0
+	}
+	for _, word := range strings.Fields(text) {
+		ww := ansi.StringWidth(word)
+		switch {
+		case ww > avail():
+			if cur != "" {
+				flush()
+			}
+			pieces := breakCells(word, avail())
+			for _, p := range pieces[:len(pieces)-1] {
+				cur = p
+				flush()
+			}
+			cur, curW = pieces[len(pieces)-1], ansi.StringWidth(pieces[len(pieces)-1])
+		case cur == "":
+			cur, curW = word, ww
+		case curW+1+ww <= avail():
+			cur += " " + word
+			curW += 1 + ww
+		default:
+			flush()
+			cur, curW = word, ww
+		}
+	}
+	if cur != "" || len(rows) == 0 {
+		flush()
+	}
+	out := make([]outLine, len(rows))
+	for i, r := range rows {
+		if st != nil {
+			r = st.Render(r)
+		}
+		out[i] = outLine{s: r}
+	}
+	return out
+}
+
+// breakCells splits s into pieces of at most w cells (a wide rune wider than
+// w stands alone). Always returns at least one piece.
+func breakCells(s string, w int) []string {
+	var out []string
+	var cur strings.Builder
+	cw := 0
+	for _, r := range s {
+		rw := ansi.StringWidth(string(r))
+		if cw > 0 && cw+rw > w {
+			out = append(out, cur.String())
+			cur.Reset()
+			cw = 0
+		}
+		cur.WriteRune(r)
+		cw += rw
+	}
+	if cur.Len() > 0 || len(out) == 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// codeLines never reflows: lines are cut at w cells and colored by ext.
+func codeLines(lines []string, ext string, w int) []outLine {
+	var spans [][]highlight.Span
+	if ext != "" {
+		spans = highlight.Highlight("x"+ext, strings.Join(lines, "\n"))
+	}
+	var out []outLine
+	for li, line := range lines {
+		runes := []rune(line)
+		var sp []highlight.Span
+		if li < len(spans) {
+			sp = spans[li]
+		}
+		start, cw := 0, 0
+		emit := func(end int) {
+			out = append(out, outLine{s: styled(runes, start, end, sp)})
+			start, cw = end, 0
+		}
+		for i, r := range runes {
+			rw := ansi.StringWidth(string(r))
+			if cw > 0 && cw+rw > w {
+				emit(i)
+			}
+			cw += rw
+		}
+		emit(len(runes))
+	}
+	return out
+}
+
+// styled renders runes[from:to] with the spans of the whole line.
+func styled(runes []rune, from, to int, spans []highlight.Span) string {
+	if len(spans) == 0 {
+		return string(runes[from:to])
+	}
+	var sb strings.Builder
+	for i := from; i < to; {
+		si := -1
+		for k, s := range spans {
+			if i >= s.Start && i < s.End {
+				si = k
+				break
+			}
+		}
+		j := i + 1
+		for j < to && (si >= 0 && j < spans[si].End || si < 0 && !inAnySpan(j, spans)) {
+			j++
+		}
+		if si < 0 {
+			sb.WriteString(string(runes[i:j]))
+		} else {
+			sb.WriteString(spans[si].Style.Render(string(runes[i:j])))
+		}
+		i = j
+	}
+	return sb.String()
+}
+
+func inAnySpan(i int, spans []highlight.Span) bool {
+	for _, s := range spans {
+		if i >= s.Start && i < s.End {
+			return true
+		}
+	}
+	return false
+}
+
+func isPunct(c byte) bool {
+	return c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~'
+}
+
+// inline strips inline Markdown from one paragraph's text.
+func inline(s string) string {
+	var held []string
+	hold := func(lit string) string {
+		held = append(held, lit)
+		return "" + strconv.Itoa(len(held)-1) + ""
+	}
+	var sb strings.Builder
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s) && isPunct(s[i+1]):
+			sb.WriteString(hold(s[i+1 : i+2]))
+			i += 2
+		case c == '`':
+			n := 1
+			for i+n < len(s) && s[i+n] == '`' {
+				n++
+			}
+			fence := s[i : i+n]
+			end := -1
+			for j := i + n; j < len(s); j++ {
+				if strings.HasPrefix(s[j:], fence) && (j+n >= len(s) || s[j+n] != '`') && s[j-1] != '`' {
+					end = j
+					break
+				}
+			}
+			if end < 0 {
+				sb.WriteString(fence)
+				i += n
+				continue
+			}
+			code := s[i+n : end]
+			if len(code) > 1 && code[0] == ' ' && code[len(code)-1] == ' ' {
+				code = code[1 : len(code)-1]
+			}
+			sb.WriteString(hold(code))
+			i = end + n
+		default:
+			sb.WriteByte(c)
+			i++
+		}
+	}
+	t := sb.String()
+	t = reLink.ReplaceAllString(t, "$1")
+	t = reBold1.ReplaceAllString(t, "$1")
+	t = reBold2.ReplaceAllString(t, "$1")
+	t = reItalic.ReplaceAllString(t, "$1")
+	t = html.UnescapeString(t)
+	return rePlace.ReplaceAllStringFunc(t, func(m string) string {
+		idx, _ := strconv.Atoi(rePlace.FindStringSubmatch(m)[1])
+		return held[idx]
+	})
+}
