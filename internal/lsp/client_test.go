@@ -1,0 +1,218 @@
+package lsp_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"vsgo/internal/lsp"
+	"vsgo/internal/lsp/lsptest"
+)
+
+func TestMain(m *testing.M) {
+	lsptest.MaybeRun()
+	os.Exit(m.Run())
+}
+
+var fakeSpec = lsp.ServerSpec{Name: "fake", Command: "fake", LanguageID: "go"}
+
+func startFake(t *testing.T, mode string) (*lsp.Client, string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv(lsptest.EnvVar, mode)
+	t.Setenv(lsptest.ConfigReplyFile, filepath.Join(dir, "cfg.json"))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, os.Args[0], fakeSpec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		c.Shutdown(ctx)
+	})
+	return c, dir
+}
+
+func TestInitializeAndDiagnostics(t *testing.T) {
+	c, dir := startFake(t, "ok")
+	path := filepath.Join(dir, "a.go")
+	if err := c.DidOpen(path, "go", 1, "package a"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-c.Diagnostics():
+		if !lsp.SamePath(lsp.URIToPath(p.URI), path) {
+			t.Fatalf("uri %s is not %s", p.URI, path)
+		}
+		if len(p.Diagnostics) != 1 || p.Diagnostics[0].Message != lsptest.DiagnosticMessage {
+			t.Fatalf("diagnostics = %+v", p.Diagnostics)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no diagnostics")
+	}
+}
+
+func TestAnswersServerRequests(t *testing.T) {
+	_, dir := startFake(t, "ok")
+	// The server sends workspace/configuration after "initialized" and records
+	// our reply in cfg.json; wait for it (nothing else orders the two).
+	var got []byte
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var err error
+		if got, err = os.ReadFile(filepath.Join(dir, "cfg.json")); err == nil && len(got) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no reply to workspace/configuration within 5s: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if strings.ReplaceAll(string(got), " ", "") != "[null,null]" {
+		t.Fatalf("configuration reply = %s", got)
+	}
+}
+
+func TestServerExitClosesChannel(t *testing.T) {
+	c, _ := startFake(t, "crash")
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-c.Diagnostics():
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("channel not closed after server exit")
+		}
+	}
+}
+
+func TestShutdownStopsProcess(t *testing.T) {
+	c, _ := startFake(t, "ok")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := c.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("shutdown too slow")
+	}
+	if !c.Exited() {
+		t.Fatal("process still running")
+	}
+}
+
+func TestForFileTable(t *testing.T) {
+	s, ok := lsp.ForFile("x/a.go")
+	if !ok || s.Command != "gopls" || s.LanguageID != "go" {
+		t.Fatalf(".go -> %+v %v", s, ok)
+	}
+	s, ok = lsp.ForFile("App.TSX")
+	if !ok || s.Command != "typescript-language-server" || s.LanguageID != "typescriptreact" ||
+		len(s.Args) != 1 || s.Args[0] != "--stdio" {
+		t.Fatalf(".tsx -> %+v %v", s, ok)
+	}
+	if _, ok := lsp.ForFile("notes.txt"); ok {
+		t.Fatal(".txt should have no server")
+	}
+}
+
+func TestResolveMissing(t *testing.T) {
+	_, err := lsp.Resolve(lsp.ServerSpec{Name: "x", Command: "vsgo-no-such-server"})
+	if !errors.Is(err, lsp.ErrNotInstalled) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestGoplsIntegration(t *testing.T) {
+	spec, _ := lsp.ForFile("a.go")
+	exe, err := lsp.Resolve(spec)
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644)
+	src := "package main\n\nfunc main() { x := 1 }\n"
+	path := filepath.Join(dir, "main.go")
+	os.WriteFile(path, []byte(src), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, exe, spec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown(context.Background())
+	if err := c.DidOpen(path, "go", 1, src); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case p, ok := <-c.Diagnostics():
+			if !ok {
+				t.Fatal("gopls exited")
+			}
+			for _, d := range p.Diagnostics {
+				if strings.Contains(d.Message, "x") {
+					return
+				}
+			}
+		case <-ctx.Done():
+			t.Fatal("no diagnostic about x within 20s")
+		}
+	}
+}
+
+func TestWritesDoNotBlockOnHungServer(t *testing.T) {
+	c, dir := startFake(t, "hang")
+	path := filepath.Join(dir, "big.go")
+	text := strings.Repeat("// padding line that is long enough\n", 4000) // ~150 KB
+	done := make(chan struct{})
+	go func() {
+		c.DidOpen(path, "go", 1, text)
+		for v := 2; v < 10; v++ {
+			c.DidChange(path, v, text)
+		}
+		c.DidSave(path)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("notifications blocked on a server that stopped reading")
+	}
+}
+
+func TestForFileMasonPackages(t *testing.T) {
+	cases := []struct {
+		file, command, mason, lang string
+		args                       []string
+	}{
+		{"a.go", "gopls", "gopls", "go", nil},
+		{"a.ts", "typescript-language-server", "typescript-language-server", "typescript", []string{"--stdio"}},
+		{"a.py", "pyright-langserver", "pyright", "python", []string{"--stdio"}},
+		{"a.rs", "rust-analyzer", "rust-analyzer", "rust", nil},
+		{"a.lua", "lua-language-server", "lua-language-server", "lua", nil},
+		{"a.json", "vscode-json-language-server", "json-lsp", "json", []string{"--stdio"}},
+		{"a.scss", "vscode-css-language-server", "css-lsp", "scss", []string{"--stdio"}},
+		{"a.html", "vscode-html-language-server", "html-lsp", "html", []string{"--stdio"}},
+		{"a.yml", "yaml-language-server", "yaml-language-server", "yaml", []string{"--stdio"}},
+		{"a.sh", "bash-language-server", "bash-language-server", "shellscript", []string{"start"}},
+		{"a.cpp", "clangd", "clangd", "cpp", nil},
+		{"a.h", "clangd", "clangd", "c", nil},
+	}
+	for _, c := range cases {
+		s, ok := lsp.ForFile(c.file)
+		if !ok || s.Command != c.command || s.Mason != c.mason || s.LanguageID != c.lang || strings.Join(s.Args, " ") != strings.Join(c.args, " ") {
+			t.Errorf("%s -> %+v (ok=%v)", c.file, s, ok)
+		}
+	}
+}

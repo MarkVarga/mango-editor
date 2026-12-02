@@ -1,0 +1,310 @@
+package ui
+
+import (
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+
+	"vsgo/internal/buffer"
+)
+
+// Keys are matched on their keystroke name ("ctrl+s", "shift+tab", "pgdown"),
+// which Bubble Tea v2 builds from the key code plus modifiers. Anything not
+// bound below that carries Text is typed.
+func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	stroke := k.Keystroke()
+	if stroke != "ctrl+q" {
+		m.quitArmed = false
+	}
+	switch stroke {
+	case "ctrl+q":
+		if m.buf != nil && m.buf.Dirty && !m.quitArmed {
+			m.quitArmed = true
+			m.status = "unsaved changes: Ctrl+Q again to quit, Ctrl+S to save"
+			return m, nil
+		}
+		return m, m.quitCmd()
+	case "ctrl+s":
+		m.save()
+		return m, nil
+	case "ctrl+r", "esc": // answers to the install prompt (keys that work in every terminal)
+		if spec, ok := m.pendingInstall(); ok {
+			if stroke == "esc" {
+				m.lsp.state[spec.Name] = "not installed: " + spec.InstallHint
+				return m, nil
+			}
+			if exe, err := m.lsp.find(spec); err == nil { // installed meanwhile (another window)
+				m.lsp.state[spec.Name] = "starting"
+				return m, m.lsp.startServer(spec, exe)
+			}
+			return m, m.lsp.installServer(spec)
+		}
+		if stroke == "ctrl+r" {
+			return m, nil
+		}
+	case "ctrl+b":
+		if m.focus == focusTree {
+			m.focus = focusEditor
+		} else {
+			m.focus = focusTree
+		}
+		return m, nil
+	}
+	if m.focus == focusTree {
+		m.treeKey(stroke)
+		return m, nil
+	}
+	return m, m.editorKey(stroke, k.Text)
+}
+
+func (m *Model) treeKey(stroke string) {
+	nodes := m.tree.Visible()
+	if len(nodes) == 0 {
+		return
+	}
+	m.treeSel = min(m.treeSel, len(nodes)-1)
+	n := nodes[m.treeSel]
+	switch stroke {
+	case "up":
+		m.treeSel = max(0, m.treeSel-1)
+	case "down":
+		m.treeSel = min(len(nodes)-1, m.treeSel+1)
+	case "pgup":
+		m.treeSel = max(0, m.treeSel-m.bodyHeight())
+	case "pgdown":
+		m.treeSel = min(len(nodes)-1, m.treeSel+m.bodyHeight())
+	case "enter", "right":
+		if !n.IsDir {
+			m.OpenFile(n.Path)
+		} else if !n.Expanded || stroke == "enter" {
+			if err := m.tree.Toggle(n); err != nil {
+				m.status = err.Error()
+			}
+		}
+	case "left":
+		if n.IsDir && n.Expanded {
+			m.tree.Toggle(n)
+			break
+		}
+		for i := m.treeSel - 1; i >= 0; i-- { // jump to parent
+			if nodes[i].Depth < n.Depth {
+				m.treeSel = i
+				break
+			}
+		}
+	}
+	m.scrollTree()
+}
+
+func (m *Model) editorKey(stroke, text string) tea.Cmd {
+	if m.buf == nil {
+		return nil
+	}
+	b := m.buf
+	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection
+		if !m.selecting {
+			m.anchor, m.selecting = m.cur, true
+		}
+		m.move(base)
+		b.BreakUndoGroup()
+		m.scrollToCursor()
+		return nil
+	}
+	start, end, hasSel := m.selection()
+	// replace runs edit as one undo step that first removes the selection.
+	replace := func(edit func() bool) bool {
+		if !hasSel {
+			return edit()
+		}
+		done := false
+		b.Atomic(func() {
+			m.deleteSelection()
+			edit()
+			done = true
+		})
+		return done
+	}
+	edited := false
+	var cmd tea.Cmd
+	before := m.cur
+	switch stroke {
+	case "ctrl+a":
+		last := b.LineCount() - 1
+		m.anchor, m.selecting = buffer.Pos{}, true
+		m.cur = buffer.Pos{Line: last, Col: len(b.Line(last))}
+	case "esc":
+		m.clearSelection()
+	case "ctrl+c":
+		cmd = m.copySelection()
+	case "ctrl+x":
+		if hasSel {
+			cmd = m.copySelection()
+			b.Atomic(func() { edited = m.deleteSelection() })
+		}
+	case "ctrl+v":
+		s, err := m.clip.Read()
+		if err != nil { // e.g. Linux without xclip/xsel/wl-clipboard
+			m.status = "clipboard: " + err.Error() + " (asking the terminal instead)"
+			m.awaitingPaste = true
+			cmd = tea.ReadClipboard // OSC 52; the answer arrives as tea.ClipboardMsg
+			break
+		}
+		edited = replace(func() bool { return m.insertText(s) })
+	case "ctrl+z":
+		m.clearSelection()
+		if p, ok := b.Undo(); ok {
+			m.cur, edited = b.Clamp(p), true
+		}
+	case "ctrl+y", "ctrl+shift+z":
+		m.clearSelection()
+		if p, ok := b.Redo(); ok {
+			m.cur, edited = b.Clamp(p), true
+		}
+	case "left", "right":
+		if hasSel { // collapse to the selection's edge, like VS Code
+			m.clearSelection()
+			m.cur = start
+			if stroke == "right" {
+				m.cur = end
+			}
+			break
+		}
+		m.move(stroke)
+	case "up", "down", "home", "end", "pgup", "pgdown", "ctrl+left", "ctrl+right":
+		m.clearSelection()
+		m.move(stroke)
+	case "enter":
+		edited = replace(func() bool { m.cur = b.InsertNewline(m.cur); return true })
+	case "tab":
+		edited = replace(func() bool { m.cur = b.Insert(m.cur, '\t'); return true })
+	case "backspace", "delete", "ctrl+backspace", "ctrl+h", "ctrl+delete":
+		if hasSel {
+			b.Atomic(func() { edited = m.deleteSelection() })
+			break
+		}
+		switch stroke {
+		case "backspace":
+			m.cur, edited = b.Backspace(m.cur), true
+		case "delete":
+			b.DeleteForward(m.cur)
+			edited = true
+		case "ctrl+backspace", "ctrl+h": // many Unix terminals send Ctrl+H for Ctrl+Backspace
+			b.Atomic(func() { edited = m.deleteWordLeft() })
+		case "ctrl+delete":
+			b.Atomic(func() { edited = m.deleteWordRight() })
+		}
+	default:
+		// Printable keys carry Text (AltGr symbols included); bare modifiers,
+		// Alt+letter and other shortcuts don't, and leave a selection alone.
+		if insertable(text) {
+			edited = replace(func() bool { return m.insertText(text) })
+		}
+	}
+	if !edited && m.cur != before {
+		b.BreakUndoGroup() // typing after a cursor move is a new undo step
+	}
+	m.scrollToCursor()
+	if edited {
+		return tea.Batch(cmd, scheduleHighlight(m.buf.Version))
+	}
+	return cmd
+}
+
+// move applies a cursor movement key.
+func (m *Model) move(stroke string) {
+	b := m.buf
+	switch stroke {
+	case "up":
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: m.cur.Col})
+	case "down":
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + 1, Col: m.cur.Col})
+	case "left":
+		if m.cur.Col > 0 {
+			m.cur.Col--
+		} else if m.cur.Line > 0 {
+			m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: 1 << 30})
+		}
+	case "right":
+		if m.cur.Col < len(b.Line(m.cur.Line)) {
+			m.cur.Col++
+		} else if m.cur.Line+1 < b.LineCount() {
+			m.cur = buffer.Pos{Line: m.cur.Line + 1}
+		}
+	case "ctrl+left":
+		m.cur = b.WordLeft(m.cur)
+	case "ctrl+right":
+		m.cur = b.WordRight(m.cur)
+	case "home":
+		m.cur.Col = 0
+	case "end":
+		m.cur.Col = len(b.Line(m.cur.Line))
+	case "pgup":
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.bodyHeight(), Col: m.cur.Col})
+	case "pgdown":
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.bodyHeight(), Col: m.cur.Col})
+	}
+}
+
+// insertable reports whether insertText would insert anything from s.
+func insertable(s string) bool {
+	for _, r := range s {
+		if r == '\n' || r == '\r' || r == '\t' || !unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// deleteWordLeft deletes from the cursor back to the previous word start
+// (the Ctrl+Left position), joining lines at column 0.
+func (m *Model) deleteWordLeft() bool {
+	target := m.buf.WordLeft(m.cur)
+	edited := false
+	for m.cur != target {
+		m.cur, edited = m.buf.Backspace(m.cur), true
+	}
+	return edited
+}
+
+// deleteWordRight deletes from the cursor to the Ctrl+Right position. At the
+// end of a line that position is the next line's start, so the lines join.
+func (m *Model) deleteWordRight() bool {
+	target := m.buf.WordRight(m.cur)
+	n := target.Col - m.cur.Col
+	if target.Line != m.cur.Line {
+		n = 1 // the line break
+	}
+	for i := 0; i < n; i++ {
+		m.buf.DeleteForward(m.cur)
+	}
+	return n > 0
+}
+
+// insertText inserts typed or pasted text. Line breaks in any style become
+// one newline; other control characters (NUL, ESC...) are dropped.
+func (m *Model) insertText(s string) bool {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	edited := false
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			m.cur, edited = m.buf.InsertNewline(m.cur), true
+		case r == '\t' || !unicode.IsControl(r):
+			m.cur, edited = m.buf.Insert(m.cur, r), true
+		}
+	}
+	return edited
+}
+
+// quitCmd stops the language servers, then quits. The client list is taken
+// here, in Update; the returned command only works on that copy.
+func (m Model) quitCmd() tea.Cmd {
+	lm := m.lsp
+	clients := lm.close()
+	return func() tea.Msg {
+		lm.stop(clients)
+		return tea.QuitMsg{}
+	}
+}
