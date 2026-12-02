@@ -29,6 +29,7 @@ type completion struct {
 	line    int
 	anchor  buffer.Pos // where the word starts
 	manual  bool       // opened with Ctrl+Space: failures and empty replies are shown
+	reqCol  int        // cursor column (runes) of the request whose reply was applied
 	pending bool       // a request for this session is in flight
 	applied bool       // a reply has been applied to this session
 	list    lsp.CompletionList
@@ -45,6 +46,7 @@ func (c *completion) visible() bool { return c != nil && c.applied && len(c.show
 // completionMsg is a server's answer to the completion request numbered seq.
 type completionMsg struct {
 	seq  int
+	col  int // the cursor column the request was made at
 	list lsp.CompletionList
 	err  error
 }
@@ -211,13 +213,13 @@ func (m *Model) requestCompletion(manual bool, trig lsp.CompletionTrigger) tea.C
 	}
 	m.comp.pending = true
 	m.compSeq++
-	seq, path, timeout, parent := m.compSeq, m.buf.Path, m.compTimeout, m.lsp.ctx
+	seq, col, path, timeout, parent := m.compSeq, m.cur.Col, m.buf.Path, m.compTimeout, m.lsp.ctx
 	pos := lsp.Position{Line: m.cur.Line, Character: lsp.RuneColToUTF16(m.buf.Line(m.cur.Line), m.cur.Col)}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		list, err := c.Completion(ctx, path, pos, trig)
-		return completionMsg{seq: seq, list: list, err: err}
+		return completionMsg{seq: seq, col: col, list: list, err: err}
 	}
 }
 
@@ -245,7 +247,7 @@ func (m *Model) applyCompletionReply(msg completionMsg) {
 		m.endCompletion()
 		return
 	}
-	c.list, c.applied = msg.list, true
+	c.list, c.applied, c.reqCol = msg.list, true, msg.col
 	m.refilterCompletion()
 	if len(msg.list.Items) == 0 && c.manual && !msg.list.Incomplete {
 		m.status = "no suggestions"

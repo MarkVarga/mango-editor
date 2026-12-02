@@ -121,7 +121,7 @@ func TestAutoOpenOnTriggerChar(t *testing.T) {
 	if m.comp.anchor != (buffer.Pos{Line: 2, Col: 5}) || len(m.comp.shown) != 5 {
 		t.Fatalf("anchor = %v shown = %v", m.comp.anchor, m.comp.shown)
 	}
-	if lines := waitLog(t, logPath, "completion", 1); lines[len(lines)-1] != "completion 2:5 2" {
+	if lines := waitLog(t, logPath, "completion", 1); lines[len(lines)-1] != "completion 2:5 2 ." {
 		t.Fatalf("log = %q", lines)
 	}
 }
@@ -1006,6 +1006,27 @@ func TestAcceptTextEditMode(t *testing.T) {
 	m = pressNoRun(m, "tab")
 	if got := string(m.buf.Line(1)); got != "x Println" {
 		t.Fatalf("line = %q", got)
+	}
+}
+
+// A range that ends at the request cursor must end at the current cursor
+// after a backspace: the ")" after the cursor stays.
+func TestAcceptAfterBackspaceKeepsTextAfterCursor(t *testing.T) {
+	m, cmd, _ := compFixture(t, "textedit", "package a\nx = (Prin)\nq = \n")
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: at(1, 9, "ctrl+space")},
+		step{when: pickedLabel("Println")},
+	)
+	m = pressNoRun(m, "backspace")
+	if !m.comp.visible() {
+		t.Fatalf("list closed by the backspace: %+v", m.comp)
+	}
+	m = pressNoRun(m, "tab")
+	if got := string(m.buf.Line(1)); got != "x = (Println)" {
+		t.Fatalf("line = %q", got)
+	}
+	if m.cur != (buffer.Pos{Line: 1, Col: 12}) {
+		t.Fatalf("cursor = %+v", m.cur)
 	}
 }
 

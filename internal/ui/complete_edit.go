@@ -183,8 +183,11 @@ func applyEdits(b *buffer.Buffer, edits []lsp.TextEdit) {
 }
 
 // applyCompletion inserts the item at the request anchor and cursor, with its
-// additional edits, as one undo step, and returns the new cursor.
-func applyCompletion(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer.Pos) buffer.Pos {
+// additional edits, as one undo step, and returns the new cursor. reqCol is the
+// cursor column (runes) the request was made at: a server range ending there
+// ends at the current cursor instead (the word was typed on or erased since),
+// one reaching past it keeps that overshoot.
+func applyCompletion(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer.Pos, reqCol int) buffer.Pos {
 	anchor, cur = b.Clamp(anchor), b.Clamp(cur)
 	text := it.InsertText
 	if it.Edit != nil {
@@ -200,8 +203,11 @@ func applyCompletion(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer
 	if it.Edit != nil {
 		main = toRedit(b, *it.Edit)
 		main.text = text
-		if main.end.Line == cur.Line && buffer.Less(main.end, cur) {
-			main.end = cur
+		if main.end.Line == cur.Line {
+			main.end.Col = cur.Col + max(0, main.end.Col-reqCol)
+			if buffer.Less(main.end, main.start) {
+				main.end = main.start
+			}
 		}
 	}
 	edits := []redit{main}

@@ -31,7 +31,7 @@ func (m *Model) acceptCompletion() tea.Cmd {
 	cl, _ := m.completionServer()
 	m.endCompletion()
 	m.clearSelection()
-	m.cur = applyCompletion(m.buf, it, c.anchor, m.cur)
+	m.cur = applyCompletion(m.buf, it, c.anchor, m.cur, c.reqCol)
 	m.scrollToCursor()
 	// Version is bumped per op: read it after the whole accept.
 	version := m.buf.Version
