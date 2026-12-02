@@ -183,3 +183,29 @@ func TestWritesDoNotBlockOnHungServer(t *testing.T) {
 		t.Fatal("notifications blocked on a server that stopped reading")
 	}
 }
+
+func TestForFileMasonPackages(t *testing.T) {
+	cases := []struct {
+		file, command, mason, lang string
+		args                       []string
+	}{
+		{"a.go", "gopls", "gopls", "go", nil},
+		{"a.ts", "typescript-language-server", "typescript-language-server", "typescript", []string{"--stdio"}},
+		{"a.py", "pyright-langserver", "pyright", "python", []string{"--stdio"}},
+		{"a.rs", "rust-analyzer", "rust-analyzer", "rust", nil},
+		{"a.lua", "lua-language-server", "lua-language-server", "lua", nil},
+		{"a.json", "vscode-json-language-server", "json-lsp", "json", []string{"--stdio"}},
+		{"a.scss", "vscode-css-language-server", "css-lsp", "scss", []string{"--stdio"}},
+		{"a.html", "vscode-html-language-server", "html-lsp", "html", []string{"--stdio"}},
+		{"a.yml", "yaml-language-server", "yaml-language-server", "yaml", []string{"--stdio"}},
+		{"a.sh", "bash-language-server", "bash-language-server", "shellscript", []string{"start"}},
+		{"a.cpp", "clangd", "clangd", "cpp", nil},
+		{"a.h", "clangd", "clangd", "c", nil},
+	}
+	for _, c := range cases {
+		s, ok := lsp.ForFile(c.file)
+		if !ok || s.Command != c.command || s.Mason != c.mason || s.LanguageID != c.lang || strings.Join(s.Args, " ") != strings.Join(c.args, " ") {
+			t.Errorf("%s -> %+v (ok=%v)", c.file, s, ok)
+		}
+	}
+}
