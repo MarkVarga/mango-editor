@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -17,17 +18,27 @@ const (
 )
 
 // lspManager owns the running language servers (one per server name) and
-// the latest diagnostics per file. It is only touched from Update.
+// the latest diagnostics per file. The maps are only touched from Update;
+// server starts run in tea.Cmd goroutines and coordinate through mu/closed.
 type lspManager struct {
 	root    string
 	resolve func(lsp.ServerSpec) (string, error)
 	clients map[string]*lsp.Client
 	state   map[string]string           // server name -> "starting", "ready", ...
 	diags   map[string][]lsp.Diagnostic // lsp.Canonical(path) -> diagnostics
+
+	ctx      context.Context // cancelled on quit: aborts starts in progress
+	cancel   context.CancelFunc
+	mu       sync.Mutex
+	closed   bool
+	starting sync.WaitGroup
 }
 
 func newLSPManager(root string) *lspManager {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &lspManager{
+		ctx:     ctx,
+		cancel:  cancel,
 		root:    root,
 		resolve: lsp.Resolve,
 		clients: map[string]*lsp.Client{},
@@ -50,11 +61,30 @@ type diagnosticsMsg struct {
 
 type serverExitedMsg struct{ name string }
 
-func startServer(spec lsp.ServerSpec, exe, root string) tea.Cmd {
+var errQuitting = errors.New("editor is quitting")
+
+// startServer starts a server in a tea.Cmd goroutine. A start still in
+// progress at quit is cancelled; one that completes just after quit is shut
+// down here, so no server outlives the editor.
+func (lm *lspManager) startServer(spec lsp.ServerSpec, exe string) tea.Cmd {
+	lm.starting.Add(1)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), serverStartTimeout)
+		defer lm.starting.Done()
+		ctx, cancel := context.WithTimeout(lm.ctx, serverStartTimeout)
 		defer cancel()
-		c, err := lsp.Start(ctx, exe, spec, root)
+		c, err := lsp.Start(ctx, exe, spec, lm.root)
+		if err != nil {
+			return serverStartedMsg{name: spec.Name, err: err}
+		}
+		lm.mu.Lock()
+		closed := lm.closed
+		lm.mu.Unlock()
+		if closed {
+			sctx, scancel := context.WithTimeout(context.Background(), shutdownBudget)
+			defer scancel()
+			c.Shutdown(sctx)
+			return serverStartedMsg{name: spec.Name, err: errQuitting}
+		}
 		return serverStartedMsg{name: spec.Name, client: c, err: err}
 	}
 }
@@ -90,12 +120,41 @@ func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// shutdownAll stops every server in parallel within shutdownBudget.
-func (lm *lspManager) shutdownAll() {
+// close marks the manager closed and cancels starts in progress. It must
+// run in Update; it returns the clients to stop, so the shutdown goroutine
+// never reads the clients map while Update may still write it.
+func (lm *lspManager) close() []*lsp.Client {
+	lm.mu.Lock()
+	lm.closed = true
+	lm.mu.Unlock()
+	lm.cancel()
+	clients := make([]*lsp.Client, 0, len(lm.clients))
+	for _, c := range lm.clients {
+		clients = append(clients, c)
+	}
+	return clients
+}
+
+// shutdownAll closes the manager and stops every server (tests and quit).
+func (lm *lspManager) shutdownAll() { lm.stop(lm.close()) }
+
+// stop shuts the given clients down in parallel and waits for starts in
+// progress to wind down, all within shutdownBudget.
+func (lm *lspManager) stop(clients []*lsp.Client) {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownBudget)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, c := range lm.clients {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		done := make(chan struct{})
+		go func() { lm.starting.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}()
+	for _, c := range clients {
 		wg.Add(1)
 		go func(c *lsp.Client) {
 			defer wg.Done()
@@ -127,7 +186,7 @@ func (m *Model) syncLSP() tea.Cmd {
 			return nil
 		}
 		m.lsp.state[spec.Name] = "starting"
-		return startServer(spec, exe, m.lsp.root)
+		return m.lsp.startServer(spec, exe)
 	}
 	if c.Exited() {
 		return nil

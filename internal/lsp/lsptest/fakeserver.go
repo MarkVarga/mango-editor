@@ -12,7 +12,7 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// EnvVar selects the fake server mode: "ok", "crash" or "hang".
+// EnvVar selects the fake server mode: "ok", "crash", "hang" or "slowinit".
 const EnvVar = "VSGO_FAKE_LSP"
 
 // ConfigReplyFile, when set, receives the raw result of the
@@ -54,6 +54,9 @@ func run(mode string) {
 		json.Unmarshal(body, &m)
 		switch {
 		case m.Method == "initialize":
+			if mode == "slowinit" {
+				time.Sleep(700 * time.Millisecond)
+			}
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID,
 				"result": map[string]any{"capabilities": map[string]any{"textDocumentSync": 1}}})
 			if mode == "crash" {

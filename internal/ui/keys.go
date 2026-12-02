@@ -184,11 +184,13 @@ func (m *Model) insertText(s string) bool {
 	return edited
 }
 
-// quitCmd stops the language servers, then quits.
+// quitCmd stops the language servers, then quits. The client list is taken
+// here, in Update; the returned command only works on that copy.
 func (m Model) quitCmd() tea.Cmd {
 	lm := m.lsp
+	clients := lm.close()
 	return func() tea.Msg {
-		lm.shutdownAll()
+		lm.stop(clients)
 		return tea.QuitMsg{}
 	}
 }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,4 +168,55 @@ func TestMultilineDiagnosticKeepsLayout(t *testing.T) {
 	if !strings.Contains(v, "not enough arguments in call to f") {
 		t.Fatal("first line of the message missing")
 	}
+}
+
+// Ctrl+Q while a server is still starting must not leave it running:
+// on Windows a child process outlives the editor.
+func TestQuitWhileServerStartingStopsIt(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
+	withFakeServer(t, m, "slowinit")
+	m = openFile(t, m, dir, "a.go")
+	start := m.syncLSP()
+	if start == nil {
+		t.Fatal("no start command")
+	}
+	started := make(chan tea.Msg, 1)
+	go func() { started <- start() }()
+	time.Sleep(150 * time.Millisecond) // server is inside its slow initialize
+	_, quit := m.Update(key("ctrl+q"))
+	quitDone := make(chan tea.Msg, 1)
+	go func() { quitDone <- quit() }()
+	select {
+	case msg := <-quitDone:
+		if _, ok := msg.(tea.QuitMsg); !ok {
+			t.Fatalf("quit returned %T", msg)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("quit took longer than 4s")
+	}
+	select {
+	case msg := <-started:
+		s := msg.(serverStartedMsg)
+		if s.client != nil && !s.client.Exited() {
+			t.Fatal("server that finished starting during quit is still running")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("start never returned")
+	}
+}
+
+// Run with -race: the quit command must not read the clients map while
+// Update writes it (a server finishing its start during quit).
+func TestQuitDoesNotShareClientMap(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"a.go": "x"})
+	withFakeServer(t, m, "ok")
+	m, cmd := openViaTree(t, m, "a.go")
+	m = pumpUntil(t, m, cmd, func(m Model) bool { return m.lsp.state["gopls"] == "ready" })
+	_, quit := m.Update(key("ctrl+q"))
+	done := make(chan struct{})
+	go func() { quit(); close(done) }()
+	for i := 0; i < 50; i++ {
+		m.Update(serverStartedMsg{name: fmt.Sprint("other", i), client: m.lsp.clients["gopls"]})
+	}
+	<-done
 }
