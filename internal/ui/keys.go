@@ -18,6 +18,16 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
+	if m.pick != nil { // the pick list is modal: it takes every key
+		chosen, closed := m.pick.key(stroke)
+		if closed {
+			m.pick = nil
+		}
+		if chosen != nil {
+			m.jumpToLocation(chosen.loc)
+		}
+		return m, nil
+	}
 	if m.closeArmed { // answer to the close prompt; any other key cancels it and is handled normally
 		m.closeArmed = false
 		m.status = ""

@@ -63,7 +63,7 @@ func (m *Model) gotoDefinition() tea.Cmd {
 // applyDefinition handles a reply. Replies to an older F12, or arriving
 // after the user typed, moved or switched tabs, are dropped.
 func (m *Model) applyDefinition(msg definitionMsg) {
-	if msg.seq != m.defSeq {
+	if msg.seq != m.defSeq || m.pick != nil {
 		return
 	}
 	m.defSeq++ // answered: nothing else may use this request
@@ -80,6 +80,9 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 		m.status = "definition failed: " + msg.err.Error()
 	case len(msg.locs) == 0:
 		m.status = "no definition found"
+	case len(msg.locs) > 1:
+		m.status = ""
+		m.pick = newPickList(msg.locs)
 	default:
 		m.status = ""
 		m.jumpToLocation(msg.locs[0])

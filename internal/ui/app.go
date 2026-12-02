@@ -43,6 +43,7 @@ type Model struct {
 	defTimeout time.Duration // how long F12 waits for the server
 	defSeq     int           // number of the newest F12 request
 	defWant    defRequest    // where the editor was when it was sent
+	pick       *pickList     // open pick list (several definitions); nil when closed
 
 	focus      focus
 	status     string
@@ -223,6 +224,7 @@ func (m Model) render() string {
 	if len(m.tabs) > 0 {
 		editorLines = append([]string{m.renderTabBar(m.editorWidth())}, editorLines...)
 	}
+	editorLines = m.overlayPick(editorLines, m.editorWidth())
 	sep := separatorStyle.Render("│")
 	var sb strings.Builder
 	for i := 0; i < h; i++ {
