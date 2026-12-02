@@ -1,0 +1,152 @@
+// Package buffer holds the text of one open file as lines of runes.
+package buffer
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"strings"
+)
+
+// ErrBinary is returned by Load for files that look binary.
+var ErrBinary = errors.New("binary file")
+
+const binarySniffBytes = 8 << 10
+
+// Pos is a 0-based position; Col counts runes.
+type Pos struct{ Line, Col int }
+
+// Buffer is an editable text document.
+type Buffer struct {
+	Path    string
+	Dirty   bool
+	Version int // incremented on every edit
+
+	lines [][]rune
+	crlf  bool
+}
+
+// New returns an empty buffer with one empty line.
+func New(path string) *Buffer {
+	return &Buffer{Path: path, lines: [][]rune{{}}}
+}
+
+// Load reads path. Line endings are remembered so Save writes them back.
+func Load(path string) (*Buffer, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	sniff := data
+	if len(sniff) > binarySniffBytes {
+		sniff = sniff[:binarySniffBytes]
+	}
+	if bytes.IndexByte(sniff, 0) >= 0 {
+		return nil, ErrBinary
+	}
+	b := &Buffer{Path: path, crlf: bytes.Contains(data, []byte("\r\n"))}
+	for _, l := range strings.Split(string(data), "\n") {
+		b.lines = append(b.lines, []rune(strings.TrimSuffix(l, "\r")))
+	}
+	return b, nil
+}
+
+// Save writes the buffer to Path with its original line endings.
+func (b *Buffer) Save() error {
+	sep := "\n"
+	if b.crlf {
+		sep = "\r\n"
+	}
+	parts := make([]string, len(b.lines))
+	for i, l := range b.lines {
+		parts[i] = string(l)
+	}
+	if err := os.WriteFile(b.Path, []byte(strings.Join(parts, sep)), 0o644); err != nil {
+		return err
+	}
+	b.Dirty = false
+	return nil
+}
+
+// Text returns the content joined with "\n".
+func (b *Buffer) Text() string {
+	parts := make([]string, len(b.lines))
+	for i, l := range b.lines {
+		parts[i] = string(l)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// LineCount returns the number of lines (at least 1).
+func (b *Buffer) LineCount() int { return len(b.lines) }
+
+// Line returns line i; callers must not modify it.
+func (b *Buffer) Line(i int) []rune { return b.lines[i] }
+
+// Clamp moves p to the nearest valid position.
+func (b *Buffer) Clamp(p Pos) Pos {
+	p.Line = max(0, min(p.Line, len(b.lines)-1))
+	p.Col = max(0, min(p.Col, len(b.lines[p.Line])))
+	return p
+}
+
+func (b *Buffer) touch() {
+	b.Dirty = true
+	b.Version++
+}
+
+// Insert puts r at p and returns the position after it.
+func (b *Buffer) Insert(p Pos, r rune) Pos {
+	p = b.Clamp(p)
+	l := b.lines[p.Line]
+	nl := make([]rune, 0, len(l)+1)
+	nl = append(nl, l[:p.Col]...)
+	nl = append(nl, r)
+	nl = append(nl, l[p.Col:]...)
+	b.lines[p.Line] = nl
+	b.touch()
+	return Pos{p.Line, p.Col + 1}
+}
+
+// InsertNewline splits the line at p and returns the start of the new line.
+func (b *Buffer) InsertNewline(p Pos) Pos {
+	p = b.Clamp(p)
+	l := b.lines[p.Line]
+	head := append([]rune(nil), l[:p.Col]...)
+	tail := append([]rune(nil), l[p.Col:]...)
+	b.lines = append(b.lines[:p.Line+1], b.lines[p.Line:]...)
+	b.lines[p.Line] = head
+	b.lines[p.Line+1] = tail
+	b.touch()
+	return Pos{p.Line + 1, 0}
+}
+
+// Backspace deletes the rune before p (joining lines at column 0).
+func (b *Buffer) Backspace(p Pos) Pos {
+	p = b.Clamp(p)
+	if p.Col > 0 {
+		l := b.lines[p.Line]
+		b.lines[p.Line] = append(l[:p.Col-1:p.Col-1], l[p.Col:]...)
+		b.touch()
+		return Pos{p.Line, p.Col - 1}
+	}
+	if p.Line == 0 {
+		return p
+	}
+	prev := b.lines[p.Line-1]
+	col := len(prev)
+	b.lines[p.Line-1] = append(prev[:col:col], b.lines[p.Line]...)
+	b.lines = append(b.lines[:p.Line], b.lines[p.Line+1:]...)
+	b.touch()
+	return Pos{p.Line - 1, col}
+}
+
+// DeleteForward deletes the rune at p (joining the next line at end of line).
+func (b *Buffer) DeleteForward(p Pos) {
+	p = b.Clamp(p)
+	if p.Col < len(b.lines[p.Line]) {
+		b.Backspace(Pos{p.Line, p.Col + 1})
+	} else if p.Line+1 < len(b.lines) {
+		b.Backspace(Pos{p.Line + 1, 0})
+	}
+}
