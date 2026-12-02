@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -48,6 +49,7 @@ func (m *Model) gotoDefinition() tea.Cmd {
 		return nil
 	}
 	m.defSeq++
+	m.hoverSeq++ // a pending hover answer must not land after this
 	m.defWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = defWaiting
 	seq, path, timeout, parent := m.defSeq, m.buf.Path, m.defTimeout, m.lsp.ctx
@@ -67,7 +69,7 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 		return
 	}
 	m.defSeq++ // answered: nothing else may use this request
-	if w := m.defWant; w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur || m.focus != focusEditor {
+	if m.editorMovedFrom(m.defWant) {
 		if m.status == defWaiting {
 			m.status = ""
 		}
@@ -91,10 +93,41 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 	}
 }
 
+// editorMovedFrom reports whether the editor is no longer exactly where a
+// request was sent from (tab, text version, cursor, focus). The one stale rule
+// for F12 and hover replies.
+func (m *Model) editorMovedFrom(w defRequest) bool {
+	return w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur || m.focus != focusEditor
+}
+
+// dropStaleRequests runs after every key: a pending request whose editor state
+// no longer matches is abandoned now, so the waiting status does not outlive
+// the reason for it.
+func (m *Model) dropStaleRequests() {
+	switch {
+	case m.status == defWaiting && m.editorMovedFrom(m.defWant):
+		m.defSeq++
+		m.status = ""
+	case m.status == hoverWaiting && m.editorMovedFrom(m.hoverWant):
+		m.hoverSeq++
+		m.status = ""
+	}
+	if h := m.hover; h != nil && (h.tab != m.tab || m.buf == nil || h.version != m.buf.Version || m.focus != focusEditor) {
+		m.hover = nil // the box describes text that is no longer in view
+	}
+}
+
 // jumpToLocation opens loc's file (or switches to its tab) and puts the
-// cursor on the start of loc's range.
+// cursor on the start of loc's range. A target that is not a file is
+// reported, and a jump onto the current position leaves no history entry.
 func (m *Model) jumpToLocation(loc lsp.Location) bool {
-	return m.openAt(lsp.URIToPath(loc.URI), func(b *buffer.Buffer) buffer.Pos { return locToPos(b, loc.Range) }, true)
+	if !strings.HasPrefix(loc.URI, "file:") {
+		scheme, _, _ := strings.Cut(loc.URI, ":")
+		m.status = "definition is in " + scheme + ": (not a file)"
+		return false
+	}
+	path := lsp.URIToPath(loc.URI)
+	return m.openAt(path, func(b *buffer.Buffer) buffer.Pos { return locToPos(b, loc.Range) }, true)
 }
 
 // openAt is the one jump primitive: it opens path and places the cursor at
@@ -113,7 +146,7 @@ func (m *Model) openAt(path string, where func(*buffer.Buffer) buffer.Pos, recor
 	m.clearSelection()
 	m.scrollToCursor()
 	m.focus = focusEditor
-	if had && record {
+	if had && record && (from.path != m.buf.Path || from.pos != m.cur) {
 		m.pushBack(from)
 	}
 	return true

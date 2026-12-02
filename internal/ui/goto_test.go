@@ -133,6 +133,44 @@ func TestWaitingStatusShown(t *testing.T) {
 	}
 }
 
+func TestWaitingStatusClearedOnTyping(t *testing.T) {
+	m, _, cmd := defModel(t, "slow", nil)
+	m = pumpScript(t, m, cmd, step{when: ready})
+	next, _ := m.Update(key("f12")) // the request cmd is never run
+	m = next.(Model)
+	if m.status != defWaiting {
+		t.Fatalf("setup: status = %q", m.status)
+	}
+	next, _ = m.Update(runes("x"))
+	if got := next.(Model).status; got != "" {
+		t.Fatalf("status after typing = %q, want empty", got)
+	}
+}
+
+func TestSelfPointingF12NoHistory(t *testing.T) {
+	m, _, cmd := defModel(t, "one", nil) // the server answers (2,5)
+	m = pumpScript(t, m, cmd, step{when: ready, act: pressAct("down", "down", "right", "right", "right", "right", "right", "f12")},
+		step{when: notWaiting})
+	if m.cur != (buffer.Pos{Line: 2, Col: 5}) || len(m.back) != 0 {
+		t.Fatalf("cur=%v back=%v", m.cur, m.back)
+	}
+	m = press(t, m, "alt+left")
+	if m.cur != (buffer.Pos{Line: 2, Col: 5}) || m.status != "" {
+		t.Fatalf("alt+left moved: cur=%v status=%q", m.cur, m.status)
+	}
+}
+
+func TestNonFileURIStatus(t *testing.T) {
+	m, _, cmd := defModel(t, "nonfile", nil)
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: pressAct("f12")},
+		step{when: func(m Model) bool { return m.status == "definition is in jdt: (not a file)" }},
+	)
+	if len(m.tabs) != 1 || activeName(m) != "a.go" || m.cur != (buffer.Pos{}) {
+		t.Fatalf("tabs=%v cur=%v", tabNames(m), m.cur)
+	}
+}
+
 func TestStaleDefinitionReplyIgnored(t *testing.T) {
 	for name, moveOn := range map[string][]string{
 		"typed":        {"x"},

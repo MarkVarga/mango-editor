@@ -35,7 +35,9 @@ func (m *Model) activate(i int) {
 	if m.tab != m.tabs[i] { // a message, pending paste or F12 answer about one file must not reach another
 		m.status = ""
 		m.awaitingPaste = false
+		m.chordArmed = false // a Ctrl+K started in the old tab must not finish in this one
 		m.defSeq++
+		m.hoverSeq++
 	}
 	m.active, m.tab = i, m.tabs[i]
 	m.scrollToCursor()                            // the window may have been resized while the tab was in the background

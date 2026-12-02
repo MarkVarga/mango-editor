@@ -40,11 +40,16 @@ type Model struct {
 
 	lsp *lspManager
 
-	defTimeout time.Duration // how long F12 waits for the server
-	defSeq     int           // number of the newest F12 request
-	defWant    defRequest    // where the editor was when it was sent
-	pick       *pickList     // open pick list (several definitions); nil when closed
-	back, fwd  []place       // navigation history (Alt+Left / Alt+Right)
+	defTimeout   time.Duration // how long F12 waits for the server
+	defSeq       int           // number of the newest F12 request
+	defWant      defRequest    // where the editor was when it was sent
+	hoverTimeout time.Duration // how long Ctrl+K Ctrl+I waits for the server
+	hoverSeq     int           // number of the newest hover request
+	hoverWant    defRequest    // where the editor was when it was sent
+	hover        *hoverBox     // open hover box; nil when closed
+	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
+	pick         *pickList     // open pick list (several definitions); nil when closed
+	back, fwd    []place       // navigation history (Alt+Left / Alt+Right)
 
 	focus      focus
 	status     string
@@ -60,7 +65,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, hoverTimeout: defaultHoverTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -102,6 +107,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case definitionMsg:
 		m.applyDefinition(msg)
 		return m, nil
+	case hoverMsg:
+		m.applyHover(msg)
+		return m, nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
@@ -109,7 +117,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pick = nil
 			return m, nil
 		}
-		return m, m.paste(msg.Content)
+		if m.hover != nil && m.hover.focused { // so is the focused hover box
+			m.hover = nil
+			return m, nil
+		}
+		return m, m.pasted(msg.Content)
 	case tea.ClipboardMsg: // the terminal's answer to our OSC 52 read
 		if !m.awaitingPaste {
 			return m, nil // never insert clipboard content nobody asked for
@@ -118,9 +130,26 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.pick != nil {
 			return m, nil
 		}
-		return m, m.paste(msg.Content)
+		if m.hover != nil && m.hover.focused {
+			m.hover = nil
+			return m, nil
+		}
+		return m, m.pasted(msg.Content)
 	}
 	return m, nil
+}
+
+// pasted is paste for a message arriving from the terminal: like a key, it
+// ends an armed chord, and the text change drops a hover box or a pending
+// request that described the old text.
+func (m *Model) pasted(text string) tea.Cmd {
+	if m.chordArmed && m.status == chordWaiting {
+		m.status = ""
+	}
+	m.chordArmed = false
+	cmd := m.paste(text)
+	m.dropStaleRequests()
+	return cmd
 }
 
 // paste inserts text as one undo step that replaces any selection.
@@ -234,6 +263,10 @@ func (m Model) render() string {
 		editorLines = append([]string{m.renderTabBar(m.editorWidth())}, editorLines...)
 	}
 	editorLines = m.overlayPick(editorLines, m.editorWidth())
+	editorLines = m.overlayHover(editorLines, m.editorWidth())
+	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
+		editorLines[i] = padRight(l, m.editorWidth())
+	}
 	sep := separatorStyle.Render("│")
 	var sb strings.Builder
 	for i := 0; i < h; i++ {

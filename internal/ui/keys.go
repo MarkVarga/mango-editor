@@ -14,6 +14,13 @@ import (
 // which Bubble Tea v2 builds from the key code plus modifiers. Anything not
 // bound below that carries Text is typed.
 func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	next, cmd := m.handleKeyPress(k)
+	nm := next.(Model)
+	nm.dropStaleRequests()
+	return nm, cmd
+}
+
+func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	stroke := k.Keystroke()
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
@@ -27,6 +34,25 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.jumpToLocation(chosen.loc)
 		}
 		return m, nil
+	}
+	if m.hover != nil && m.hover.focused && !isGlobalKey(stroke) { // modal, like the pick list
+		m.focusedHoverKey(stroke)
+		return m, nil
+	}
+	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K keeps it, Esc closes only, any other key closes and then acts
+		switch stroke {
+		case "ctrl+k":
+		case "esc":
+			m.hover = nil
+			return m, nil
+		default:
+			m.hover = nil
+		}
+	}
+	if m.chordArmed {
+		if cmd, handled := m.chordKey(stroke); handled {
+			return m, cmd
+		}
 	}
 	if m.closeArmed { // answer to the close prompt; any other key cancels it and is handled normally
 		m.closeArmed = false
@@ -44,7 +70,7 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	switch stroke {
+	switch stroke { // the global keys here must match globalKeys (hover.go); add to both
 	case "ctrl+q":
 		if n := m.dirtyCount(); n > 0 && !m.quitArmed {
 			m.quitArmed = true
@@ -92,6 +118,12 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if stroke == "ctrl+r" {
 			return m, nil
 		}
+	case "ctrl+k": // chord start; only in the editor
+		if m.focus == focusEditor && m.buf != nil {
+			m.chordArmed = true
+			m.status = chordWaiting
+		}
+		return m, nil
 	case "ctrl+b":
 		if m.focus == focusTree {
 			m.focus = focusEditor
