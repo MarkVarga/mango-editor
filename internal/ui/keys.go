@@ -18,6 +18,16 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
+	if m.pick != nil { // the pick list is modal: it takes every key
+		chosen, closed := m.pick.key(stroke)
+		if closed {
+			m.pick = nil
+		}
+		if chosen != nil {
+			m.jumpToLocation(chosen.loc)
+		}
+		return m, nil
+	}
 	if m.closeArmed { // answer to the close prompt; any other key cancels it and is handled normally
 		m.closeArmed = false
 		m.status = ""
@@ -42,6 +52,12 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.quitCmd()
+	case "alt+left", "alt+b": // alt+b: macOS Terminal.app sends ESC b for Option+Left
+		m.goBack()
+		return m, nil
+	case "alt+right", "alt+f":
+		m.goForward()
+		return m, nil
 	case "ctrl+pgdown", "ctrl+tab":
 		m.nextTab(1)
 		return m, nil
@@ -133,6 +149,9 @@ func (m *Model) treeKey(stroke string) {
 func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if m.buf == nil {
 		return nil
+	}
+	if stroke == "f12" {
+		return m.gotoDefinition()
 	}
 	b := m.buf
 	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection

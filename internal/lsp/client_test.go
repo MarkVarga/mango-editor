@@ -2,6 +2,7 @@ package lsp_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -171,6 +172,47 @@ func TestGoplsIntegration(t *testing.T) {
 	}
 }
 
+func TestGoplsDefinition(t *testing.T) {
+	spec, _ := lsp.ForFile("a.go")
+	exe, err := lsp.Resolve(spec)
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m"+string(rune(10))+string(rune(10))+"go 1.22"+string(rune(10))), 0o644)
+	nl := string(rune(10))
+	mainSrc := "package main" + nl + nl + "func main() { helper() }" + nl
+	helperSrc := "package main" + nl + nl + "func helper() {}" + nl
+	mainPath, helperPath := filepath.Join(dir, "main.go"), filepath.Join(dir, "helper.go")
+	os.WriteFile(mainPath, []byte(mainSrc), 0o644)
+	os.WriteFile(helperPath, []byte(helperSrc), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, exe, spec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown(context.Background())
+	if err := c.DidOpen(mainPath, "go", 1, mainSrc); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		locs, err := c.Definition(ctx, mainPath, lsp.Position{Line: 2, Character: 15}) // on "helper"
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(locs) == 1 && lsp.SamePath(lsp.URIToPath(locs[0].URI), helperPath) && locs[0].Range.Start == (lsp.Position{Line: 2, Character: 5}) {
+			return
+		}
+		select { // gopls may answer empty while it is still loading the module
+		case <-ctx.Done():
+			t.Fatalf("definition = %+v", locs)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
 func TestWritesDoNotBlockOnHungServer(t *testing.T) {
 	c, dir := startFake(t, "hang")
 	path := filepath.Join(dir, "big.go")
@@ -238,5 +280,76 @@ func TestDidCloseSent(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("server never saw didClose")
+	}
+}
+
+func TestDefinitionAgainstFakeServer(t *testing.T) {
+	for _, mode := range []string{"one", "other", "many", "link", "null", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv(lsptest.DefEnvVar, mode)
+			c, dir := startFake(t, "ok")
+			path := filepath.Join(dir, "a.go")
+			c.DidOpen(path, "go", 1, "package a")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			locs, err := c.Definition(ctx, path, lsp.Position{Line: 0, Character: 3})
+			lines := func() (out []int) {
+				for _, l := range locs {
+					out = append(out, l.Range.Start.Line)
+				}
+				return
+			}
+			switch mode {
+			case "one":
+				if err != nil || len(locs) != 1 || !lsp.SamePath(lsp.URIToPath(locs[0].URI), path) || locs[0].Range.Start != (lsp.Position{Line: 2, Character: 5}) {
+					t.Fatalf("one: %+v %v", locs, err)
+				}
+			case "other":
+				if err != nil || len(locs) != 1 || filepath.Base(lsp.URIToPath(locs[0].URI)) != lsptest.DefOtherFile || locs[0].Range.Start != (lsp.Position{Line: 3, Character: 1}) {
+					t.Fatalf("other: %+v %v", locs, err)
+				}
+			case "many":
+				if err != nil || len(locs) != 2 || filepath.Base(lsp.URIToPath(locs[1].URI)) != lsptest.DefOtherFile {
+					t.Fatalf("many (duplicate removed): %+v %v lines %v", locs, err, lines())
+				}
+			case "link":
+				if err != nil || len(locs) != 1 || locs[0].Range.Start != (lsp.Position{Line: 1, Character: 2}) {
+					t.Fatalf("link: %+v %v", locs, err)
+				}
+			case "null":
+				if err != nil || len(locs) != 0 {
+					t.Fatalf("null: %+v %v", locs, err)
+				}
+			case "error":
+				if err == nil || !strings.Contains(err.Error(), "boom") {
+					t.Fatalf("error: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestInitializeAdvertisesDefinition(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "init.json")
+	t.Setenv(lsptest.InitParamsFile, out)
+	startFake(t, "ok")
+	var p struct {
+		Capabilities struct {
+			TextDocument struct {
+				Definition *struct {
+					LinkSupport bool `json:"linkSupport"`
+				} `json:"definition"`
+			} `json:"textDocument"`
+		} `json:"capabilities"`
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.Capabilities.TextDocument.Definition; d == nil || !d.LinkSupport {
+		t.Fatalf("initialize capabilities: %s", raw)
 	}
 }

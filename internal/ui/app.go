@@ -40,6 +40,12 @@ type Model struct {
 
 	lsp *lspManager
 
+	defTimeout time.Duration // how long F12 waits for the server
+	defSeq     int           // number of the newest F12 request
+	defWant    defRequest    // where the editor was when it was sent
+	pick       *pickList     // open pick list (several definitions); nil when closed
+	back, fwd  []place       // navigation history (Alt+Left / Alt+Right)
+
 	focus      focus
 	status     string
 	quitArmed  bool
@@ -54,7 +60,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -84,6 +90,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.scrollToCursor()
+		m.fitPick()
 		return m, nil
 	case highlightMsg:
 		for _, t := range m.tabs { // the tab may be in the background by now
@@ -92,15 +99,25 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case definitionMsg:
+		m.applyDefinition(msg)
+		return m, nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
+		if m.pick != nil { // the pick list is modal: a paste closes it like any other key
+			m.pick = nil
+			return m, nil
+		}
 		return m, m.paste(msg.Content)
 	case tea.ClipboardMsg: // the terminal's answer to our OSC 52 read
 		if !m.awaitingPaste {
 			return m, nil // never insert clipboard content nobody asked for
 		}
 		m.awaitingPaste = false
+		if m.pick != nil {
+			return m, nil
+		}
 		return m, m.paste(msg.Content)
 	}
 	return m, nil
@@ -216,6 +233,7 @@ func (m Model) render() string {
 	if len(m.tabs) > 0 {
 		editorLines = append([]string{m.renderTabBar(m.editorWidth())}, editorLines...)
 	}
+	editorLines = m.overlayPick(editorLines, m.editorWidth())
 	sep := separatorStyle.Render("│")
 	var sb strings.Builder
 	for i := 0; i < h; i++ {

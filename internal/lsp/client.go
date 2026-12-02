@@ -113,6 +113,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		"capabilities": map[string]any{
 			"textDocument": map[string]any{
 				"publishDiagnostics": map[string]any{},
+				"definition":         map[string]any{"linkSupport": true},
 				"synchronization":    map[string]any{"didSave": true},
 			},
 			"workspace": map[string]any{"configuration": true, "workspaceFolders": true},
