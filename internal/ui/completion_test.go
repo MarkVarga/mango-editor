@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -888,4 +889,36 @@ func TestHoverOrPickEndsCompletion(t *testing.T) {
 			t.Fatalf("pick = %v comp = %+v", m.pick, m.comp)
 		}
 	})
+}
+
+// A box taller than the room on either side of the cursor row shrinks instead
+// of covering the cursor row, and the selection stays drawn while scrolling.
+func TestCompletionBoxShrinksToRoom(t *testing.T) {
+	for _, c := range []struct{ height, line int }{{10, 3}, {24, 10}, {24, 11}, {12, 5}} {
+		src := "package a\n" + strings.Repeat("x = \n", c.line-1) + "y = \n" + strings.Repeat("x = \n", 30)
+		m, cmd, _ := compFixture(t, "many", src)
+		m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: c.height})
+		m = pumpScript(t, m, cmd,
+			step{when: ready, act: at(c.line, 4, "ctrl+space")},
+			step{when: applied},
+		)
+		for i := 0; i < 15; i++ {
+			v := viewText(m)
+			cur, _, ok1 := lineWith(m, "y = ")
+			top, _, ok2 := lineWith(m, "┌")
+			foot, _, ok3 := lineWith(m, fmt.Sprintf("%d of 15", i%15+1))
+			if !ok1 || !ok2 || !ok3 || (cur >= top && cur <= foot) {
+				t.Fatalf("height %d line %d step %d: cursor row %d, box rows %d-%d (found %v %v %v):\n%s", c.height, c.line, i, cur, top, foot, ok1, ok2, ok3, v)
+			}
+			if !strings.Contains(v, fmt.Sprintf("Item%02d", i%15+1)) {
+				t.Fatalf("height %d step %d: selected row not drawn:\n%s", c.height, i, v)
+			}
+			m = pressNoRun(m, "down")
+		}
+		rows := strings.Count(viewText(m), "Item") // sel is back on row 1; PgDn moves one box height
+		m = pressNoRun(m, "pgdown")
+		if want := fmt.Sprintf("%d of 15", rows+1); !strings.Contains(viewText(m), want) {
+			t.Fatalf("height %d: pgdown from a %d-row box, want %q:\n%s", c.height, rows, want, viewText(m))
+		}
+	}
 }

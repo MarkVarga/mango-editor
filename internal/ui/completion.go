@@ -351,8 +351,9 @@ func (c *completion) window(rows int) int {
 	return max(0, top)
 }
 
-// boxRows is how many list rows the box shows.
-func (c *completion) boxRows() int { return min(compMaxRows, len(c.shown)) }
+// boxRows is how many list rows the box shows when room rows (borders
+// included) are free on the roomier side of the cursor row.
+func (c *completion) boxRows(room int) int { return max(1, min(compMaxRows, len(c.shown), room-2)) }
 
 var (
 	compDim    = pickBoxStyle.Foreground(lipgloss.Color("245"))
@@ -429,12 +430,12 @@ func compRow(tag string, label []rune, bold map[int]bool, detail string, sel boo
 // rows scrolled to show the selection, the selected row's detail, and the
 // "<selected> of <total>" footer in the bottom border. Nil when nothing is
 // shown.
-func (c *completion) lines(items []lsp.CompletionItem, editorW int) []string {
+func (c *completion) lines(items []lsp.CompletionItem, editorW, room int) []string {
 	n := len(c.shown)
 	if n == 0 {
 		return nil
 	}
-	rows := c.boxRows()
+	rows := c.boxRows(room)
 	top := c.window(rows)
 	footer := fmt.Sprintf(" %d of %d ", min(c.sel, n-1)+1, n)
 	type rowData struct {
@@ -493,7 +494,7 @@ func (m Model) overlayCompletion(lines []string, w int) []string {
 	}
 	row := bar + m.cur.Line - m.top
 	col := m.gutterWidth() + visualCol(m.buf.Line(c.line), c.anchor.Col) - m.lft
-	return overlayBox(lines, c.lines(c.list.Items, w), w, bar, row, col)
+	return overlayBox(lines, c.lines(c.list.Items, w, m.hoverRoom()), w, bar, row, col)
 }
 
 // completionKey handles a key while the list is drawn. handled is false when
@@ -503,7 +504,7 @@ func (m *Model) completionKey(stroke, text string) (handled bool, cmd tea.Cmd) {
 	if !c.visible() {
 		return false, nil
 	}
-	n, rows := len(c.shown), c.boxRows()
+	n, rows := len(c.shown), c.boxRows(m.hoverRoom())
 	switch stroke {
 	case "up":
 		c.sel = (c.sel + n - 1) % n
