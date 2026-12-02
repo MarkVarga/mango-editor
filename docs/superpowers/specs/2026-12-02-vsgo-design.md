@@ -13,7 +13,7 @@ A VS Code-like editor that runs in the terminal. `vsgo [dir]` opens a folder (de
 5. **Status bar**: path, unsaved marker, Ln/Col, language server state, diagnostic message.
 
 ## Out of scope (later slices)
-Installing servers automatically (planned source: the mason-org/mason-registry data), completion, hover, go-to-definition (done since), tabs (done since), splits, mouse, search, undo/redo, selection and clipboard, config file, tree-sitter.
+Installing servers automatically (planned source: the mason-org/mason-registry data), completion, go-to-definition (done since), tabs (done since), splits, mouse, search, undo/redo, selection and clipboard, config file, tree-sitter.
 
 ## Keys
 | Key | Action |
@@ -27,6 +27,7 @@ Installing servers automatically (planned source: the mason-org/mason-registry d
 | Ctrl+PgDn / Ctrl+PgUp (also Ctrl+Tab / Ctrl+Shift+Tab) | next / previous tab (added by the tabs slice) |
 | Ctrl+W | close the tab; with unsaved changes it asks first (added by the tabs slice) |
 | Editor: F12 | go to definition; several results open a pick list (added by `2026-12-02-vsgo-goto-definition-design.md`) |
+| Ctrl+K Ctrl+I / Ctrl+K Tab | hover: show the language server's hover for the symbol at the cursor in a box; press again to scroll the box (hover slice) |
 | Alt+Left / Alt+Right (also Alt+B / Alt+F) | back / forward through definition jumps |
 
 ## Rules

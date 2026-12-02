@@ -214,6 +214,51 @@ func TestGoplsDefinition(t *testing.T) {
 	}
 }
 
+func TestGoplsHover(t *testing.T) {
+	spec, _ := lsp.ForFile("a.go")
+	exe, err := lsp.Resolve(spec)
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	dir := t.TempDir()
+	nl := string(rune(10))
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m"+nl+nl+"go 1.22"+nl), 0o644)
+	src := "package main" + nl + nl +
+		"// Add returns the sum of a and b." + nl +
+		"func Add(a, b int) int { return a + b }" + nl + nl +
+		"func main() { Add(1, 2) }" + nl
+	path := filepath.Join(dir, "main.go")
+	os.WriteFile(path, []byte(src), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, exe, spec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown(context.Background())
+	if err := c.DidOpen(path, "go", 1, src); err != nil {
+		t.Fatal(err)
+	}
+	var parts []lsp.HoverPart
+	for {
+		parts, err = c.Hover(ctx, path, lsp.Position{Line: 5, Character: 15}) // on "Add" in main
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(parts) == 1 && parts[0].Kind == "markdown" &&
+			strings.Contains(parts[0].Value, "func Add(a int, b int) int") &&
+			strings.Contains(parts[0].Value, "Add returns the sum of a and b.") {
+			return
+		}
+		select { // gopls may answer empty while it is still loading the module
+		case <-ctx.Done():
+			t.Fatalf("hover = %+v", parts)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
 func TestWritesDoNotBlockOnHungServer(t *testing.T) {
 	c, dir := startFake(t, "hang")
 	path := filepath.Join(dir, "big.go")
