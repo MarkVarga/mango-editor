@@ -234,6 +234,9 @@ func (m Model) render() string {
 		editorLines = append([]string{m.renderTabBar(m.editorWidth())}, editorLines...)
 	}
 	editorLines = m.overlayPick(editorLines, m.editorWidth())
+	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
+		editorLines[i] = padRight(l, m.editorWidth())
+	}
 	sep := separatorStyle.Render("│")
 	var sb strings.Builder
 	for i := 0; i < h; i++ {

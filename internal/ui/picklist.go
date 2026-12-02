@@ -121,29 +121,11 @@ func (m Model) overlayPick(lines []string, w int) []string {
 	if m.pick == nil || m.buf == nil {
 		return lines
 	}
-	box := m.pick.lines(w)
-	bw := ansi.StringWidth(box[0])
 	bar := 0
 	if len(m.tabs) > 0 {
 		bar = 1
 	}
 	row := bar + m.cur.Line - m.top // cursor's line in lines
-	at := row + 1
-	if at+len(box) > len(lines) {
-		at = max(bar, row-len(box))
-	}
 	col := m.gutterWidth() + visualCol(m.buf.Line(m.cur.Line), m.cur.Col) - m.lft
-	col = max(0, min(col, w-bw))
-	out := append([]string(nil), lines...)
-	for i, b := range box {
-		r := at + i
-		if r < 0 || r >= len(out) {
-			continue
-		}
-		left := ansi.Truncate(out[r], col, "")
-		left += strings.Repeat(" ", col-ansi.StringWidth(left)) // a wide rune cut in half
-		right := ansi.TruncateLeft(out[r], col+bw, "")
-		out[r] = padRight(left+b+right, w)
-	}
-	return out
+	return overlayBox(lines, m.pick.lines(w), w, bar, row, col)
 }

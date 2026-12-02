@@ -14,6 +14,13 @@ import (
 // which Bubble Tea v2 builds from the key code plus modifiers. Anything not
 // bound below that carries Text is typed.
 func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	next, cmd := m.handleKeyPress(k)
+	nm := next.(Model)
+	nm.dropStaleRequests()
+	return nm, cmd
+}
+
+func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	stroke := k.Keystroke()
 	if stroke != "ctrl+q" {
 		m.quitArmed = false

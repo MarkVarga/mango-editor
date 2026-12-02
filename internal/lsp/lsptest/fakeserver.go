@@ -22,7 +22,7 @@ const EnvVar = "VSGO_FAKE_LSP"
 const ConfigReplyFile = "VSGO_FAKE_LSP_CFG_OUT"
 
 // DefEnvVar selects how textDocument/definition is answered: "one", "other",
-// "many", "link", "upper", "far", "null" (default), "error" or "slow" (never answers).
+// "many", "link", "upper", "far", "nonfile" (a jdt: URI), "null" (default), "error" or "slow" (never answers).
 const DefEnvVar = "VSGO_FAKE_DEF"
 
 // DefOtherFile is the file (next to the requested one) that "other" and
@@ -154,6 +154,8 @@ func answerDefinition(send func(any), m msg) {
 	case "upper": // the same file, its name spelled in upper case (case-insensitive file systems)
 		dir, base := filepath.Split(lsp.URIToPath(uri))
 		result = at(lsp.PathToURI(filepath.Join(dir, strings.ToUpper(base))), 1, 0)
+	case "nonfile":
+		result = at("jdt://x/y", 0, 0)
 	case "far": // past the end of the file
 		result = at(uri, 99, 99)
 	case "error":

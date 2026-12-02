@@ -159,6 +159,18 @@ func TestPickListCancelsPendingClipboard(t *testing.T) {
 	}
 }
 
+func TestPickListAtWidth17to19(t *testing.T) {
+	for _, w := range []int{17, 18, 19} { // the editor column is 1 to 3 cells wide
+		m := openManyPick(t)
+		m = update(t, m, tea.WindowSizeMsg{Width: w, Height: 24})
+		for i, l := range strings.Split(m.View().Content, "\n") {
+			if got := ansi.StringWidth(l); got > w {
+				t.Fatalf("width %d: line %d is %d cells: %q", w, i, got, ansi.Strip(l))
+			}
+		}
+	}
+}
+
 func TestPickListFitsShortEditor(t *testing.T) {
 	m := openManyPick(t)
 	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 5})

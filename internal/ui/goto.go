@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -91,10 +92,30 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 	}
 }
 
+// dropStaleRequests runs after every key: a pending definition request whose
+// editor state (tab, text version, cursor, focus) no longer matches is
+// abandoned now, so the waiting status does not outlive the reason for it.
+func (m *Model) dropStaleRequests() {
+	if m.status != defWaiting {
+		return
+	}
+	if w := m.defWant; w.tab != m.tab || m.buf == nil || w.version != m.buf.Version || w.cur != m.cur || m.focus != focusEditor {
+		m.defSeq++
+		m.status = ""
+	}
+}
+
 // jumpToLocation opens loc's file (or switches to its tab) and puts the
-// cursor on the start of loc's range.
+// cursor on the start of loc's range. A target that is not a file is
+// reported, and a jump onto the current position leaves no history entry.
 func (m *Model) jumpToLocation(loc lsp.Location) bool {
-	return m.openAt(lsp.URIToPath(loc.URI), func(b *buffer.Buffer) buffer.Pos { return locToPos(b, loc.Range) }, true)
+	if !strings.HasPrefix(loc.URI, "file:") {
+		scheme, _, _ := strings.Cut(loc.URI, ":")
+		m.status = "definition is in " + scheme + ": (not a file)"
+		return false
+	}
+	path := lsp.URIToPath(loc.URI)
+	return m.openAt(path, func(b *buffer.Buffer) buffer.Pos { return locToPos(b, loc.Range) }, true)
 }
 
 // openAt is the one jump primitive: it opens path and places the cursor at
@@ -113,7 +134,7 @@ func (m *Model) openAt(path string, where func(*buffer.Buffer) buffer.Pos, recor
 	m.clearSelection()
 	m.scrollToCursor()
 	m.focus = focusEditor
-	if had && record {
+	if had && record && (from.path != m.buf.Path || from.pos != m.cur) {
 		m.pushBack(from)
 	}
 	return true

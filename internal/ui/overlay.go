@@ -1,0 +1,39 @@
+package ui
+
+import (
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// overlayBox draws box (already sized by the caller) over lines, each exactly
+// w cells: below cursorRow, or above it when there is no room, and never
+// above minRow (the tab bar; a box too tall for the room above is pinned
+// there). Its left edge is cursorCol, moved left to fit. A box wider than w
+// is cut off, so no output line is ever wider than w cells.
+func overlayBox(lines, box []string, w, minRow, cursorRow, cursorCol int) []string {
+	if len(box) == 0 || w <= 0 {
+		return lines
+	}
+	bw := 0
+	for _, b := range box {
+		bw = max(bw, ansi.StringWidth(b))
+	}
+	at := cursorRow + 1
+	if at+len(box) > len(lines) {
+		at = max(minRow, cursorRow-len(box))
+	}
+	col := max(0, min(cursorCol, w-bw))
+	out := append([]string(nil), lines...)
+	for i, b := range box {
+		r := at + i
+		if r < 0 || r >= len(out) {
+			continue
+		}
+		left := ansi.Truncate(out[r], col, "")
+		left += strings.Repeat(" ", col-ansi.StringWidth(left)) // a wide rune cut in half
+		right := ansi.TruncateLeft(out[r], col+bw, "")
+		out[r] = padRight(left+b+right, w) // cuts a box wider than w
+	}
+	return out
+}
