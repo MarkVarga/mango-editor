@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -326,6 +327,65 @@ func TestDefinitionAgainstFakeServer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHoverAgainstFakeServer(t *testing.T) {
+	for _, mode := range []string{"markdown", "markedlist", "null", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv(lsptest.HoverEnvVar, mode)
+			c, dir := startFake(t, "ok")
+			path := filepath.Join(dir, "a.go")
+			c.DidOpen(path, "go", 1, "package a")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			parts, err := c.Hover(ctx, path, lsp.Position{Line: 0, Character: 3})
+			switch mode {
+			case "markdown":
+				want := []lsp.HoverPart{{Kind: "markdown", Value: lsptest.HoverMarkdown}}
+				if err != nil || !reflect.DeepEqual(parts, want) {
+					t.Fatalf("markdown: %+v %v", parts, err)
+				}
+			case "markedlist":
+				want := []lsp.HoverPart{{Kind: "code", Lang: "go", Value: "var x int"}, {Kind: "markdown", Value: "doc"}}
+				if err != nil || !reflect.DeepEqual(parts, want) {
+					t.Fatalf("markedlist: %+v %v", parts, err)
+				}
+			case "null":
+				if err != nil || len(parts) != 0 {
+					t.Fatalf("null: %+v %v", parts, err)
+				}
+			case "error":
+				if err == nil || !strings.Contains(err.Error(), "boom") {
+					t.Fatalf("error: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestInitializeAdvertisesHover(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "init.json")
+	t.Setenv(lsptest.InitParamsFile, out)
+	startFake(t, "ok")
+	var p struct {
+		Capabilities struct {
+			TextDocument struct {
+				Hover *struct {
+					ContentFormat []string `json:"contentFormat"`
+				} `json:"hover"`
+			} `json:"textDocument"`
+		} `json:"capabilities"`
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if h := p.Capabilities.TextDocument.Hover; h == nil || !reflect.DeepEqual(h.ContentFormat, []string{"markdown", "plaintext"}) {
+		t.Fatalf("initialize capabilities: %s", raw)
 	}
 }
 

@@ -25,6 +25,14 @@ const ConfigReplyFile = "VSGO_FAKE_LSP_CFG_OUT"
 // "many", "link", "upper", "far", "nonfile" (a jdt: URI), "null" (default), "error" or "slow" (never answers).
 const DefEnvVar = "VSGO_FAKE_DEF"
 
+// HoverEnvVar selects how textDocument/hover is answered: "markdown",
+// "plaintext", "marked" (a plain string), "markedlist", "null" (default),
+// "blank", "error" or "slow" (never answers).
+const HoverEnvVar = "VSGO_FAKE_HOVER"
+
+// HoverMarkdown is the markdown the "markdown" hover mode returns.
+const HoverMarkdown = "```go\nfunc F(a int) string\n```\n\nF does **things**."
+
 // DefOtherFile is the file (next to the requested one) that "other" and
 // "many" point into.
 const DefOtherFile = "other.go"
@@ -115,12 +123,41 @@ func run(mode string) {
 				"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{}}})
 		case m.Method == "textDocument/definition":
 			answerDefinition(send, m)
+		case m.Method == "textDocument/hover":
+			answerHover(send, m)
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
 			return
 		}
 	}
+}
+
+// answerHover replies to textDocument/hover per HoverEnvVar.
+func answerHover(send func(any), m msg) {
+	markup := func(kind, value string) map[string]any {
+		return map[string]any{"contents": map[string]any{"kind": kind, "value": value}}
+	}
+	var result any
+	switch os.Getenv(HoverEnvVar) {
+	case "markdown":
+		result = markup("markdown", HoverMarkdown)
+	case "plaintext":
+		result = markup("plaintext", "F does things.")
+	case "marked":
+		result = map[string]any{"contents": "F does things."}
+	case "markedlist":
+		result = map[string]any{"contents": []any{
+			map[string]any{"language": "go", "value": "var x int"}, "doc"}}
+	case "blank":
+		result = markup("markdown", "  \n")
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+		return
+	case "slow":
+		return // never answers
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 }
 
 // answerDefinition replies to textDocument/definition per DefEnvVar.

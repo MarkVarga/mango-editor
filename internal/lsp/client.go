@@ -114,6 +114,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 			"textDocument": map[string]any{
 				"publishDiagnostics": map[string]any{},
 				"definition":         map[string]any{"linkSupport": true},
+				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"synchronization":    map[string]any{"didSave": true},
 			},
 			"workspace": map[string]any{"configuration": true, "workspaceFolders": true},
