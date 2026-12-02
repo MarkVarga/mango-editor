@@ -217,26 +217,6 @@ func (in *Installer) installGolang(ctx context.Context, dir string, r Recipe) (s
 	return "bin/" + r.Bin + in.exe(), nil
 }
 
-func (in *Installer) installPypi(ctx context.Context, dir string, r Recipe) (string, error) {
-	python, err := in.tool("python", r.Name, "Python 3")
-	if err != nil {
-		return "", err
-	}
-	venv := filepath.Join(dir, "venv")
-	if err := in.Run(ctx, dir, nil, python, "-m", "venv", venv); err != nil {
-		return "", fmt.Errorf("python -m venv: %w", err)
-	}
-	scripts := "bin"
-	if in.goos() == "windows" {
-		scripts = "Scripts"
-	}
-	vpython := filepath.Join(venv, scripts, "python"+in.exe())
-	if err := in.Run(ctx, dir, nil, vpython, "-m", "pip", "install", r.Package+"=="+r.Version); err != nil {
-		return "", fmt.Errorf("pip install %s: %w", r.Package, err)
-	}
-	return "venv/" + scripts + "/" + r.Bin + in.exe(), nil
-}
-
 func (in *Installer) exe() string {
 	if in.goos() == "windows" {
 		return ".exe"
@@ -287,4 +267,47 @@ func (in *Installer) download(ctx context.Context, url, to string) error {
 		return fmt.Errorf("download %s: %w", url, err)
 	}
 	return f.Close()
+}
+
+func (in *Installer) installPypi(ctx context.Context, dir string, r Recipe) (string, error) {
+	python, pre, err := in.findPython(ctx, dir, r.Name)
+	if err != nil {
+		return "", err
+	}
+	venv := filepath.Join(dir, "venv")
+	if err := in.Run(ctx, dir, nil, python, append(pre, "-m", "venv", venv)...); err != nil {
+		return "", fmt.Errorf("python -m venv: %w", err)
+	}
+	scripts := "bin"
+	if in.goos() == "windows" {
+		scripts = "Scripts"
+	}
+	vpython := filepath.Join(venv, scripts, "python"+in.exe())
+	if err := in.Run(ctx, dir, nil, vpython, "-m", "pip", "install", r.Package+"=="+r.Version); err != nil {
+		return "", fmt.Errorf("pip install %s: %w", r.Package, err)
+	}
+	return "venv/" + scripts + "/" + r.Bin + in.exe(), nil
+}
+
+// findPython returns a Python 3 interpreter and the arguments that select
+// it. Candidates are tried in the usual order per OS, and each must really
+// run as Python 3: Windows ships a python.exe placeholder that only opens the
+// Microsoft Store, and on some systems python is Python 2.
+func (in *Installer) findPython(ctx context.Context, dir, pkg string) (string, []string, error) {
+	candidates := [][]string{{"python3"}, {"python"}}
+	if in.goos() == "windows" {
+		candidates = [][]string{{"python"}, {"py", "-3"}, {"python3"}}
+	}
+	for _, c := range candidates {
+		exe, err := in.LookPath(c[0])
+		if err != nil {
+			continue
+		}
+		pre := c[1:]
+		check := append(append([]string(nil), pre...), "-c", "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)")
+		if in.Run(ctx, dir, nil, exe, check...) == nil {
+			return exe, pre, nil
+		}
+	}
+	return "", nil, fmt.Errorf("%s needs python3 (Python 3), which is not installed", pkg)
 }

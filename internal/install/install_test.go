@@ -95,15 +95,53 @@ func TestInstallPypi(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	venv := filepath.Join((*calls)[0].dir, "venv")
-	if len(*calls) != 2 ||
-		strings.Join((*calls)[0].args, " ") != "-m venv "+venv ||
-		(*calls)[1].name != filepath.Join(venv, "Scripts", "python.exe") ||
-		strings.Join((*calls)[1].args, " ") != "-m pip install python-lsp-server==1.12.0" {
+	venv := filepath.Join((*calls)[1].dir, "venv")
+	if len(*calls) != 3 ||
+		!strings.HasPrefix(strings.Join((*calls)[0].args, " "), "-c ") || // "is this Python 3?"
+		strings.Join((*calls)[1].args, " ") != "-m venv "+venv ||
+		(*calls)[2].name != filepath.Join(venv, "Scripts", "python.exe") ||
+		strings.Join((*calls)[2].args, " ") != "-m pip install python-lsp-server==1.12.0" {
 		t.Fatalf("pip calls: %+v", *calls)
 	}
 	if bin != filepath.Join(venv, "Scripts", "pylsp.exe") {
 		t.Fatalf("bin = %s", bin)
+	}
+}
+
+// Linux and macOS often have only python3; prefer it there.
+func TestPypiUsesPython3OnUnix(t *testing.T) {
+	in, calls := fakeInstaller(t, "venv/bin/pylsp")
+	in.GOOS = "linux"
+	bin, err := in.Install(context.Background(), Recipe{Kind: "pypi", Name: "pylsp", Package: "python-lsp-server", Version: "1", Bin: "pylsp"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix((*calls)[0].name, "python3.exe") || !strings.HasSuffix((*calls)[1].name, "python3.exe") {
+		t.Fatalf("python3 not preferred: %+v", *calls)
+	}
+	if (*calls)[2].name != filepath.Join((*calls)[1].dir, "venv", "bin", "python") || filepath.Base(bin) != "pylsp" {
+		t.Fatalf("unix venv layout: %+v bin %s", (*calls)[2], bin)
+	}
+}
+
+// The Microsoft Store placeholder python.exe fails the Python 3 check; the
+// py launcher is used instead.
+func TestPypiSkipsPythonThatIsNotPython3(t *testing.T) {
+	in, calls := fakeInstaller(t, "venv/Scripts/pylsp.exe")
+	run := in.Run
+	in.Run = func(ctx context.Context, dir string, env []string, name string, args ...string) error {
+		if strings.HasSuffix(name, "python.exe") && len(args) > 0 && args[0] == "-c" {
+			*calls = append(*calls, call{dir, name, args, env})
+			return errors.New("exit status 9009")
+		}
+		return run(ctx, dir, env, name, args...)
+	}
+	if _, err := in.Install(context.Background(), Recipe{Kind: "pypi", Name: "pylsp", Package: "python-lsp-server", Version: "1", Bin: "pylsp"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	venvCall := (*calls)[2]
+	if !strings.HasSuffix(venvCall.name, "py.exe") || venvCall.args[0] != "-3" || venvCall.args[1] != "-m" {
+		t.Fatalf("py -3 not used: %+v", *calls)
 	}
 }
 
