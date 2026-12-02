@@ -3,6 +3,7 @@ package lsp
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ func TestParseDefinitionShapes(t *testing.T) {
 		{"garbage", `"nope"`, nil, true},
 	}
 	for _, c := range cases {
-		got, err := parseDefinition(json.RawMessage(c.raw))
+		got, err := parseLocations("definition", json.RawMessage(c.raw))
 		if (err != nil) != c.err {
 			t.Errorf("%s: err = %v", c.name, err)
 			continue
@@ -39,5 +40,12 @@ func TestParseDefinitionShapes(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestParseLocationsErrorNamesTheRequest(t *testing.T) {
+	_, err := parseLocations("references", json.RawMessage(`"nope"`))
+	if err == nil || !strings.HasPrefix(err.Error(), "references result:") {
+		t.Fatalf("err = %v", err)
 	}
 }

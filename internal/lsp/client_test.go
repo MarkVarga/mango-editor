@@ -463,6 +463,122 @@ func TestInitializeAdvertisesDefinition(t *testing.T) {
 	}
 }
 
+func TestReferencesFakeServer(t *testing.T) {
+	ask := func(t *testing.T, mode string) ([]lsp.Location, string, error) {
+		t.Setenv(lsptest.RefEnvVar, mode)
+		c, dir := startFake(t, "ok")
+		path := filepath.Join(dir, "a.go")
+		c.DidOpen(path, "go", 1, "package a")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locs, err := c.References(ctx, path, lsp.Position{Line: 0, Character: 3})
+		return locs, path, err
+	}
+	t.Run("many", func(t *testing.T) {
+		locs, path, err := ask(t, "many")
+		if err != nil || len(locs) != 3 {
+			t.Fatalf("many (duplicate dropped): %+v %v", locs, err)
+		}
+		want := []struct {
+			file string
+			pos  lsp.Position
+		}{
+			{path, lsp.Position{Line: 2, Character: 5}},
+			{filepath.Join(filepath.Dir(path), lsptest.DefOtherFile), lsp.Position{Line: 3, Character: 5}},
+			{path, lsp.Position{Line: 0, Character: 0}},
+		}
+		for i, w := range want {
+			if !lsp.SamePath(lsp.URIToPath(locs[i].URI), w.file) || locs[i].Range.Start != w.pos {
+				t.Errorf("locs[%d] = %+v, want %s %+v", i, locs[i], w.file, w.pos)
+			}
+		}
+	})
+	t.Run("null", func(t *testing.T) {
+		locs, _, err := ask(t, "null")
+		if err != nil || locs != nil {
+			t.Fatalf("null: %+v %v", locs, err)
+		}
+	})
+	t.Run("error", func(t *testing.T) {
+		_, _, err := ask(t, "error")
+		if err == nil || !strings.Contains(err.Error(), "boom") {
+			t.Fatalf("error: %v", err)
+		}
+	})
+}
+
+func TestInitializeAdvertisesReferences(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "init.json")
+	t.Setenv(lsptest.InitParamsFile, out)
+	startFake(t, "ok")
+	var p struct {
+		Capabilities struct {
+			TextDocument struct {
+				References *struct{} `json:"references"`
+			} `json:"textDocument"`
+		} `json:"capabilities"`
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Capabilities.TextDocument.References == nil {
+		t.Fatalf("initialize capabilities: %s", raw)
+	}
+}
+
+func TestGoplsReferences(t *testing.T) {
+	spec, _ := lsp.ForFile("a.go")
+	exe, err := lsp.Resolve(spec)
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	dir := t.TempDir()
+	nl := "\n"
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m"+nl+nl+"go 1.22"+nl), 0o644)
+	mainSrc := "package main" + nl + nl + "func main() { helper() }" + nl
+	helperSrc := "package main" + nl + nl + "func helper() {}" + nl
+	mainPath, helperPath := filepath.Join(dir, "main.go"), filepath.Join(dir, "helper.go")
+	os.WriteFile(mainPath, []byte(mainSrc), 0o644)
+	os.WriteFile(helperPath, []byte(helperSrc), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, exe, spec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown(context.Background())
+	if err := c.DidOpen(mainPath, "go", 1, mainSrc); err != nil {
+		t.Fatal(err)
+	}
+	has := func(locs []lsp.Location, file string, pos lsp.Position) bool {
+		for _, l := range locs {
+			if lsp.SamePath(lsp.URIToPath(l.URI), file) && l.Range.Start == pos {
+				return true
+			}
+		}
+		return false
+	}
+	for {
+		locs, err := c.References(ctx, mainPath, lsp.Position{Line: 2, Character: 15}) // on the call "helper"
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has(locs, mainPath, lsp.Position{Line: 2, Character: 14}) && has(locs, helperPath, lsp.Position{Line: 2, Character: 5}) {
+			return
+		}
+		select { // gopls may answer empty while it is still loading the module
+		case <-ctx.Done():
+			t.Fatalf("references = %+v", locs)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
 func TestCompletionAgainstFakeServer(t *testing.T) {
 	for _, mode := range []string{"list", "import", "error"} {
 		t.Run(mode, func(t *testing.T) {

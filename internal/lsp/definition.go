@@ -31,9 +31,10 @@ func (l locationOrLink) location() (Location, bool) {
 	return Location{}, false
 }
 
-// parseDefinition normalizes a textDocument/definition result (null, a
-// Location, Location[] or LocationLink[]) to locations, duplicates removed.
-func parseDefinition(raw json.RawMessage) ([]Location, error) {
+// parseLocations normalizes a textDocument/definition or /references result
+// (null, a Location, Location[] or LocationLink[]) to locations, duplicates
+// removed. what names the request in error messages.
+func parseLocations(what string, raw json.RawMessage) ([]Location, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
@@ -42,11 +43,11 @@ func parseDefinition(raw json.RawMessage) ([]Location, error) {
 	if raw[0] == '{' {
 		var one locationOrLink
 		if err := json.Unmarshal(raw, &one); err != nil {
-			return nil, fmt.Errorf("definition result: %w", err)
+			return nil, fmt.Errorf("%s result: %w", what, err)
 		}
 		items = []locationOrLink{one}
 	} else if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, fmt.Errorf("definition result: %w", err)
+		return nil, fmt.Errorf("%s result: %w", what, err)
 	}
 	var out []Location
 	seen := map[Location]bool{}
@@ -74,5 +75,5 @@ func (c *Client) Definition(ctx context.Context, path string, pos Position) ([]L
 	if err != nil {
 		return nil, err
 	}
-	return parseDefinition(raw)
+	return parseLocations("definition", raw)
 }

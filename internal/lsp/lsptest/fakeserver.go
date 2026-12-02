@@ -27,6 +27,13 @@ const ConfigReplyFile = "VSGO_FAKE_LSP_CFG_OUT"
 // "many", "link", "upper", "far", "nonfile" (a jdt: URI), "null" (default), "error" or "slow" (never answers).
 const DefEnvVar = "VSGO_FAKE_DEF"
 
+// RefEnvVar selects how textDocument/references is answered: "many" (with a
+// duplicate), "one", "far" (past the end of the file), "missing" (one entry in
+// a file that does not exist), "null" (default), "error" or "slow" (never
+// answers). Every mode except "slow" answers an error unless the request asks
+// for includeDeclaration.
+const RefEnvVar = "VSGO_FAKE_REFS"
+
 // HoverEnvVar selects how textDocument/hover is answered: "markdown",
 // "plaintext", "marked" (a plain string), "markedlist", "null" (default),
 // "blank", "error", "slow" (never answers) or "long" (HoverLongItems list items).
@@ -170,6 +177,8 @@ func run(mode string) {
 				"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{}}})
 		case m.Method == "textDocument/definition":
 			answerDefinition(send, m)
+		case m.Method == "textDocument/references":
+			answerReferences(send, m)
 		case m.Method == "textDocument/hover":
 			answerHover(send, m)
 		case m.Method == "shutdown":
@@ -352,6 +361,49 @@ func answerHover(send func(any), m msg) {
 		return
 	case "slow":
 		return // never answers
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+// answerReferences replies to textDocument/references per RefEnvVar.
+func answerReferences(send func(any), m msg) {
+	var p struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+		Context struct {
+			IncludeDeclaration bool `json:"includeDeclaration"`
+		} `json:"context"`
+	}
+	json.Unmarshal(m.Params, &p)
+	mode := os.Getenv(RefEnvVar)
+	if mode == "slow" {
+		return // never answers
+	}
+	if !p.Context.IncludeDeclaration {
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "includeDeclaration missing"}})
+		return
+	}
+	uri := p.TextDocument.URI
+	dir := filepath.Dir(lsp.URIToPath(uri))
+	other := lsp.PathToURI(filepath.Join(dir, DefOtherFile))
+	at := func(u string, line, char int) map[string]any {
+		r := lsp.Range{Start: lsp.Position{Line: line, Character: char}, End: lsp.Position{Line: line, Character: char + 1}}
+		return map[string]any{"uri": u, "range": r}
+	}
+	var result any
+	switch mode {
+	case "many":
+		result = []any{at(uri, 2, 5), at(other, 3, 5), at(uri, 0, 0), at(uri, 2, 5)}
+	case "one":
+		result = []any{at(uri, 2, 5)}
+	case "far":
+		result = []any{at(uri, 99, 0)}
+	case "missing":
+		result = []any{at(uri, 2, 5), at(lsp.PathToURI(filepath.Join(dir, "gone.go")), 0, 0)}
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+		return
 	}
 	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 }
