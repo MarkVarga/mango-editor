@@ -24,12 +24,18 @@ const compSrc = "package a\nx = \nq = \n"
 // mode and logging requests. The cmd must be pumped (pumpScript).
 func compFixture(t *testing.T, mode, src string) (Model, tea.Cmd, string) {
 	t.Helper()
+	return compFixtureFile(t, mode, "a.go", src)
+}
+
+// compFixtureFile is compFixture for a file called name.
+func compFixtureFile(t *testing.T, mode, name, src string) (Model, tea.Cmd, string) {
+	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "comp.log")
 	t.Setenv(lsptest.CompletionEnvVar, mode)
 	t.Setenv(lsptest.CompletionCountFile, logPath)
-	m, _ := newTestModel(t, map[string]string{"a.go": src, "b.go": src})
+	m, _ := newTestModel(t, map[string]string{name: src, "b.go": src})
 	withFakeServer(t, m, "ok")
-	m, cmd := openViaTree(t, m, "a.go")
+	m, cmd := openViaTree(t, m, name)
 	return m, cmd, logPath
 }
 
@@ -1078,4 +1084,98 @@ func TestResolveDroppedAfterTyping(t *testing.T) {
 	if strings.Contains(m.buf.Text(), "import") {
 		t.Fatalf("import applied to a changed buffer: %q", m.buf.Text())
 	}
+}
+
+// typedFast types the strokes in one batch: no message (the 150 ms highlight)
+// is delivered between them.
+func typedFast(t *testing.T, name, src string, line int, strokes ...string) Model {
+	t.Helper()
+	m, cmd, _ := compFixtureFile(t, "items", name, src)
+	return pumpScript(t, m, cmd, step{when: ready, act: at(line, 0, strokes...)})
+}
+
+func TestNoAutoOpenWhenCommentOrStringTypedFast(t *testing.T) {
+	cases := map[string][]string{
+		"comment": {"/", "/", " ", "P"},
+		"string":  {"\"", "P"},
+	}
+	for name, strokes := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := typedFast(t, "a.go", "package a\n\nq = \n", 1, strokes...)
+			if m.spansVersion == m.buf.Version {
+				t.Fatal("setup: the spans are current, nothing is stale")
+			}
+			if m.comp != nil {
+				t.Fatalf("session opened by fast typing into a %s: %+v", name, m.comp)
+			}
+			controlOpens(t, pumpScript(t, m, nil, step{when: always, act: at(2, 4, "Z")}))
+		})
+	}
+	t.Run("code control", func(t *testing.T) {
+		m := typedFast(t, "a.go", "package a\n\nq = \n", 1, "=", " ", "P")
+		if m.spansVersion == m.buf.Version {
+			t.Fatal("setup: the spans are current")
+		}
+		controlOpens(t, m)
+	})
+}
+
+func TestAutoOpenAfterClosedString(t *testing.T) {
+	serverUp := func(server string) func(Model) bool {
+		return func(m Model) bool { return m.lspSynced && m.lsp.clients[server] != nil }
+	}
+	cases := []struct {
+		name, file, server string
+		strokes            []string
+		open               bool
+	}{
+		{"python join", "a.py", "pyright", []string{"\"", ",", " ", "\"", "."}, true},
+		{"go length", "a.go", "gopls", []string{"\"", "a", "b", "c", "\"", "."}, true},
+		{"dot inside open string", "a.go", "gopls", []string{"\"", "a", "b", "c", "."}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, cmd, logPath := compFixtureFile(t, "items", c.file, "x\n\nq = \n")
+			if c.open {
+				pumpScript(t, m, cmd,
+					step{when: serverUp(c.server), act: at(1, 0, c.strokes...)},
+					step{when: applied},
+				)
+				want := fmt.Sprintf("completion 1:%d 2 .", len(c.strokes))
+				if lines := waitLog(t, logPath, "completion", 1); lines[len(lines)-1] != want {
+					t.Fatalf("log = %q, want %q", lines, want)
+				}
+				return
+			}
+			m = pumpScript(t, m, cmd, step{when: serverUp(c.server), act: at(1, 0, c.strokes...)})
+			{
+				if m.comp != nil {
+					t.Fatalf("session opened inside an open string: %+v", m.comp)
+				}
+				controlOpens(t, pumpScript(t, m, nil, step{when: always, act: at(2, 4, "Z")}))
+			}
+		})
+	}
+}
+
+func TestCtrlSpaceOnUndrawnAutoSession(t *testing.T) {
+	t.Run("answered with nothing", func(t *testing.T) {
+		m, cmd, _ := compFixture(t, "null", compSrc)
+		m = pumpScript(t, m, cmd,
+			step{when: ready, act: at(1, 4, "P")},
+			step{when: applied},
+			step{when: always, act: pressAct("ctrl+space")},
+			step{when: func(m Model) bool { return m.status == "no suggestions" }},
+		)
+		if m.comp != nil {
+			t.Fatalf("session kept: %+v", m.comp)
+		}
+	})
+	t.Run("still pending", func(t *testing.T) {
+		m, cmd, _ := compFixture(t, "error", compSrc)
+		m = pumpScript(t, m, cmd,
+			step{when: ready, act: at(1, 4, "P", "ctrl+space")},
+			step{when: func(m Model) bool { return strings.HasPrefix(m.status, "completion failed") }},
+		)
+	})
 }

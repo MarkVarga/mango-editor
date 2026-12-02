@@ -164,19 +164,49 @@ func (m *Model) maybeTriggerCompletion(typed string) tea.Cmd {
 	default:
 		return nil
 	}
-	if m.kindBefore(col-1) != highlight.TokenOther {
+	if m.inCommentOrString(line, col-1, trig.Kind == lsp.TriggerCharacter) {
 		return nil
 	}
 	return m.requestCompletion(false, trig)
 }
 
-// kindBefore is the token kind of the rune left of col on the cursor line,
-// from the latest spans (half-open: the rune before the anchor, not at it).
-func (m *Model) kindBefore(col int) highlight.TokenKind {
-	if m.cur.Line >= len(m.spans) {
-		return highlight.TokenOther
+// inCommentOrString reports whether the rune left of col (the typed character
+// sits at col) is in a comment or string, by the latest spans or, when those
+// are stale (the highlight runs after a pause), by lexing the line up to the
+// typed character now. afterTrigger: the typed character is a trigger
+// character, so a closing quote left of it ends a string that is over.
+func (m *Model) inCommentOrString(line []rune, col int, afterTrigger bool) bool {
+	if col < 1 {
+		return false
 	}
-	return highlight.KindAt(m.spans[m.cur.Line], col-1)
+	blocked := func(spans []highlight.Span) bool {
+		if highlight.KindAt(spans, col-1) == highlight.TokenOther {
+			return false
+		}
+		return !(afterTrigger && closesString(spans, line, col-1))
+	}
+	if m.cur.Line < len(m.spans) && blocked(m.spans[m.cur.Line]) {
+		return true
+	}
+	if m.spansVersion == m.buf.Version {
+		return false
+	}
+	return blocked(highlight.LineSpans(m.buf.Path, string(line[:col])))
+}
+
+// closesString reports whether the rune at col is the quote that ends a
+// terminated string: the last rune of a string span of two or more runes that
+// starts with the same quote (a lone opening quote is a span of one).
+func closesString(spans []highlight.Span, line []rune, col int) bool {
+	if col >= len(line) || (line[col] != '"' && line[col] != '\'' && line[col] != '`') {
+		return false
+	}
+	for _, s := range spans {
+		if s.Start <= col && col < s.End {
+			return s.Kind == highlight.TokenString && s.End == col+1 && s.End-s.Start >= 2 && line[s.Start] == line[col]
+		}
+	}
+	return false
 }
 
 // requestCompletion asks the active file's server for completions at the
@@ -200,7 +230,17 @@ func (m *Model) requestCompletion(manual bool, trig lsp.CompletionTrigger) tea.C
 	} else {
 		if m.comp != nil {
 			if m.completionValid() {
-				return nil // one session per word
+				// One session per word. Ctrl+Space on a session that draws no
+				// list (an auto-open still waiting, or answered with nothing)
+				// makes it manual so failures and "no suggestions" show; an
+				// answered one is asked again.
+				if !manual || m.comp.visible() {
+					return nil
+				}
+				m.comp.manual = true
+				if m.comp.pending {
+					return nil
+				}
 			}
 			m.endCompletion()
 		}

@@ -48,6 +48,16 @@ func kindOf(t chroma.TokenType) TokenKind {
 	return TokenOther
 }
 
+// LineSpans lexes one line of text on its own (no earlier lines as context) and
+// returns its spans. It is for a quick answer about the line being typed when
+// the buffer's spans are stale.
+func LineSpans(filename, lineText string) []Span {
+	if out := Highlight(filename, lineText); len(out) > 0 {
+		return out[0]
+	}
+	return nil
+}
+
 // MaxBytes is the largest text that gets highlighted.
 const MaxBytes = 1 << 20
 

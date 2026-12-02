@@ -144,3 +144,23 @@ func TestKindBeforeCursorAtTokenEnd(t *testing.T) {
 		t.Errorf("indent of the line after an unterminated string = %d, want other", got)
 	}
 }
+
+func TestLineSpansLexesOneLine(t *testing.T) {
+	cases := []struct {
+		name, text string
+		col        int
+		want       TokenKind
+	}{
+		{"comment", "// P", 3, TokenComment},
+		{"open string", "\"P", 1, TokenString},
+		{"code", "x = ", 3, TokenOther},
+		{"empty", "", 0, TokenOther},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := KindAt(LineSpans("a.go", c.text), c.col); got != c.want {
+				t.Fatalf("kind at %d of %q = %v, want %v", c.col, c.text, got, c.want)
+			}
+		})
+	}
+}
