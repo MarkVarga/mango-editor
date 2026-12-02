@@ -93,3 +93,15 @@
 - [ ] Whole-branch review (Opus): point it at "file/server text reaching View" and at the interaction of the three request sequences.
 - [ ] Merge `feat/references` into `main` with `--no-ff`, suite green after merge, rebuild `vsgo.exe`, delete the branch.
 - [ ] Deferred findings appended at the end of this plan.
+
+## Outcome and deferred findings (2026-12-02)
+Commits: e4fa9f6 (lsp), 9c14157 (pick list), de5522b (Shift+F12), d8b4842 (final-review fixes). Final Opus review found 1 Critical (repeated `Canonical` inside Update: 300 refs froze the editor ~5.6 s on Windows; now once per distinct path via `lsp.PathKey` memo), 2 Important (file-name escapes reaching View through the label; PgUp/PgDn/Home/End closed the list), 3 Minor (code capped at 512 runes, canonical case-folded sort key, neutral `target is in <scheme>: (not a file)` copy) — all fixed in d8b4842; re-review clean. Deviations from the plan: newPickList labels for several entries in one file (tabLabels widened equal paths) fixed in de5522b; tab `activate` also bumps `refSeq`.
+
+Deferred (not fixed):
+- Shift+F12 checked only through Bubble Tea's decoder (`ESC[24;2~` -> `shift+f12`); not tried in real terminals (Windows Terminal, Linux terminals, iTerm2; rxvt's `ESC[24$` likeliest gap).
+- `lsp.Canonical` expands Windows 8.3 names only for files that exist: a reference to a deleted file can sort slightly out of place.
+- `PathKey` folds with `strings.ToLower`, `SamePath` with `EqualFold`: differ only on exotic Unicode (U+0130).
+- `tabLabels` disambiguates by raw path, not canonical; `renderTabBar` draws labels without `cleanText` (pre-existing; only files the user opened).
+- No cap on the number of files read for code lines (goroutine; memory/time unbounded for huge result sets).
+- Server error text in the status bar not passed through `cleanText` (truncate already neutralizes control chars; cosmetic).
+- `TestGoplsReferences` ignores `os.WriteFile` errors (same as `TestGoplsDefinition`).
