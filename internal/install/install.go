@@ -59,7 +59,8 @@ type receipt struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Version string `json:"version"`
-	Bin     string `json:"bin"` // relative to the install folder
+	Dir     string `json:"dir"` // the install folder inside Root/<name>
+	Bin     string `json:"bin"` // relative to Dir
 }
 
 const receiptName = "receipt.json"
@@ -73,31 +74,36 @@ func (in *Installer) goos() string {
 
 // Installed returns the executable of a finished install of package name.
 func (in *Installer) Installed(name string) (string, bool) {
-	dir := filepath.Join(in.Root, name)
-	data, err := os.ReadFile(filepath.Join(dir, receiptName))
+	base := filepath.Join(in.Root, name)
+	data, err := os.ReadFile(filepath.Join(base, receiptName))
 	if err != nil {
 		return "", false
 	}
 	var rc receipt
-	if json.Unmarshal(data, &rc) != nil || rc.Bin == "" {
+	if json.Unmarshal(data, &rc) != nil || rc.Bin == "" || !filepath.IsLocal(rc.Dir) {
 		return "", false
 	}
-	bin := filepath.Join(dir, filepath.FromSlash(rc.Bin))
+	bin := filepath.Join(base, rc.Dir, filepath.FromSlash(rc.Bin))
 	if _, err := os.Stat(bin); err != nil {
 		return "", false
 	}
 	return bin, true
 }
 
-// Install installs r and returns the path of its executable. The folder is
-// replaced; on failure it is removed, and the receipt (which marks a
-// finished install) is written last.
+// Install installs r into a new folder Root/<name>/<version>-<random>/ and
+// returns the path of its executable. A failed install removes its folder.
+// receipt.json, which marks the finished install, is replaced atomically, so
+// a server running from an older folder keeps working and two VsGo windows
+// installing at once both end with a valid install. Previous folders are
+// kept: a server may still run from one (on Windows a half-deleted folder
+// breaks it), and reinstalls are rare.
 func (in *Installer) Install(ctx context.Context, r Recipe, log io.Writer) (bin string, err error) {
-	dir := filepath.Join(in.Root, r.Name)
-	if err := os.RemoveAll(dir); err != nil {
+	base := filepath.Join(in.Root, r.Name)
+	if err := os.MkdirAll(base, 0o755); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := os.MkdirTemp(base, folderSafe(r.Version)+"-")
+	if err != nil {
 		return "", err
 	}
 	defer func() {
@@ -128,11 +134,49 @@ func (in *Installer) Install(ctx context.Context, r Recipe, log io.Writer) (bin 
 	if r.Kind == "github" && in.goos() != "windows" {
 		os.Chmod(bin, 0o755)
 	}
-	data, _ := json.MarshalIndent(receipt{Name: r.Name, Kind: r.Kind, Version: r.Version, Bin: rel}, "", "  ")
-	if err = os.WriteFile(filepath.Join(dir, receiptName), data, 0o644); err != nil {
+	data, _ := json.MarshalIndent(receipt{Name: r.Name, Kind: r.Kind, Version: r.Version, Dir: filepath.Base(dir), Bin: rel}, "", "  ")
+	if err = writeAtomic(filepath.Join(base, receiptName), data); err != nil {
 		return "", err
 	}
 	return bin, nil
+}
+
+// writeAtomic replaces path via a temporary file and a rename.
+func writeAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	// On Windows the replace fails briefly while another process has the
+	// target open (another VsGo window reading or replacing it): retry.
+	var renameErr error
+	for i := 0; i < 20; i++ {
+		if renameErr = os.Rename(tmp.Name(), path); renameErr == nil {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	os.Remove(tmp.Name())
+	return renameErr
+}
+
+// folderSafe keeps a version string usable as part of a folder name.
+func folderSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
+			return r
+		}
+		return '_'
+	}, s)
 }
 
 func (in *Installer) tool(name, pkg, why string) (string, error) {

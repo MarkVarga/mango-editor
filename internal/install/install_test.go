@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -37,7 +38,7 @@ func fakeInstaller(t *testing.T, create ...string) (*Installer, *[]call) {
 		Run: func(ctx context.Context, dir string, env []string, name string, args ...string) error {
 			calls = append(calls, call{dir, name, args, env})
 			for _, f := range create {
-				p := filepath.Join(root, filepath.FromSlash(f))
+				p := filepath.Join(dir, filepath.FromSlash(f)) // the install folder it was given
 				os.MkdirAll(filepath.Dir(p), 0o755)
 				os.WriteFile(p, []byte("bin"), 0o755)
 			}
@@ -48,14 +49,17 @@ func fakeInstaller(t *testing.T, create ...string) (*Installer, *[]call) {
 }
 
 func TestInstallNpm(t *testing.T) {
-	in, calls := fakeInstaller(t, "tsls/node_modules/.bin/typescript-language-server.cmd")
+	in, calls := fakeInstaller(t, "node_modules/.bin/typescript-language-server.cmd")
 	r := Recipe{Kind: "npm", Name: "tsls", Package: "typescript-language-server", Version: "6.1.0", Extra: []string{"typescript@6.0.3"}, Bin: "typescript-language-server"}
 	bin, err := in.Install(context.Background(), r, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(in.Root, "tsls")
 	c := (*calls)[0]
+	dir := c.dir
+	if filepath.Dir(dir) != filepath.Join(in.Root, "tsls") {
+		t.Fatalf("install folder %s is not inside Root/tsls", dir)
+	}
 	if !strings.HasSuffix(c.name, "npm.exe") || strings.Join(c.args, " ") != "install --prefix "+dir+" typescript-language-server@6.1.0 typescript@6.0.3" {
 		t.Fatalf("npm call: %+v", c)
 	}
@@ -68,30 +72,30 @@ func TestInstallNpm(t *testing.T) {
 }
 
 func TestInstallGolang(t *testing.T) {
-	in, calls := fakeInstaller(t, "gopls/bin/gopls.exe")
+	in, calls := fakeInstaller(t, "bin/gopls.exe")
 	r := Recipe{Kind: "golang", Name: "gopls", Package: "golang.org/x/tools/gopls", Version: "v0.24.0", Bin: "gopls"}
 	bin, err := in.Install(context.Background(), r, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := (*calls)[0]
-	gobin := "GOBIN=" + filepath.Join(in.Root, "gopls", "bin")
+	gobin := "GOBIN=" + filepath.Join(c.dir, "bin")
 	if strings.Join(c.args, " ") != "install golang.org/x/tools/gopls@v0.24.0" || !contains(c.env, gobin) {
 		t.Fatalf("go call: %+v (want env %s)", c, gobin)
 	}
-	if bin != filepath.Join(in.Root, "gopls", "bin", "gopls.exe") {
+	if bin != filepath.Join(c.dir, "bin", "gopls.exe") {
 		t.Fatalf("bin = %s", bin)
 	}
 }
 
 func TestInstallPypi(t *testing.T) {
-	in, calls := fakeInstaller(t, "pylsp/venv/Scripts/pylsp.exe")
+	in, calls := fakeInstaller(t, "venv/Scripts/pylsp.exe")
 	r := Recipe{Kind: "pypi", Name: "pylsp", Package: "python-lsp-server", Version: "1.12.0", Bin: "pylsp"}
 	bin, err := in.Install(context.Background(), r, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	venv := filepath.Join(in.Root, "pylsp", "venv")
+	venv := filepath.Join((*calls)[0].dir, "venv")
 	if len(*calls) != 2 ||
 		strings.Join((*calls)[0].args, " ") != "-m venv "+venv ||
 		(*calls)[1].name != filepath.Join(venv, "Scripts", "python.exe") ||
@@ -220,8 +224,8 @@ func TestFailedInstallLeavesNoReceipt(t *testing.T) {
 	if _, err := in.Install(context.Background(), r, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(in.Root, "x")); err == nil {
-		t.Fatal("partial install folder left behind")
+	if entries, _ := os.ReadDir(filepath.Join(in.Root, "x")); len(entries) != 0 {
+		t.Fatalf("partial install left behind: %v", entries)
 	}
 }
 
@@ -255,5 +259,123 @@ func TestExtractRejectsReservedNamesOnWindows(t *testing.T) {
 		if _, err := safeJoin(t.TempDir(), name); err == nil {
 			t.Errorf("%q accepted", name)
 		}
+	}
+}
+
+func npmRecipe(name string) Recipe {
+	return Recipe{Kind: "npm", Name: name, Package: name, Version: "1.0.0", Bin: name}
+}
+
+// npmFake makes the fake npm create the shim inside whatever folder it is
+// asked to install into (--prefix).
+func npmFake(in *Installer, bin string) {
+	in.Run = func(ctx context.Context, dir string, env []string, name string, args ...string) error {
+		prefix := args[2]
+		p := filepath.Join(prefix, "node_modules", ".bin", bin+".cmd")
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("shim"), 0o755)
+		os.WriteFile(filepath.Join(prefix, "support.lua"), []byte("needed at run time"), 0o644)
+		return nil
+	}
+}
+
+func TestReinstallUsesNewFolderAndKeepsOldOne(t *testing.T) {
+	in, _ := fakeInstaller(t)
+	npmFake(in, "srv")
+	first, err := in.Install(context.Background(), npmRecipe("srv"), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldDir := installFolderOf(t, in, first)
+	second, err := in.Install(context.Background(), npmRecipe("srv"), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installFolderOf(t, in, second) == oldDir {
+		t.Fatal("reinstall reused the old folder")
+	}
+	if got, ok := in.Installed("srv"); !ok || got != second {
+		t.Fatalf("Installed = %s %v, want %s", got, ok, second)
+	}
+	if _, err := os.Stat(filepath.Join(oldDir, "support.lua")); err != nil {
+		t.Fatal("previous install folder was touched")
+	}
+}
+
+// A server still running from the old folder must keep all its files.
+func TestReinstallWhileOldServerRuns(t *testing.T) {
+	in, _ := fakeInstaller(t)
+	npmFake(in, "srv")
+	first, _ := in.Install(context.Background(), npmRecipe("srv"), &bytes.Buffer{})
+	oldDir := installFolderOf(t, in, first)
+	held := filepath.Join(oldDir, "server"+exeSuffix())
+	copyFile(t, os.Args[0], held)
+	cmd := exec.Command(held)
+	cmd.Env = append(os.Environ(), "VSGO_HOLD=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+
+	second, err := in.Install(context.Background(), npmRecipe("srv"), &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("reinstall while the old server runs: %v", err)
+	}
+	if got, ok := in.Installed("srv"); !ok || got != second {
+		t.Fatalf("Installed = %s %v", got, ok)
+	}
+	if runtime.GOOS == "windows" { // elsewhere a running program doesn't need its files on disk
+		if _, err := os.Stat(filepath.Join(oldDir, "support.lua")); err != nil {
+			t.Fatal("the running server's support file was deleted")
+		}
+	}
+}
+
+func TestConcurrentInstallsBothSucceed(t *testing.T) {
+	in, _ := fakeInstaller(t)
+	npmFake(in, "srv")
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			_, err := in.Install(context.Background(), npmRecipe("srv"), &bytes.Buffer{})
+			errs <- err
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if bin, ok := in.Installed("srv"); !ok {
+		t.Fatal("no usable install after two concurrent installs")
+	} else if _, err := os.Stat(bin); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func installFolderOf(t *testing.T, in *Installer, bin string) string {
+	t.Helper()
+	rel, err := filepath.Rel(filepath.Join(in.Root, "srv"), bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(in.Root, "srv", strings.SplitN(filepath.ToSlash(rel), "/", 2)[0])
+}
+
+func exeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
+func copyFile(t *testing.T, from, to string) {
+	t.Helper()
+	data, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, data, 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
