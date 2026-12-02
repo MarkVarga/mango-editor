@@ -462,3 +462,137 @@ func TestInitializeAdvertisesDefinition(t *testing.T) {
 		t.Fatalf("initialize capabilities: %s", raw)
 	}
 }
+
+func TestCompletionAgainstFakeServer(t *testing.T) {
+	for _, mode := range []string{"list", "import", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv(lsptest.CompletionEnvVar, mode)
+			logFile := filepath.Join(t.TempDir(), "log")
+			t.Setenv(lsptest.CompletionCountFile, logFile)
+			c, dir := startFake(t, "ok")
+			path := filepath.Join(dir, "a.go")
+			c.DidOpen(path, "go", 1, "package a")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			list, err := c.Completion(ctx, path, lsp.Position{Line: 3, Character: 5}, lsp.CompletionTrigger{Kind: 2, Char: "."})
+			switch mode {
+			case "list":
+				if err != nil || list.Incomplete || len(list.Items) != 5 {
+					t.Fatalf("list: %+v %v", list, err)
+				}
+				if it := list.Items[0]; it.Label != "Println" || it.Detail != "func(a ...any) (n int, err error)" || it.Kind != 3 {
+					t.Fatalf("first item: %+v", it)
+				}
+				log, _ := os.ReadFile(logFile)
+				if string(log) != "completion 3:5 2\n" {
+					t.Fatalf("server saw %q", log)
+				}
+			case "import":
+				want := []lsp.TextEdit{{
+					Range:   lsp.Range{Start: lsp.Position{Line: 1}, End: lsp.Position{Line: 1}},
+					NewText: "import \"strings\"\n",
+				}}
+				if err != nil || len(list.Items) != 1 || list.Items[0].Label != "Join" ||
+					!reflect.DeepEqual(list.Items[0].AdditionalEdits, want) {
+					t.Fatalf("import: %+v %v", list, err)
+				}
+			case "error":
+				if err == nil || !strings.Contains(err.Error(), "boom") {
+					t.Fatalf("error: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestResolveCompletion(t *testing.T) {
+	t.Setenv(lsptest.CompletionEnvVar, "resolve")
+	c, dir := startFake(t, "ok")
+	path := filepath.Join(dir, "a.go")
+	c.DidOpen(path, "go", 1, "package a")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	list, err := c.Completion(ctx, path, lsp.Position{}, lsp.CompletionTrigger{Kind: 1})
+	if err != nil || len(list.Items) != 1 || len(list.Items[0].AdditionalEdits) != 0 {
+		t.Fatalf("completion: %+v %v", list, err)
+	}
+	edits, err := c.ResolveCompletion(ctx, list.Items[0])
+	want := []lsp.TextEdit{{
+		Range:   lsp.Range{Start: lsp.Position{Line: 1}, End: lsp.Position{Line: 1}},
+		NewText: "import \"strings\"\n",
+	}}
+	if err != nil || !reflect.DeepEqual(edits, want) {
+		t.Fatalf("resolve: %+v %v", edits, err)
+	}
+	// An item that was not built from a server answer has nothing to send back.
+	if _, err := c.ResolveCompletion(ctx, lsp.CompletionItem{Label: "x"}); err == nil {
+		t.Fatal("resolving a synthetic item succeeded")
+	}
+}
+
+func TestCompletionProvider(t *testing.T) {
+	t.Setenv(lsptest.CompletionEnvVar, "items")
+	c, _ := startFake(t, "ok")
+	triggers, resolve, ok := c.CompletionProvider()
+	if !ok || !resolve || !reflect.DeepEqual(triggers, []string{"."}) {
+		t.Fatalf("provider = %v %v %v", triggers, resolve, ok)
+	}
+	t.Setenv(lsptest.CompletionEnvVar, "none")
+	c, _ = startFake(t, "ok")
+	if _, _, ok := c.CompletionProvider(); ok {
+		t.Fatal("mode none still advertises completionProvider")
+	}
+}
+
+func TestCompletionLogOrdersChangeBeforeRequest(t *testing.T) {
+	t.Setenv(lsptest.CompletionEnvVar, "incomplete")
+	logFile := filepath.Join(t.TempDir(), "log")
+	t.Setenv(lsptest.CompletionCountFile, logFile)
+	c, dir := startFake(t, "ok")
+	path := filepath.Join(dir, "a.go")
+	c.DidOpen(path, "go", 1, "pri")
+	c.DidChange(path, 2, "prin")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	list, err := c.Completion(ctx, path, lsp.Position{Line: 0, Character: 4}, lsp.CompletionTrigger{Kind: 1})
+	if err != nil || !list.Incomplete {
+		t.Fatalf("completion: %+v %v", list, err)
+	}
+	var labels []string
+	for _, it := range list.Items {
+		labels = append(labels, it.Label)
+	}
+	// Filtered by "prin" (the text after didChange 2), case-insensitively.
+	if !reflect.DeepEqual(labels, []string{"Println", "Printf", "Print"}) {
+		t.Fatalf("labels = %v", labels)
+	}
+	if log, _ := os.ReadFile(logFile); string(log) != "change 2\ncompletion 0:4 1\n" {
+		t.Fatalf("log = %q", log)
+	}
+}
+
+func TestInitializeAdvertisesCompletion(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "init.json")
+	t.Setenv(lsptest.InitParamsFile, out)
+	startFake(t, "ok")
+	var p struct {
+		Capabilities struct {
+			TextDocument struct {
+				Completion json.RawMessage `json:"completion"`
+			} `json:"textDocument"`
+		} `json:"capabilities"`
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
+	json.Unmarshal(p.Capabilities.TextDocument.Completion, &got)
+	json.Unmarshal([]byte(`{"contextSupport":true,"completionItem":{"snippetSupport":false,"insertReplaceSupport":false,"documentationFormat":["plaintext"],"resolveSupport":{"properties":["additionalTextEdits"]}}}`), &want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("completion capability: %s", p.Capabilities.TextDocument.Completion)
+	}
+}
