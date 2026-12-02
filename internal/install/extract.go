@@ -35,6 +35,10 @@ func safeJoin(dest, name string) (string, error) {
 	if filepath.IsAbs(name) || strings.HasPrefix(name, "/") || strings.HasPrefix(name, `\`) {
 		return "", fmt.Errorf("archive entry %q has an absolute path", name)
 	}
+	// IsLocal also rejects Windows device names (CON, NUL, COM1...).
+	if clean := strings.TrimSuffix(filepath.FromSlash(name), string(filepath.Separator)); clean != "" && !filepath.IsLocal(clean) {
+		return "", fmt.Errorf("archive entry %q is not a plain relative path", name)
+	}
 	target := filepath.Join(dest, filepath.FromSlash(name))
 	rel, err := filepath.Rel(dest, target)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

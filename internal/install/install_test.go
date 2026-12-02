@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -242,6 +243,17 @@ func TestMissingPrerequisite(t *testing.T) {
 		r := Recipe{Kind: kind, Name: "x", Package: "x", Version: "1", Bin: "x"}
 		if _, err := in.Install(context.Background(), r, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), tool) {
 			t.Fatalf("%s: err = %v, want it to name %s", kind, err, tool)
+		}
+	}
+}
+
+func TestExtractRejectsReservedNamesOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("reserved device names exist only on Windows")
+	}
+	for _, name := range []string{"CON", "bin/NUL", "aux.txt"} {
+		if _, err := safeJoin(t.TempDir(), name); err == nil {
+			t.Errorf("%q accepted", name)
 		}
 	}
 }

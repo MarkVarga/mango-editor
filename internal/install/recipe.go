@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -174,6 +175,13 @@ func resolveGithub(r Recipe, p Package, binSpec, goos, goarch string) (Recipe, e
 	}
 	if r.Bin == "" {
 		return Recipe{}, fmt.Errorf("%s: no executable path for %s/%s", p.Name, goos, goarch)
+	}
+	// Registry paths must stay inside the install folder.
+	if !filepath.IsLocal(filepath.FromSlash(r.Bin)) {
+		return Recipe{}, fmt.Errorf("%s: executable path %q leaves the install folder", p.Name, r.Bin)
+	}
+	if d := strings.TrimSuffix(r.ExtractTo, "/"); d != "" && !filepath.IsLocal(filepath.FromSlash(d)) {
+		return Recipe{}, fmt.Errorf("%s: unpack folder %q leaves the install folder", p.Name, r.ExtractTo)
 	}
 	return r, nil
 }

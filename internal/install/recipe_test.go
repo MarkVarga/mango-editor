@@ -121,3 +121,23 @@ func TestAssetFileTemplateInBin(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+// Paths that come from the registry must stay inside the install folder.
+func TestRecipeRefusesPathsOutsideTheFolder(t *testing.T) {
+	for _, tc := range []struct{ file, bin string }{
+		{`x.zip:../../elsewhere/`, "x.exe"},
+		{`x.zip`, "../outside.exe"},
+		{`x.zip`, "/abs/x"},
+	} {
+		var p Package
+		raw := `{"name":"x","source":{"id":"pkg:github/o/r@v1","asset":[{"target":"win_x64","file":` + strconvQuote(tc.file) + `,"bin":` + strconvQuote(tc.bin) + `}]},"bin":{"x":"{{source.asset.bin}}"}}`
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := ResolveRecipe(p, "x", "windows", "amd64"); err == nil {
+			t.Errorf("file %q bin %q accepted: %+v", tc.file, tc.bin, r)
+		}
+	}
+}
+
+func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }

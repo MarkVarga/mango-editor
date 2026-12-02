@@ -59,13 +59,20 @@ func TestInitializeAndDiagnostics(t *testing.T) {
 }
 
 func TestAnswersServerRequests(t *testing.T) {
-	c, dir := startFake(t, "ok")
-	// The didOpen round trip guarantees the server has processed our reply to cfg1.
-	c.DidOpen(filepath.Join(dir, "a.go"), "go", 1, "")
-	<-c.Diagnostics()
-	got, err := os.ReadFile(filepath.Join(dir, "cfg.json"))
-	if err != nil {
-		t.Fatal(err)
+	_, dir := startFake(t, "ok")
+	// The server sends workspace/configuration after "initialized" and records
+	// our reply in cfg.json; wait for it (nothing else orders the two).
+	var got []byte
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var err error
+		if got, err = os.ReadFile(filepath.Join(dir, "cfg.json")); err == nil && len(got) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no reply to workspace/configuration within 5s: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	if strings.ReplaceAll(string(got), " ", "") != "[null,null]" {
 		t.Fatalf("configuration reply = %s", got)
