@@ -85,7 +85,7 @@ func (m *Model) applyDefinition(msg definitionMsg) {
 	case len(msg.locs) > 1:
 		m.status = ""
 		m.endCompletion() // a pick list and a completion session never coexist
-		m.pick = newPickList(msg.locs)
+		m.pick = newPickList("definition", msg.locs, nil, 0)
 		m.awaitingPaste = false // a late clipboard answer must not land behind the list
 		m.fitPick()
 	default:

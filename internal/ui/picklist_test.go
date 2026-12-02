@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -181,5 +183,130 @@ func TestPickListFitsShortEditor(t *testing.T) {
 	m = press(t, m, "down")
 	if !strings.Contains(viewText(m), "> other.go:4") {
 		t.Fatalf("selected item not visible:\n%s", viewText(m))
+	}
+}
+
+// pickLocs returns n locations in files named names[i%len(names)], line i.
+func pickLocs(n int, names ...string) []lsp.Location {
+	locs := make([]lsp.Location, n)
+	for i := range locs {
+		path := filepath.Join(os.TempDir(), "pk", names[i%len(names)])
+		locs[i] = lsp.Location{URI: lsp.PathToURI(path), Range: lsp.Range{Start: lsp.Position{Line: i}}}
+	}
+	return locs
+}
+
+func TestPickTitleSingularPlural(t *testing.T) {
+	for _, c := range []struct {
+		noun string
+		n    int
+		want string
+	}{
+		{"reference", 1, "1 reference"},
+		{"reference", 3, "3 references"},
+		{"definition", 2, "2 definitions"},
+	} {
+		if got := newPickList(c.noun, pickLocs(c.n, "a.go"), nil, 0).title; got != c.want {
+			t.Errorf("%s x%d: title %q, want %q", c.noun, c.n, got, c.want)
+		}
+	}
+}
+
+func TestPickCodeColumnAligned(t *testing.T) {
+	p := newPickList("reference", pickLocs(2, "a.go", "other.go"), []string{"first", "second"}, 0)
+	p.items[0].label, p.items[1].label = "a.go:1", "other.go:12"
+	rows := p.lines(80)
+	var cols []int
+	for _, want := range []string{"first", "second"} {
+		found := false
+		for _, r := range rows {
+			if s := ansi.Strip(r); strings.Contains(s, want) {
+				cols = append(cols, ansi.StringWidth(s[:strings.Index(s, want)]))
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no row with %q: %q", want, rows)
+		}
+	}
+	if cols[0] != cols[1] {
+		t.Fatalf("code columns differ: %v in %q", cols, rows)
+	}
+	if !strings.Contains(ansi.Strip(rows[1]), "a.go:1       first") { // label padded to other.go:12, two-space gap
+		t.Fatalf("row 1 = %q", ansi.Strip(rows[1]))
+	}
+}
+
+func TestPickCodeNeutralized(t *testing.T) {
+	p := newPickList("reference", pickLocs(2, "a.go"), []string{"\tx\t:= \x1b[31mred\x07", "  indented"}, 0)
+	rows := p.lines(80)
+	if !strings.Contains(ansi.Strip(rows[1]), "x := red") {
+		t.Fatalf("row = %q", ansi.Strip(rows[1]))
+	}
+	if !strings.Contains(ansi.Strip(rows[2]), "  indented") || strings.Contains(ansi.Strip(rows[2]), "   indented") {
+		t.Fatalf("leading blanks not trimmed: %q", ansi.Strip(rows[2]))
+	}
+	for i, r := range rows {
+		s := ansi.Strip(r)
+		if strings.ContainsAny(s, "\x1b\x07\t") {
+			t.Fatalf("row %d keeps a control character: %q", i, s)
+		}
+		if ansi.StringWidth(r) != ansi.StringWidth(rows[0]) {
+			t.Fatalf("row %d is %d cells, title row %d", i, ansi.StringWidth(r), ansi.StringWidth(rows[0]))
+		}
+	}
+}
+
+func TestPickLongCodeFitsWidth(t *testing.T) {
+	p := newPickList("reference", pickLocs(3, "a.go", "b.go"), []string{strings.Repeat("x", 300), "", strings.Repeat("世", 100)}, 1)
+	for i := range p.items {
+		p.items[i].label = fmt.Sprintf("a.go:%d", i+1) // short, so the code has room
+	}
+	if !strings.Contains(ansi.Strip(p.lines(30)[1]), "xxxx") {
+		t.Fatalf("no code shown at width 30: %q", ansi.Strip(p.lines(30)[1]))
+	}
+	for i, r := range p.lines(30) {
+		if got := ansi.StringWidth(r); got != 30 {
+			t.Fatalf("row %d is %d cells, want 30: %q", i, got, ansi.Strip(r))
+		}
+	}
+	for _, w := range []int{12, 5} {
+		for i, r := range p.lines(w) {
+			if got := ansi.StringWidth(r); got > w {
+				t.Fatalf("width %d: row %d is %d cells: %q", w, i, got, ansi.Strip(r))
+			}
+		}
+	}
+}
+
+func TestPickPreselectVisible(t *testing.T) {
+	p := newPickList("reference", pickLocs(15, "f.go"), nil, 12)
+	if p.sel != 12 {
+		t.Fatalf("sel = %d", p.sel)
+	}
+	found := false
+	for _, r := range p.lines(80) {
+		if s := ansi.Strip(r); strings.Contains(s, "> ") && strings.Contains(s, "f.go:13") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("selected row not visible: %q", p.lines(80))
+	}
+}
+
+func TestPickNoCode(t *testing.T) {
+	p := newPickList("definition", pickLocs(2, "a.go", "other.go"), nil, 0)
+	rows := p.lines(80)
+	want := []string{"> a.go:1", "  other.go:2"}
+	for i, w := range want {
+		if s := ansi.Strip(rows[i+1]); !strings.HasPrefix(s, "│"+w) {
+			t.Fatalf("row %d = %q, want prefix %q", i+1, s, w)
+		}
+	}
+	// an empty code entry (line past the end of the file) is a row without code
+	q := newPickList("reference", pickLocs(2, "a.go", "other.go"), []string{"", "x"}, 0)
+	if s := ansi.Strip(q.lines(80)[1]); !strings.HasPrefix(s, "│> a.go:1 ") || strings.Contains(s, "x") {
+		t.Fatalf("row = %q", s)
 	}
 }

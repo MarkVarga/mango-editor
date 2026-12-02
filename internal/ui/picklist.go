@@ -15,11 +15,14 @@ const pickMaxRows = 10
 var (
 	pickBoxStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252"))
 	pickSelStyle = lipgloss.NewStyle().Background(lipgloss.Color("#264F78")).Foreground(lipgloss.Color("255"))
+	// pickCodeStyle dims the source line next to a label.
+	pickCodeStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("244"))
 )
 
 // pickItem is one definition in the pick list.
 type pickItem struct {
 	label string // "<file label>:<1-based line>"
+	code  string // source line shown after the label, "" = none
 	loc   lsp.Location
 }
 
@@ -58,17 +61,27 @@ func (m *Model) fitPick() {
 	m.pick.scrollToSel()
 }
 
-// newPickList builds the list for locs, labelled like the tab bar.
-func newPickList(locs []lsp.Location) *pickList {
+// newPickList builds the list for locs, labelled like the tab bar. noun is
+// the singular title noun ("definition", "reference"). code is nil or holds one
+// source line per loc ("" = none); sel is the preselected item.
+func newPickList(noun string, locs []lsp.Location, code []string, sel int) *pickList {
 	paths := make([]string, len(locs))
 	for i, l := range locs {
 		paths[i] = lsp.URIToPath(l.URI)
 	}
 	labels := tabLabels(paths)
-	p := &pickList{title: fmt.Sprintf("%d definitions", len(locs))}
-	for i, l := range locs {
-		p.items = append(p.items, pickItem{label: fmt.Sprintf("%s:%d", labels[i], l.Range.Start.Line+1), loc: l})
+	if len(locs) != 1 {
+		noun += "s"
 	}
+	p := &pickList{title: fmt.Sprintf("%d %s", len(locs), noun), sel: sel}
+	for i, l := range locs {
+		it := pickItem{label: fmt.Sprintf("%s:%d", labels[i], l.Range.Start.Line+1), loc: l}
+		if code != nil {
+			it.code = strings.TrimLeft(cleanText(code[i]), " ")
+		}
+		p.items = append(p.items, it)
+	}
+	p.scrollToSel()
 	return p
 }
 
@@ -91,9 +104,17 @@ func (p *pickList) key(stroke string) (*pickItem, bool) {
 
 // lines renders the box, at most maxW cells wide.
 func (p *pickList) lines(maxW int) []string {
+	labelW := 0
+	for _, it := range p.items {
+		labelW = max(labelW, ansi.StringWidth(it.label))
+	}
 	inner := ansi.StringWidth(p.title) + 2
 	for _, it := range p.items {
-		inner = max(inner, ansi.StringWidth(it.label)+2)
+		row := 2 + labelW // mark + label
+		if it.code != "" {
+			row += 2 + ansi.StringWidth(it.code)
+		}
+		inner = max(inner, row)
 	}
 	inner = max(1, min(inner+2, maxW-2)) // 2 = borders
 	fit := func(s string) string { return truncate(s, inner) }
@@ -109,7 +130,20 @@ func (p *pickList) lines(maxW int) []string {
 		if i == p.sel {
 			mark, st = "> ", pickSelStyle
 		}
-		out = append(out, pickBoxStyle.Render("│")+st.Render(fit(mark+p.items[i].label))+pickBoxStyle.Render("│"))
+		it := p.items[i]
+		var body string
+		if headW := 2 + labelW + 2; it.code == "" || headW >= inner {
+			// no code, or no room for any: label only, as before
+			body = st.Render(fit(mark + it.label))
+		} else {
+			head := mark + it.label + strings.Repeat(" ", labelW-ansi.StringWidth(it.label)+2)
+			codeSt := pickCodeStyle
+			if i == p.sel {
+				codeSt = st
+			}
+			body = st.Render(head) + codeSt.Render(truncate(it.code, inner-headW))
+		}
+		out = append(out, pickBoxStyle.Render("│")+body+pickBoxStyle.Render("│"))
 	}
 	out = append(out, pickBoxStyle.Render("└"+strings.Repeat("─", inner)+"┘"))
 	return out
