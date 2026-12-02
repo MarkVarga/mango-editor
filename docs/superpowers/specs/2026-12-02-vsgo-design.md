@@ -29,7 +29,7 @@ Installing servers automatically (planned source: the mason-org/mason-registry d
 | Editor: F12 | go to definition; several results open a pick list (added by `2026-12-02-vsgo-goto-definition-design.md`) |
 | Ctrl+K Ctrl+I / Ctrl+K Tab | hover: show the language server's hover for the symbol at the cursor in a box; press again to scroll the box (hover slice) |
 | Alt+Left / Alt+Right (also Alt+B / Alt+F) | back / forward through definition jumps |
-| Ctrl+Space | completion: open the language server's suggestion list at the cursor (also opens on typing a trigger character); Up/Down move, Tab/Enter accept while the list is open, Esc closes (completion slice) |
+| Ctrl+Space | completion: open the language server's suggestion list at the cursor; the list also opens at a word start and after a trigger character; Up/Down move, Tab/Enter accept only while the list is shown (a reply applied and at least one match), otherwise they edit as usual; Esc closes (completion slice) |
 
 ## Rules
 - Files keep their line endings: a CRLF file is saved as CRLF.
