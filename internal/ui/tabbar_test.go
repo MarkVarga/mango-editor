@@ -1,0 +1,147 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"vsgo/internal/lsp"
+)
+
+func TestTabLabelsDisambiguate(t *testing.T) {
+	cases := []struct{ in, want []string }{
+		{[]string{"/r/ui/app.go", "/r/cmd/app.go", "/r/x/main.go"}, []string{"ui/app.go", "cmd/app.go", "main.go"}},
+		{[]string{"/r/a/x/app.go", "/r/b/x/app.go"}, []string{"a/x/app.go", "b/x/app.go"}},
+		{[]string{`C:\r\ui\app.go`, `C:\r\cmd\app.go`}, []string{"ui/app.go", "cmd/app.go"}},
+		{[]string{"/r/only.go"}, []string{"only.go"}},
+	}
+	for _, c := range cases {
+		got := tabLabels(c.in)
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("tabLabels(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}
+
+// manyTabs opens n files named f00, f01, ...; the last one is active.
+func manyTabs(t *testing.T, n int) Model {
+	t.Helper()
+	files := map[string]string{}
+	for i := 0; i < n; i++ {
+		files[fmt.Sprintf("f%02d", i)] = ""
+	}
+	m, dir := newTestModel(t, files)
+	for i := 0; i < n; i++ {
+		m = openFile(t, m, dir, fmt.Sprintf("f%02d", i))
+	}
+	return m
+}
+
+func TestTabBarShowsDirtyMarker(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x", "b.go": "y"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, runes("z"))
+	m = openFile(t, m, dir, "b.go")
+	bar := ansi.Strip(m.renderTabBar(60))
+	if !strings.Contains(bar, "a.go ●") || strings.Contains(bar, "b.go ●") {
+		t.Fatalf("bar = %q", bar)
+	}
+}
+
+func TestTabBarHiddenWithoutTabs(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"a.go": "x"})
+	first := strings.Split(viewText(m), "\n")[0]
+	if !strings.Contains(first, "Open a file from the tree") {
+		t.Fatalf("first line = %q", first)
+	}
+}
+
+func TestTabBarIsFirstEditorLine(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "package a"})
+	m = openFile(t, m, dir, "a.go")
+	lines := strings.Split(viewText(m), "\n")
+	if !strings.Contains(lines[0], "a.go") || !strings.Contains(lines[1], "package a") {
+		t.Fatalf("lines:\n%s\n%s", lines[0], lines[1])
+	}
+}
+
+func TestTabBarKeepsActiveVisible(t *testing.T) {
+	m := manyTabs(t, 20)
+	bar := ansi.Strip(m.renderTabBar(40))
+	if !strings.Contains(bar, "f19") || !strings.HasPrefix(bar, "‹") || strings.Contains(bar, "›") {
+		t.Fatalf("last active: %q", bar)
+	}
+	m.activate(10)
+	bar = ansi.Strip(m.renderTabBar(40))
+	if !strings.Contains(bar, "f10") || !strings.HasPrefix(bar, "‹") || !strings.HasSuffix(strings.TrimRight(bar, " "), "›") {
+		t.Fatalf("middle active: %q", bar)
+	}
+	m.activate(0)
+	bar = ansi.Strip(m.renderTabBar(40))
+	if !strings.Contains(bar, "f00") || strings.HasPrefix(bar, "‹") || !strings.Contains(bar, "›") {
+		t.Fatalf("first active: %q", bar)
+	}
+}
+
+func TestTabBarExactWidth(t *testing.T) {
+	for _, n := range []int{1, 20} {
+		m := manyTabs(t, n)
+		for _, w := range []int{3, 10, 40, 80} {
+			if got := ansi.StringWidth(m.renderTabBar(w)); got != w {
+				t.Errorf("%d tabs, width %d: bar is %d cells", n, w, got)
+			}
+		}
+	}
+}
+
+func TestTabBarDiagnosticColor(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x", "b.go": "y", "c.go": "z"})
+	for _, n := range []string{"a.go", "b.go", "c.go"} {
+		m = openFile(t, m, dir, n)
+	}
+	m.lsp.diags[m.tabs[0].bufKey] = []lsp.Diagnostic{{Severity: lsp.SeverityError}}
+	m.lsp.diags[m.tabs[1].bufKey] = []lsp.Diagnostic{{Severity: lsp.SeverityWarning}}
+	bar := m.renderTabBar(60)
+	parts := strings.Split(bar, "│")
+	if len(parts) != 3 {
+		t.Fatalf("bar = %q", bar)
+	}
+	if !strings.Contains(parts[0], "196") || strings.Contains(parts[0], "214") {
+		t.Errorf("error tab not red: %q", parts[0])
+	}
+	if !strings.Contains(parts[1], "214") || strings.Contains(parts[1], "196") {
+		t.Errorf("warning tab not yellow: %q", parts[1])
+	}
+	if strings.Contains(parts[2], "196") || strings.Contains(parts[2], "214") {
+		t.Errorf("clean tab colored: %q", parts[2])
+	}
+}
+
+func TestCursorStaysVisibleBelowTabBar(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": strings.Repeat("x\n", 100)})
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 10})
+	m = openFile(t, m, dir, "a.go")
+	m = press(t, m, "pgdown", "pgdown", "pgdown")
+	if m.cur.Line < m.top || m.cur.Line >= m.top+m.editorHeight() {
+		t.Fatalf("cursor line %d outside rows %d..%d", m.cur.Line, m.top, m.top+m.editorHeight()-1)
+	}
+	if m.editorHeight() != 8 {
+		t.Fatalf("editorHeight = %d, want 8 (10 - status - tab bar)", m.editorHeight())
+	}
+}
+
+func TestViewFitsWindowWithTabs(t *testing.T) {
+	m := manyTabs(t, 12)
+	lines := strings.Split(viewText(m), "\n")
+	if len(lines) != 24 {
+		t.Fatalf("view has %d lines, want 24", len(lines))
+	}
+	for i, l := range lines {
+		if w := ansi.StringWidth(l); w != 80 {
+			t.Fatalf("line %d is %d cells: %q", i, w, l)
+		}
+	}
+}

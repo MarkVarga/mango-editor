@@ -273,9 +273,9 @@ func (m *Model) move(stroke string) {
 	case "end":
 		m.cur.Col = len(b.Line(m.cur.Line))
 	case "pgup":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.bodyHeight(), Col: m.cur.Col})
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.editorHeight(), Col: m.cur.Col})
 	case "pgdown":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.bodyHeight(), Col: m.cur.Col})
+		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.editorHeight(), Col: m.cur.Col})
 	}
 }
 

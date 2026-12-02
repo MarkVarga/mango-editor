@@ -212,7 +212,10 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	h := m.bodyHeight()
 	treeLines := m.renderTree(h)
-	editorLines := m.renderEditor(h)
+	editorLines := m.renderEditor(m.editorHeight())
+	if len(m.tabs) > 0 {
+		editorLines = append([]string{m.renderTabBar(m.editorWidth())}, editorLines...)
+	}
 	sep := separatorStyle.Render("│")
 	var sb strings.Builder
 	for i := 0; i < h; i++ {
