@@ -117,6 +117,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case completionMsg:
 		m.applyCompletionReply(msg)
 		return m, nil
+	case resolveMsg:
+		return m, m.applyResolve(msg)
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:

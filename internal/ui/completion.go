@@ -514,9 +514,8 @@ func (m *Model) completionKey(stroke, text string) (handled bool, cmd tea.Cmd) {
 		c.sel = max(0, c.sel-rows)
 	case "pgdown":
 		c.sel = min(n-1, c.sel+rows)
-	case "tab", "enter": // Task 7 accepts here
-		m.endCompletion()
-		return true, nil
+	case "tab", "enter":
+		return true, m.acceptCompletion()
 	case "esc":
 		m.endCompletion()
 		return true, nil

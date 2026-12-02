@@ -922,3 +922,139 @@ func TestCompletionBoxShrinksToRoom(t *testing.T) {
 		}
 	}
 }
+
+// pickedLabel is true when the list is drawn with the label selected.
+func pickedLabel(label string) func(Model) bool {
+	return func(m Model) bool {
+		return m.comp.visible() && m.comp.list.Items[m.comp.shown[m.comp.sel]].Label == label
+	}
+}
+
+// acceptFixture types word at (1,4) in a fake-server file of the given mode
+// and waits until label is the selected row.
+func acceptFixture(t *testing.T, mode, src, label string, word ...string) Model {
+	t.Helper()
+	m, cmd, _ := compFixture(t, mode, src)
+	return pumpScript(t, m, cmd,
+		step{when: ready, act: at(1, 4, word...)},
+		step{when: pickedLabel(label)},
+	)
+}
+
+var printlnKeys = []string{"P", "r", "i", "n", "t", "l"}
+
+func TestAcceptTabAndEnter(t *testing.T) {
+	for _, k := range []string{"tab", "enter"} {
+		m := acceptFixture(t, "items", compSrc, "Println", printlnKeys...)
+		m = pressNoRun(m, k)
+		if got := string(m.buf.Line(1)); got != "x = Println" {
+			t.Fatalf("%s: line = %q", k, got)
+		}
+		if m.buf.LineCount() != 4 || m.comp != nil {
+			t.Fatalf("%s: lines = %d, comp = %+v", k, m.buf.LineCount(), m.comp)
+		}
+		if m.cur != (buffer.Pos{Line: 1, Col: 11}) {
+			t.Fatalf("%s: cursor = %+v", k, m.cur)
+		}
+	}
+}
+
+func TestAcceptAppliesImportEdit(t *testing.T) {
+	m := acceptFixture(t, "import", compSrc, "Join", "J")
+	m = pressNoRun(m, "enter")
+	want := []string{"package a", `import "strings"`, "x = Join", "q = ", ""}
+	if got := strings.Join(want, "\n"); m.buf.Text() != got {
+		t.Fatalf("text = %q, want %q", m.buf.Text(), got)
+	}
+	if m.cur != (buffer.Pos{Line: 2, Col: 8}) {
+		t.Fatalf("cursor = %+v, want line 2 col 8", m.cur)
+	}
+}
+
+func TestAcceptIsOneUndoStep(t *testing.T) {
+	m := acceptFixture(t, "import", compSrc, "Join", "J")
+	m = pressNoRun(m, "enter")
+	if !strings.Contains(m.buf.Text(), "import") || !strings.Contains(m.buf.Text(), "Join") {
+		t.Fatalf("accept did not insert both: %q", m.buf.Text())
+	}
+	m = pressNoRun(m, "ctrl+z")
+	if strings.Contains(m.buf.Text(), "import") || strings.Contains(m.buf.Text(), "Join") {
+		t.Fatalf("one undo left %q", m.buf.Text())
+	}
+}
+
+func TestAcceptSnippetPlain(t *testing.T) {
+	m := acceptFixture(t, "snippet", compSrc, "Println", printlnKeys...)
+	m = pressNoRun(m, "enter")
+	if got := string(m.buf.Line(1)); got != "x = Println(a)" {
+		t.Fatalf("line = %q", got)
+	}
+	if m.cur != (buffer.Pos{Line: 1, Col: 14}) {
+		t.Fatalf("cursor = %+v", m.cur)
+	}
+}
+
+func TestAcceptTextEditMode(t *testing.T) {
+	m, cmd, _ := compFixture(t, "textedit", "package a\nx = Prin\nq = \n")
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: at(1, 8, "ctrl+space")},
+		step{when: pickedLabel("Println")},
+	)
+	// The server's range starts before the word (on "= "): only the textEdit
+	// can explain a result that eats them.
+	m.comp.list.Items[m.comp.shown[m.comp.sel]].Edit.Range.Start.Character = 2
+	m = pressNoRun(m, "tab")
+	if got := string(m.buf.Line(1)); got != "x Println" {
+		t.Fatalf("line = %q", got)
+	}
+}
+
+func TestAcceptDoesNotReopenOnTriggerChar(t *testing.T) {
+	m := acceptFixture(t, "items", compSrc, "Println", printlnKeys...)
+	m.comp.list.Items[m.comp.shown[m.comp.sel]].InsertText = "Println." // the "." is a trigger character
+	next, cmd := m.Update(key("enter"))
+	m = next.(Model)
+	if got := string(m.buf.Line(1)); got != "x = Println." {
+		t.Fatalf("line = %q", got)
+	}
+	if m.comp != nil {
+		t.Fatalf("session reopened: %+v", m.comp)
+	}
+	m = runCmds(t, m, cmd, 0)
+	if m.comp != nil {
+		t.Fatalf("session reopened after the commands ran: %+v", m.comp)
+	}
+}
+
+func TestResolveAddsImport(t *testing.T) {
+	m := acceptFixture(t, "resolve", compSrc, "Join", "J")
+	m = pumpScript(t, m, nil,
+		step{when: always, act: pressAct("enter")},
+		step{when: func(m Model) bool { return string(m.buf.Line(1)) == `import "strings"` }},
+	)
+	if got := string(m.buf.Line(2)); got != "x = Join" {
+		t.Fatalf("line 2 = %q", got)
+	}
+	if m.cur != (buffer.Pos{Line: 2, Col: 8}) {
+		t.Fatalf("cursor = %+v, want line 2 col 8", m.cur)
+	}
+	m = pressNoRun(m, "ctrl+z") // the resolve edit is its own undo step
+	if string(m.buf.Line(1)) != "x = Join" {
+		t.Fatalf("after one undo: %q", m.buf.Text())
+	}
+}
+
+func TestResolveDroppedAfterTyping(t *testing.T) {
+	m := acceptFixture(t, "resolve", compSrc, "Join", "J")
+	m = pumpScript(t, m, nil,
+		step{when: always, act: func(m Model) (Model, tea.Cmd) {
+			m, c1 := pressAct("enter")(m)
+			m, c2 := pressAct("x")(m) // typed before the resolve reply is delivered
+			return m, tea.Batch(c1, c2)
+		}},
+		step{when: func(m Model) bool { return m.status == "import not added: file changed" }},
+	)
+	if strings.Contains(m.buf.Text(), "import") {
+		t.Fatalf("import applied to a changed buffer: %q", m.buf.Text())
+	}
+}
