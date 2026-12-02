@@ -30,6 +30,7 @@ type Buffer struct {
 
 	lines [][]rune
 	crlf  bool
+	hist  history
 }
 
 // New returns an empty buffer with one empty line.
@@ -73,7 +74,7 @@ func (b *Buffer) Save() error {
 	if err := os.WriteFile(b.Path, []byte(strings.Join(parts, sep)), 0o644); err != nil {
 		return err
 	}
-	b.Dirty = false
+	b.markSaved()
 	return nil
 }
 
@@ -99,65 +100,94 @@ func (b *Buffer) Clamp(p Pos) Pos {
 	return p
 }
 
-func (b *Buffer) touch() {
-	b.Dirty = true
-	b.Version++
-}
-
 // Insert puts r at p and returns the position after it.
 func (b *Buffer) Insert(p Pos, r rune) Pos {
 	p = b.Clamp(p)
-	l := b.lines[p.Line]
-	nl := make([]rune, 0, len(l)+1)
-	nl = append(nl, l[:p.Col]...)
-	nl = append(nl, r)
-	nl = append(nl, l[p.Col:]...)
-	b.lines[p.Line] = nl
-	b.touch()
-	return Pos{p.Line, p.Col + 1}
+	end := b.rawInsert(p, string(r))
+	b.record(kindType, op{at: p, ins: string(r), before: p, after: end})
+	return end
 }
 
 // InsertNewline splits the line at p and returns the start of the new line.
 func (b *Buffer) InsertNewline(p Pos) Pos {
 	p = b.Clamp(p)
-	l := b.lines[p.Line]
-	head := append([]rune(nil), l[:p.Col]...)
-	tail := append([]rune(nil), l[p.Col:]...)
-	b.lines = append(b.lines[:p.Line+1], b.lines[p.Line:]...)
-	b.lines[p.Line] = head
-	b.lines[p.Line+1] = tail
-	b.touch()
-	return Pos{p.Line + 1, 0}
+	end := b.rawInsert(p, "\n")
+	b.record(kindNewline, op{at: p, ins: "\n", before: p, after: end})
+	return end
 }
 
 // Backspace deletes the rune before p (joining lines at column 0).
 func (b *Buffer) Backspace(p Pos) Pos {
 	p = b.Clamp(p)
-	if p.Col > 0 {
-		l := b.lines[p.Line]
-		b.lines[p.Line] = append(l[:p.Col-1:p.Col-1], l[p.Col:]...)
-		b.touch()
-		return Pos{p.Line, p.Col - 1}
-	}
-	if p.Line == 0 {
+	var start Pos
+	switch {
+	case p.Col > 0:
+		start = Pos{p.Line, p.Col - 1}
+	case p.Line > 0:
+		start = Pos{p.Line - 1, len(b.lines[p.Line-1])}
+	default:
 		return p
 	}
-	prev := b.lines[p.Line-1]
-	col := len(prev)
-	b.lines[p.Line-1] = append(prev[:col:col], b.lines[p.Line]...)
-	b.lines = append(b.lines[:p.Line], b.lines[p.Line+1:]...)
-	b.touch()
-	return Pos{p.Line - 1, col}
+	del := b.rawDelete(start, p)
+	b.record(kindBackspace, op{at: start, del: del, before: p, after: start})
+	return start
 }
 
 // DeleteForward deletes the rune at p (joining the next line at end of line).
 func (b *Buffer) DeleteForward(p Pos) {
 	p = b.Clamp(p)
-	if p.Col < len(b.lines[p.Line]) {
-		b.Backspace(Pos{p.Line, p.Col + 1})
-	} else if p.Line+1 < len(b.lines) {
-		b.Backspace(Pos{p.Line + 1, 0})
+	var end Pos
+	switch {
+	case p.Col < len(b.lines[p.Line]):
+		end = Pos{p.Line, p.Col + 1}
+	case p.Line+1 < len(b.lines):
+		end = Pos{p.Line + 1, 0}
+	default:
+		return
 	}
+	del := b.rawDelete(p, end)
+	b.record(kindDelete, op{at: p, del: del, before: p, after: p})
+}
+
+// rawInsert inserts s (which may contain "\n") at p without recording
+// history, and returns the position after it.
+func (b *Buffer) rawInsert(p Pos, s string) Pos {
+	parts := strings.Split(s, "\n")
+	l := b.lines[p.Line]
+	head := append([]rune(nil), l[:p.Col]...)
+	tail := append([]rune(nil), l[p.Col:]...)
+	if len(parts) == 1 {
+		b.lines[p.Line] = append(append(head, []rune(s)...), tail...)
+		return Pos{p.Line, p.Col + len([]rune(s))}
+	}
+	newLines := make([][]rune, 0, len(parts))
+	newLines = append(newLines, append(head, []rune(parts[0])...))
+	for _, mid := range parts[1 : len(parts)-1] {
+		newLines = append(newLines, []rune(mid))
+	}
+	last := []rune(parts[len(parts)-1])
+	newLines = append(newLines, append(append([]rune(nil), last...), tail...))
+	rest := append([][]rune(nil), b.lines[p.Line+1:]...)
+	b.lines = append(append(b.lines[:p.Line], newLines...), rest...)
+	return Pos{p.Line + len(parts) - 1, len(last)}
+}
+
+// rawDelete removes [a, e) without recording history and returns the
+// removed text ("\n" between lines).
+func (b *Buffer) rawDelete(a, e Pos) string {
+	var removed []string
+	if a.Line == e.Line {
+		removed = append(removed, string(b.lines[a.Line][a.Col:e.Col]))
+	} else {
+		removed = append(removed, string(b.lines[a.Line][a.Col:]))
+		for i := a.Line + 1; i < e.Line; i++ {
+			removed = append(removed, string(b.lines[i]))
+		}
+		removed = append(removed, string(b.lines[e.Line][:e.Col]))
+	}
+	joined := append(append([]rune(nil), b.lines[a.Line][:a.Col]...), b.lines[e.Line][e.Col:]...)
+	b.lines = append(append(b.lines[:a.Line], joined), b.lines[e.Line+1:]...)
+	return strings.Join(removed, "\n")
 }
 
 type runeClass int

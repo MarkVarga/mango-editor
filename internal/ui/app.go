@@ -95,7 +95,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.focus != focusEditor || m.buf == nil {
 			return m, nil
 		}
-		edited := m.insertText(msg.Content)
+		edited := false
+		m.buf.Atomic(func() { edited = m.insertText(msg.Content) }) // one undo step
 		m.scrollToCursor()
 		if edited {
 			return m, scheduleHighlight(m.buf.Version)

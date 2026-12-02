@@ -88,7 +88,16 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	}
 	b := m.buf
 	edited := false
+	before := m.cur
 	switch stroke {
+	case "ctrl+z":
+		if p, ok := b.Undo(); ok {
+			m.cur, edited = b.Clamp(p), true
+		}
+	case "ctrl+y", "ctrl+shift+z":
+		if p, ok := b.Redo(); ok {
+			m.cur, edited = b.Clamp(p), true
+		}
 	case "up":
 		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: m.cur.Col})
 	case "down":
@@ -122,18 +131,21 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	case "backspace":
 		m.cur, edited = b.Backspace(m.cur), true
 	case "ctrl+backspace", "ctrl+h": // many Unix terminals send Ctrl+H for Ctrl+Backspace
-		edited = m.deleteWordLeft()
+		b.Atomic(func() { edited = m.deleteWordLeft() })
 	case "delete":
 		b.DeleteForward(m.cur)
 		edited = true
 	case "ctrl+delete":
-		edited = m.deleteWordRight()
+		b.Atomic(func() { edited = m.deleteWordRight() })
 	case "tab":
 		m.cur, edited = b.Insert(m.cur, '\t'), true
 	default:
 		// Printable keys carry Text (AltGr symbols included); bare modifiers,
 		// Alt+letter and other shortcuts don't.
 		edited = m.insertText(text)
+	}
+	if !edited && m.cur != before {
+		b.BreakUndoGroup() // typing after a cursor move is a new undo step
 	}
 	m.scrollToCursor()
 	if edited {

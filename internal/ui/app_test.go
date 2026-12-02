@@ -99,6 +99,10 @@ func key(stroke string) tea.KeyPressMsg {
 			k.Mod |= tea.ModAlt
 			stroke = strings.TrimPrefix(stroke, "alt+")
 			continue
+		case strings.HasPrefix(stroke, "shift+"):
+			k.Mod |= tea.ModShift
+			stroke = strings.TrimPrefix(stroke, "shift+")
+			continue
 		}
 		break
 	}
@@ -399,5 +403,73 @@ func TestCtrlDeleteJoinsNextLineAtEnd(t *testing.T) {
 	m = update(t, m, key("ctrl+delete"))
 	if got := m.buf.Text(); got != "abcd" || m.cur != (buffer.Pos{Line: 0, Col: 2}) {
 		t.Fatalf("text = %q cur = %v", got, m.cur)
+	}
+}
+
+func TestUndoRedoKeys(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": ""})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, runes("a"))
+	m = update(t, m, runes("b"))
+	m = update(t, m, key("ctrl+z"))
+	if m.buf.Text() != "" || m.cur != (buffer.Pos{}) {
+		t.Fatalf("after undo: %q %v", m.buf.Text(), m.cur)
+	}
+	m = update(t, m, key("ctrl+y"))
+	if m.buf.Text() != "ab" || m.cur != (buffer.Pos{Line: 0, Col: 2}) {
+		t.Fatalf("after ctrl+y: %q %v", m.buf.Text(), m.cur)
+	}
+	m = update(t, m, key("ctrl+z"))
+	m = update(t, m, key("ctrl+shift+z"))
+	if m.buf.Text() != "ab" {
+		t.Fatalf("after ctrl+shift+z: %q", m.buf.Text())
+	}
+}
+
+func TestCursorMoveSplitsUndoStep(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": ""})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, runes("a"))
+	m = update(t, m, runes("b"))
+	m = update(t, m, key("left"))
+	m = update(t, m, key("right"))
+	m = update(t, m, runes("c"))
+	m = update(t, m, key("ctrl+z"))
+	if m.buf.Text() != "ab" {
+		t.Fatalf("undo after a cursor move removed too much: %q", m.buf.Text())
+	}
+}
+
+func TestWordDeleteAndPasteAreOneUndoStep(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "foo bar"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, key("end"))
+	m = update(t, m, key("ctrl+backspace"))
+	m = update(t, m, key("ctrl+z"))
+	if m.buf.Text() != "foo bar" {
+		t.Fatalf("ctrl+backspace undo: %q", m.buf.Text())
+	}
+	m = update(t, m, key("home"))
+	m = update(t, m, key("ctrl+delete"))
+	m = update(t, m, key("ctrl+z"))
+	if m.buf.Text() != "foo bar" {
+		t.Fatalf("ctrl+delete undo: %q", m.buf.Text())
+	}
+	m = update(t, m, tea.PasteMsg{Content: "one two\nthree "})
+	m = update(t, m, key("ctrl+z"))
+	if m.buf.Text() != "foo bar" {
+		t.Fatalf("paste undo: %q", m.buf.Text())
+	}
+}
+
+func TestUndoToSavedStateClearsMarker(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, runes("a"))
+	m = update(t, m, key("ctrl+s"))
+	m = update(t, m, runes("b"))
+	m = update(t, m, key("ctrl+z"))
+	if m.buf.Dirty || strings.Contains(viewText(m), "[+]") {
+		t.Fatalf("back at the saved state but still marked unsaved: %q", m.buf.Text())
 	}
 }
