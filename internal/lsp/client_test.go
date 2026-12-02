@@ -596,3 +596,78 @@ func TestInitializeAdvertisesCompletion(t *testing.T) {
 		t.Fatalf("completion capability: %s", p.Capabilities.TextDocument.Completion)
 	}
 }
+
+func TestGoplsCompletion(t *testing.T) {
+	spec, _ := lsp.ForFile("a.go")
+	exe, err := lsp.Resolve(spec)
+	if err != nil {
+		t.Skip("gopls not installed")
+	}
+	nl := string(rune(10))
+	cases := []struct {
+		name, src, prefix, label string
+		wantImport               bool
+	}{
+		{"member", "package main" + nl + nl + "import \"fmt\"" + nl + nl + "func main() { fmt.Pr }" + nl, "fmt.Pr", "Println", false},
+		{"unimported", "package main" + nl + nl + "func main() { strings.Jo }" + nl, "strings.Jo", "Join", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m"+nl+nl+"go 1.22"+nl), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "main.go")
+			if err := os.WriteFile(path, []byte(tc.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			c, err := lsp.Start(ctx, exe, spec, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Shutdown(context.Background())
+			if err := c.DidOpen(path, "go", 1, tc.src); err != nil {
+				t.Fatal(err)
+			}
+			line := 0
+			for i, l := range strings.Split(tc.src, nl) {
+				if strings.Contains(l, tc.prefix) {
+					line = i
+					break
+				}
+			}
+			col := strings.Index(strings.Split(tc.src, nl)[line], tc.prefix) + len(tc.prefix)
+			pos := lsp.Position{Line: line, Character: col}
+			var last lsp.CompletionList
+			for attempt := 0; ; attempt++ {
+				last, err = c.Completion(ctx, path, pos, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, it := range last.Items {
+					if it.Label != tc.label {
+						continue
+					}
+					if !tc.wantImport {
+						return
+					}
+					for _, e := range it.AdditionalEdits {
+						if strings.Contains(e.NewText, `"strings"`) {
+							return
+						}
+					}
+				}
+				if tc.wantImport && attempt == 0 { // the first reply must already carry the import edit
+					t.Fatalf("first reply has no %s with a strings import edit (%d items)", tc.label, len(last.Items))
+				}
+				select { // gopls may answer empty while it is still loading the module
+				case <-ctx.Done():
+					t.Fatalf("no %s (import=%v) in %d items; first reply incomplete=%v", tc.label, tc.wantImport, len(last.Items), last.Incomplete)
+				case <-time.After(200 * time.Millisecond):
+				}
+			}
+		})
+	}
+}
