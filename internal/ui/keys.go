@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"unicode"
+
 	tea "github.com/charmbracelet/bubbletea"
 
 	"vsgo/internal/buffer"
@@ -126,15 +128,16 @@ func (m *Model) editorKey(k tea.KeyMsg) tea.Cmd {
 			return nil // Alt+letter is a shortcut, not text. AltGr symbols ({, @, ő...) also arrive with Alt set on Windows.
 		}
 		for _, r := range k.Runes { // pasted text arrives as one KeyRunes
-			switch r {
-			case '\r':
-			case '\n':
-				m.cur = b.InsertNewline(m.cur)
+			switch {
+			case r == '\n':
+				m.cur, edited = b.InsertNewline(m.cur), true
+			case r == '\t' || !unicode.IsControl(r):
+				m.cur, edited = b.Insert(m.cur, r), true
 			default:
-				m.cur = b.Insert(m.cur, r)
+				// \r, and the NUL that Windows sends while a bare Ctrl, Alt or
+				// CapsLock is held down: not text.
 			}
 		}
-		edited = true
 	}
 	m.scrollToCursor()
 	if edited {

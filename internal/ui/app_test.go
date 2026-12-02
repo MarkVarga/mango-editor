@@ -267,3 +267,25 @@ func TestCtrlArrowsJumpWords(t *testing.T) {
 		t.Fatalf("after Ctrl+Left col = %d, want 5", m.cur.Col)
 	}
 }
+
+// On Windows, holding a bare modifier (Ctrl, Alt, CapsLock) repeats a key
+// event that Bubble Tea reports as KeyRunes with a NUL rune.
+func TestBareModifierKeysInsertNothing(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "ab"})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{0}})
+	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{0}, Alt: true})
+	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{0x1b}})
+	if got := m.buf.Text(); got != "ab" || m.buf.Dirty {
+		t.Fatalf("text = %q dirty = %v, want unchanged", got, m.buf.Dirty)
+	}
+}
+
+func TestPastedTabsAndNewlinesStillInserted(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": ""})
+	m = openFile(t, m, dir, "a.go")
+	m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a', 9, 'b', 10, 'c'}})
+	if got := m.buf.Text(); got != string([]rune{'a', 9, 'b', 10, 'c'}) {
+		t.Fatalf("text = %q", got)
+	}
+}
