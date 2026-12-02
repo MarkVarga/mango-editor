@@ -195,18 +195,6 @@ func TestQuitImmediatelyWhenClean(t *testing.T) {
 	}
 }
 
-func TestOpenRefusedWhenDirty(t *testing.T) {
-	m, dir := newTestModel(t, map[string]string{"a.go": "x", "b.go": "y"})
-	m = openFile(t, m, dir, "a.go")
-	m = update(t, m, runes("z"))
-	if err := m.OpenFile(filepath.Join(dir, "b.go")); err == nil {
-		t.Fatal("expected refusal")
-	}
-	if filepath.Base(m.buf.Path) != "a.go" || !strings.Contains(m.status, "save first") {
-		t.Fatalf("path=%s status=%q", m.buf.Path, m.status)
-	}
-}
-
 func TestBinaryFileNotOpened(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"bin.dat": "\x00\x01"})
 	m.OpenFile(filepath.Join(dir, "bin.dat"))
@@ -292,11 +280,11 @@ func TestHighlightIsDebounced(t *testing.T) {
 	if m.spansVersion == m.buf.Version {
 		t.Fatal("highlighted synchronously on a keystroke")
 	}
-	next, _ = m.Update(highlightMsg{version: m.buf.Version - 1})
+	next, _ = m.Update(highlightMsg{buf: m.buf, version: m.buf.Version - 1})
 	if next.(Model).spansVersion == m.buf.Version {
 		t.Fatal("stale tick re-highlighted")
 	}
-	next, _ = m.Update(highlightMsg{version: m.buf.Version})
+	next, _ = m.Update(highlightMsg{buf: m.buf, version: m.buf.Version})
 	if next.(Model).spansVersion != m.buf.Version {
 		t.Fatal("current tick did not re-highlight")
 	}

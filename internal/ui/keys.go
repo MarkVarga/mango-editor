@@ -206,7 +206,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	}
 	m.scrollToCursor()
 	if edited {
-		return tea.Batch(cmd, scheduleHighlight(m.buf.Version))
+		return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
 	}
 	return cmd
 }

@@ -12,7 +12,6 @@ import (
 
 	"vsgo/internal/buffer"
 	"vsgo/internal/filetree"
-	"vsgo/internal/highlight"
 	"vsgo/internal/lsp"
 )
 
@@ -23,32 +22,23 @@ const (
 	focusEditor
 )
 
-var errDirty = errors.New("current file has unsaved changes")
-
-// Model is the root Bubble Tea model. Pointer fields (tree, buf) are shared
-// between copies, which is fine: Bubble Tea only keeps the latest copy.
+// Model is the root Bubble Tea model. Pointer fields (tree, tabs, the
+// embedded active tab) are shared between copies, which is fine: Bubble Tea
+// only keeps the latest copy.
 type Model struct {
 	root string
 	tree *filetree.Tree
 
 	treeSel, treeTop int
 
-	buf      *buffer.Buffer
-	cur      buffer.Pos
-	top, lft int // editor scroll: first visible line, first visible column
-	spans    [][]highlight.Span
+	tabs   []*tab
+	active int // index into tabs; -1 when none is open
+	*tab       // the active tab; an empty tab (buf == nil) when none is open
 
-	spansVersion int // buffer version the spans were computed for
-
-	anchor        buffer.Pos // selection anchor; the cursor is the other end
-	selecting     bool
 	awaitingPaste bool // Ctrl+V asked the terminal for its clipboard
 	clip          clipboard
 
-	lsp        *lspManager
-	bufKey     string // lsp.Canonical(buf.Path)
-	lspSynced  bool   // didOpen sent for buf
-	lspVersion int    // last buffer version the server has
+	lsp *lspManager
 
 	focus     focus
 	status    string
@@ -64,6 +54,7 @@ func NewModel(root string) (Model, error) {
 		return Model{}, err
 	}
 	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24}
+	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
 	}
@@ -94,8 +85,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollToCursor()
 		return m, nil
 	case highlightMsg:
-		if m.buf != nil && msg.version == m.buf.Version {
-			m.rehighlight()
+		for _, t := range m.tabs { // the tab may be in the background by now
+			if t.buf == msg.buf && msg.version == t.buf.Version {
+				t.rehighlight()
+			}
 		}
 		return m, nil
 	case tea.KeyPressMsg:
@@ -124,21 +117,19 @@ func (m *Model) paste(text string) tea.Cmd {
 	})
 	m.scrollToCursor()
 	if edited {
-		return scheduleHighlight(m.buf.Version)
+		return scheduleHighlight(m.buf, m.buf.Version)
 	}
 	return nil
 }
 
-// OpenFile loads path into the editor and focuses it. It refuses while the
-// current buffer has unsaved changes; the reason is put in the status bar.
+// OpenFile shows path in the editor and focuses it: it switches to the
+// file's tab, or opens a new tab right after the active one. A file that
+// cannot be opened adds no tab; the reason is put in the status bar.
 func (m *Model) OpenFile(path string) error {
-	if m.buf != nil && lsp.SamePath(m.buf.Path, path) {
+	if i := m.findTab(path); i >= 0 {
+		m.activate(i)
 		m.focus = focusEditor
 		return nil
-	}
-	if m.buf != nil && m.buf.Dirty {
-		m.status = "save first (Ctrl+S)"
-		return errDirty
 	}
 	b, err := buffer.Load(path)
 	if err != nil {
@@ -151,31 +142,28 @@ func (m *Model) OpenFile(path string) error {
 		}
 		return err
 	}
-	m.buf = b
-	m.bufKey = lsp.Canonical(path)
-	m.lspSynced, m.lspVersion = false, 0
-	m.cur = buffer.Pos{}
-	m.clearSelection()
-	m.top, m.lft = 0, 0
-	m.rehighlight()
+	t := &tab{buf: b, bufKey: lsp.Canonical(path)}
+	t.rehighlight()
+	at := m.active + 1
+	m.tabs = append(m.tabs[:at], append([]*tab{t}, m.tabs[at:]...)...)
+	m.activate(at)
 	m.focus = focusEditor
 	m.status = ""
 	return nil
-}
-
-func (m *Model) rehighlight() {
-	m.spans = highlight.Highlight(m.buf.Path, m.buf.Text())
-	m.spansVersion = m.buf.Version
 }
 
 // highlightDelay is how long typing must pause before the whole file is
 // re-tokenized; meanwhile the previous spans stay on screen.
 const highlightDelay = 150 * time.Millisecond
 
-type highlightMsg struct{ version int }
+// highlightMsg asks to re-highlight buf if it is still at version.
+type highlightMsg struct {
+	buf     *buffer.Buffer
+	version int
+}
 
-func scheduleHighlight(version int) tea.Cmd {
-	return tea.Tick(highlightDelay, func(time.Time) tea.Msg { return highlightMsg{version: version} })
+func scheduleHighlight(b *buffer.Buffer, version int) tea.Cmd {
+	return tea.Tick(highlightDelay, func(time.Time) tea.Msg { return highlightMsg{buf: b, version: version} })
 }
 
 func (m *Model) save() {
