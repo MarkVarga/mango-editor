@@ -310,3 +310,14 @@ func TestPickNoCode(t *testing.T) {
 		t.Fatalf("row = %q", s)
 	}
 }
+
+func TestPickLabelsSameFileShareBaseName(t *testing.T) {
+	p := newPickList("reference", pickLocs(3, "a.go", "a.go", "b.go"), nil, 0)
+	var got []string
+	for _, it := range p.items {
+		got = append(got, it.label)
+	}
+	if strings.Join(got, " ") != "a.go:1 a.go:2 b.go:3" {
+		t.Fatalf("labels = %q", got)
+	}
+}

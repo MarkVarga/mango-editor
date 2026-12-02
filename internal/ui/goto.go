@@ -50,6 +50,7 @@ func (m *Model) gotoDefinition() tea.Cmd {
 	}
 	m.defSeq++
 	m.hoverSeq++ // a pending hover answer must not land after this
+	m.refSeq++   // nor a references answer
 	m.defWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = defWaiting
 	seq, path, timeout, parent := m.defSeq, m.buf.Path, m.defTimeout, m.lsp.ctx
@@ -111,6 +112,9 @@ func (m *Model) dropStaleRequests() {
 		m.status = ""
 	case m.status == hoverWaiting && m.editorMovedFrom(m.hoverWant):
 		m.hoverSeq++
+		m.status = ""
+	case m.status == refWaiting && m.editorMovedFrom(m.refWant):
+		m.refSeq++
 		m.status = ""
 	}
 	if h := m.hover; h != nil && (h.tab != m.tab || m.buf == nil || h.version != m.buf.Version || m.focus != focusEditor) {

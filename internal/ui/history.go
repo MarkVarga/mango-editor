@@ -37,6 +37,7 @@ func (m *Model) goForward() { m.travel(&m.fwd, &m.back) }
 func (m *Model) travel(from, to *[]place) {
 	m.defSeq++ // a pending F12 answer must not jump after a history move
 	m.hoverSeq++
+	m.refSeq++
 	var here *place
 	if m.buf != nil {
 		here = &place{path: m.buf.Path, pos: m.cur}

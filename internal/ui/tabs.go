@@ -38,6 +38,7 @@ func (m *Model) activate(i int) {
 		m.chordArmed = false // a Ctrl+K started in the old tab must not finish in this one
 		m.defSeq++
 		m.hoverSeq++
+		m.refSeq++
 	}
 	m.active, m.tab = i, m.tabs[i]
 	m.scrollToCursor()                            // the window may have been resized while the tab was in the background

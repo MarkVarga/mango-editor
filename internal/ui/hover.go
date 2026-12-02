@@ -169,7 +169,7 @@ func (m *Model) focusedHoverKey(stroke string) {
 var globalKeys = map[string]bool{
 	"ctrl+q": true, "ctrl+s": true, "ctrl+w": true, "ctrl+b": true,
 	"ctrl+tab": true, "ctrl+shift+tab": true, "ctrl+pgdown": true, "ctrl+pgup": true,
-	"alt+left": true, "alt+right": true, "alt+b": true, "alt+f": true, "f12": true,
+	"alt+left": true, "alt+right": true, "alt+b": true, "alt+f": true, "f12": true, "shift+f12": true,
 }
 
 func isGlobalKey(stroke string) bool { return globalKeys[stroke] }
@@ -218,6 +218,7 @@ func (m *Model) requestHover() tea.Cmd {
 	}
 	m.hoverSeq++
 	m.defSeq++ // a pending F12 answer must not land after this
+	m.refSeq++ // nor a references answer
 	m.hoverWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = hoverWaiting
 	seq, path, timeout, parent := m.hoverSeq, m.buf.Path, m.hoverTimeout, m.lsp.ctx

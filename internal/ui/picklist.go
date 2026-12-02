@@ -65,11 +65,23 @@ func (m *Model) fitPick() {
 // the singular title noun ("definition", "reference"). code is nil or holds one
 // source line per loc ("" = none); sel is the preselected item.
 func newPickList(noun string, locs []lsp.Location, code []string, sel int) *pickList {
+	// Several entries in one file must share its label: tabLabels treats equal
+	// paths as clashing base names and would widen them to the full path.
 	paths := make([]string, len(locs))
+	var distinct []string
+	at := map[string]int{} // path -> index in distinct
 	for i, l := range locs {
 		paths[i] = lsp.URIToPath(l.URI)
+		if _, ok := at[paths[i]]; !ok {
+			at[paths[i]] = len(distinct)
+			distinct = append(distinct, paths[i])
+		}
 	}
-	labels := tabLabels(paths)
+	distinctLabels := tabLabels(distinct)
+	labels := make([]string, len(locs))
+	for i := range locs {
+		labels[i] = distinctLabels[at[paths[i]]]
+	}
 	if len(locs) != 1 {
 		noun += "s"
 	}
