@@ -1,12 +1,17 @@
 package ui
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"vsgo/internal/buffer"
 	"vsgo/internal/lsp"
@@ -327,5 +332,365 @@ func TestLoadingStatusClearedOnEdit(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// ---- Task 5: the box, focus and closing ----
+
+// boxSrc is a 31-line file whose last line is long, so 30 times down then end puts
+// the cursor on the bottom row at the right edge.
+func boxSrc() string {
+	var sb strings.Builder
+	sb.WriteString("package a\n")
+	for i := 1; i <= 29; i++ {
+		fmt.Fprintf(&sb, "var v%02d = %d\n", i, i)
+	}
+	sb.WriteString("var last = \"" + strings.Repeat("x", 70) + "\"\n")
+	return sb.String()
+}
+
+func toLastLine() []string { return strings.Split(strings.Repeat("down,", 30)+"down", ",")[:30] }
+
+// boxModel opens a.go (src) with the fake server answering hovers in mode,
+// presses pre (cursor moves), and opens the box with Ctrl+K Ctrl+I.
+func boxModel(t *testing.T, mode, src string, pre ...string) (Model, string) {
+	t.Helper()
+	count := filepath.Join(t.TempDir(), "hovers")
+	t.Setenv(lsptest.HoverCountFile, count)
+	m, _ := newTestModel(t, map[string]string{"a.go": src, "other.go": otherSrc})
+	t.Setenv(lsptest.HoverEnvVar, mode)
+	withFakeServer(t, m, "ok")
+	m, cmd := openViaTree(t, m, "a.go")
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: pressAct(append(append([]string{}, pre...), "ctrl+k", "ctrl+i")...)},
+		step{when: hovered},
+	)
+	return m, count
+}
+
+func countHovers(t *testing.T, file string) int {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), "\n")
+}
+
+func viewLines(m Model) []string { return strings.Split(viewText(m), "\n") }
+
+func lineWith(m Model, sub string) (row, col int, ok bool) {
+	for i, l := range viewLines(m) {
+		if at := strings.Index(l, sub); at >= 0 {
+			return i, utf8.RuneCountInString(l[:at]), true
+		}
+	}
+	return 0, 0, false
+}
+
+func TestHoverBoxDrawn(t *testing.T) {
+	m, _ := boxModel(t, "markdown", defSrc)
+	v := viewText(m)
+	if !strings.Contains(v, "func F(a int) string") || !strings.Contains(v, "F does things") {
+		t.Fatalf("box not drawn:\n%s", v)
+	}
+}
+
+func TestHoverBoxKeepsLineWidths(t *testing.T) {
+	for _, w := range []int{80, 30, 19} {
+		m, _ := boxModel(t, "markdown", defSrc)
+		m = update(t, m, tea.WindowSizeMsg{Width: w, Height: 24})
+		if m.hover == nil {
+			t.Fatalf("width %d: resize closed the box", w)
+		}
+		for i, l := range strings.Split(m.View().Content, "\n") {
+			if got := ansi.StringWidth(l); got != w {
+				t.Fatalf("width %d: line %d is %d cells: %q", w, i, got, ansi.Strip(l))
+			}
+		}
+		if w == 30 && !strings.Contains(viewText(m), "things.") { // reflowed to the 12-cell content width, not cut
+			t.Fatalf("content not reflowed at width 30:\n%s", viewText(m))
+		}
+		if w == 19 && !strings.Contains(viewText(m), "\u250c\u2500\u2510") { // the 3-cell column holds a whole (tiny) box
+			t.Fatalf("box cut off at width 19:\n%s", viewText(m))
+		}
+	}
+}
+
+func TestHoverBoxPlacement(t *testing.T) {
+	t.Run("below", func(t *testing.T) {
+		m, _ := boxModel(t, "markdown", boxSrc())
+		row, _, ok := lineWith(m, "func F(a int) string")
+		if !ok || row <= 1+m.cur.Line-m.top {
+			t.Fatalf("box row %d (ok=%v), cursor row %d", row, ok, 1+m.cur.Line-m.top)
+		}
+	})
+	t.Run("above on the last row", func(t *testing.T) {
+		m, _ := boxModel(t, "markdown", boxSrc(), toLastLine()...)
+		cursorRow := 1 + m.cur.Line - m.top
+		row, _, ok := lineWith(m, "func F(a int) string")
+		if m.cur.Line != 30 || !ok || row >= cursorRow {
+			t.Fatalf("cursor line %d row %d, box row %d (ok=%v)", m.cur.Line, cursorRow, row, ok)
+		}
+	})
+	t.Run("shifted left at the right edge", func(t *testing.T) {
+		m, _ := boxModel(t, "markdown", boxSrc(), append(toLastLine(), "end")...)
+		row, _, ok := lineWith(m, "func F(a int) string")
+		if !ok {
+			t.Fatal("box not drawn")
+		}
+		l := viewLines(m)[row]
+		if !strings.HasSuffix(l, "func F(a int) string│") || ansi.StringWidth(l) != 80 {
+			t.Fatalf("box not kept inside the editor: %q", l)
+		}
+	})
+	t.Run("fewer rows when short", func(t *testing.T) {
+		m, _ := boxModel(t, "long", defSrc)
+		m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 8})
+		v := viewText(m)
+		if !strings.Contains(v, "item 03") || strings.Contains(v, "item 04") || !strings.Contains(v, "1-3 of 40") {
+			t.Fatalf("expected 3 rows and a footer:\n%s", v)
+		}
+	})
+	t.Run("no room draws nothing", func(t *testing.T) {
+		m, _ := boxModel(t, "markdown", defSrc)
+		m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 5})
+		if strings.Contains(viewText(m), "func F(a int)") {
+			t.Fatal("box drawn over the cursor row")
+		}
+	})
+}
+
+func TestHoverFooterOnlyWhenLong(t *testing.T) {
+	m, _ := boxModel(t, "markdown", defSrc)
+	if v := viewText(m); strings.Contains(v, "Ctrl+K Tab to scroll") || regexp.MustCompile(`\d+-\d+ of \d+`).MatchString(v) {
+		t.Fatalf("footer on a short box:\n%s", v)
+	}
+	m, _ = boxModel(t, "long", defSrc)
+	v := viewText(m)
+	if !strings.Contains(v, "1-12 of 40 · Ctrl+K Tab to scroll") || !strings.Contains(v, "item 12") || strings.Contains(v, "item 13") {
+		t.Fatalf("long box:\n%s", v)
+	}
+}
+
+func TestAnyKeyClosesAndActs(t *testing.T) {
+	m, _ := boxModel(t, "markdown", defSrc)
+	m = pressNoRun(m, "right")
+	if m.hover != nil || m.cur.Col != 1 {
+		t.Fatalf("arrow: hover=%v col=%d", m.hover != nil, m.cur.Col)
+	}
+	m, _ = boxModel(t, "markdown", defSrc)
+	next, _ := m.Update(runes("x"))
+	m = next.(Model)
+	if m.hover != nil || !strings.HasPrefix(m.buf.Text(), "x") {
+		t.Fatalf("typing: hover=%v text=%q", m.hover != nil, m.buf.Text())
+	}
+}
+
+func TestEscClosesOnly(t *testing.T) {
+	m, _ := boxModel(t, "markdown", defSrc, "shift+right")
+	if !m.selecting {
+		t.Fatal("setup: no selection")
+	}
+	m = pressNoRun(m, "esc") // as an editor key it would clear the selection
+	if m.hover != nil || m.status != "" || m.buf.Text() != defSrc || m.cur.Col != 1 || !m.selecting || m.chordArmed {
+		t.Fatalf("hover=%v status=%q cur=%v", m.hover != nil, m.status, m.cur)
+	}
+}
+
+func TestChordAgainFocusesAndScrolls(t *testing.T) {
+	m, count := boxModel(t, "long", defSrc)
+	if n := countHovers(t, count); n != 1 {
+		t.Fatalf("setup: %d requests", n)
+	}
+	next, _ := m.Update(key("ctrl+k"))
+	next, c := next.(Model).Update(key("ctrl+i"))
+	m = next.(Model)
+	if c != nil || !m.hover.focused || m.hover == nil || m.status != "" {
+		t.Fatalf("focus: cmd=%v hover=%+v status=%q", c != nil, m.hover, m.status)
+	}
+	if n := countHovers(t, count); n != 1 {
+		t.Fatalf("a second request was sent: %d", n)
+	}
+	if v := viewText(m); strings.Contains(v, "Ctrl+K Tab to scroll") || !strings.Contains(v, "1-12 of 40") {
+		t.Fatalf("hint should be gone:\n%s", v)
+	}
+	m = pressNoRun(m, "down")
+	if m.hover == nil || m.hover.top != 1 || !strings.Contains(viewText(m), "2-13 of 40") {
+		t.Fatalf("down: %+v", m.hover)
+	}
+	for _, c := range []struct {
+		keys []string
+		top  int
+	}{
+		{[]string{"up"}, 0}, {[]string{"up"}, 0},
+		{[]string{"pgdown"}, 12}, {[]string{"pgdown"}, 24}, {[]string{"pgdown"}, 28}, {[]string{"down"}, 28},
+		{[]string{"pgup"}, 16}, {[]string{"home"}, 0}, {[]string{"end"}, 28},
+	} {
+		m = pressNoRun(m, c.keys...)
+		if m.hover == nil || m.hover.top != c.top {
+			t.Fatalf("after %v: top = %+v, want %d", c.keys, m.hover, c.top)
+		}
+	}
+	if m.cur != (buffer.Pos{}) {
+		t.Fatalf("scroll keys moved the cursor: %v", m.cur)
+	}
+	m = pressNoRun(m, "esc")
+	if m.hover != nil || m.cur != (buffer.Pos{}) || m.buf.Text() != defSrc {
+		t.Fatalf("esc: hover=%v", m.hover != nil)
+	}
+}
+
+func TestFocusedOtherKeySwallowed(t *testing.T) {
+	for _, k := range []string{"x", "left", "enter", "tab"} {
+		m, _ := boxModel(t, "long", defSrc, "right")
+		m = pressNoRun(m, "ctrl+k", "ctrl+i", k)
+		if m.hover != nil || m.buf.Text() != defSrc || m.cur != (buffer.Pos{Col: 1}) {
+			t.Fatalf("%s: hover=%v text=%q cur=%v", k, m.hover != nil, m.buf.Text(), m.cur)
+		}
+	}
+}
+
+func TestGlobalKeysWinOverHover(t *testing.T) {
+	otherPath := func(m Model) string { return filepath.Join(filepath.Dir(m.buf.Path), "other.go") }
+	cases := []struct {
+		name  string
+		focus bool
+		armed bool
+		key   string
+		done  func(m Model) bool
+	}{
+		{"ctrl+s", false, false, "ctrl+s", func(m Model) bool { return strings.HasPrefix(m.status, "saved ") }},
+		{"ctrl+pgdown", false, false, "ctrl+pgdown", func(m Model) bool { return activeName(m) == "other.go" }},
+		{"f12", false, false, "f12", func(m Model) bool { return m.status == defWaiting }},
+		{"alt+left", false, false, "alt+left", func(m Model) bool { return activeName(m) == "other.go" }},
+		{"ctrl+s focused", true, false, "ctrl+s", func(m Model) bool { return strings.HasPrefix(m.status, "saved ") }},
+		{"f12 focused", true, false, "f12", func(m Model) bool { return m.status == defWaiting }},
+		{"alt+left focused", true, false, "alt+left", func(m Model) bool { return activeName(m) == "other.go" }},
+		{"ctrl+s chord armed", false, true, "ctrl+s", func(m Model) bool { return strings.HasPrefix(m.status, "saved ") && !m.chordArmed }},
+		{"f12 chord armed", false, true, "f12", func(m Model) bool { return m.status == defWaiting && !m.chordArmed }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, _ := boxModel(t, "long", defSrc)
+			if err := m.OpenFile(otherPath(m)); err != nil {
+				t.Fatal(err)
+			}
+			m = press(t, m, "ctrl+pgup") // back to a.go
+			m = pumpScript(t, m, nil,
+				step{when: ready, act: pressAct("ctrl+k", "ctrl+i")},
+				step{when: hovered},
+			)
+			m.back = []place{{path: otherPath(m)}}
+			if c.focus {
+				m = pressNoRun(m, "ctrl+k", "ctrl+i")
+				if !m.hover.focused {
+					t.Fatal("setup: not focused")
+				}
+			}
+			if c.armed {
+				m = pressNoRun(m, "ctrl+k")
+				if m.hover == nil || !m.chordArmed {
+					t.Fatal("setup: chord not armed over the open box")
+				}
+			}
+			m = pressNoRun(m, c.key)
+			if m.hover != nil || !c.done(m) {
+				t.Fatalf("hover=%v status=%q active=%s", m.hover != nil, m.status, activeName(m))
+			}
+		})
+	}
+}
+
+func TestChordEndedLeavesBoxOpen(t *testing.T) {
+	for _, k := range []string{"x", "esc"} {
+		m, _ := boxModel(t, "markdown", defSrc)
+		m = pressNoRun(m, "ctrl+k", k)
+		if m.hover == nil || m.chordArmed || m.hover.focused || m.buf.Text() != defSrc {
+			t.Fatalf("%s: hover=%v armed=%v", k, m.hover != nil, m.chordArmed)
+		}
+	}
+	m, _ := boxModel(t, "markdown", defSrc)
+	m = pressNoRun(m, "ctrl+k")
+	if m.hover == nil || !m.chordArmed {
+		t.Fatal("ctrl+k must keep the box and arm the chord")
+	}
+}
+
+func TestBoxClosesOnTabSwitchAndTreeFocus(t *testing.T) {
+	for name, change := range map[string]func(m *Model){
+		"tab":     func(m *Model) { m.tab = &tab{buf: m.buf} },
+		"version": func(m *Model) { m.hover.version-- },
+		"tree":    func(m *Model) { m.focus = focusTree },
+		"no tab":  func(m *Model) { m.buf = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := boxModel(t, "markdown", defSrc)
+			m.dropStaleRequests()
+			if m.hover == nil {
+				t.Fatal("closed with nothing changed")
+			}
+			change(&m)
+			m.dropStaleRequests()
+			if m.hover != nil {
+				t.Fatal("box stayed open")
+			}
+		})
+	}
+	m, _ := boxModel(t, "markdown", defSrc)
+	m = pressNoRun(m, "ctrl+b")
+	if m.hover != nil {
+		t.Fatal("ctrl+b left the box open")
+	}
+}
+
+func TestResizeKeepsBox(t *testing.T) {
+	m, _ := boxModel(t, "markdown", defSrc)
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	if m.hover == nil || !strings.Contains(viewText(m), "func F(a int) string") {
+		t.Fatalf("hover=%v", m.hover != nil)
+	}
+}
+
+func TestNewHoverReplacesBox(t *testing.T) {
+	m, _ := boxModel(t, "long", defSrc)
+	m.hover = &hoverBox{tab: m.tab, version: m.buf.Version, parts: []lsp.HoverPart{{Kind: "markdown", Value: "old"}}, focused: true, top: 3}
+	m.hoverSeq++
+	m.hoverWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
+	m.applyHover(hoverMsg{seq: m.hoverSeq, parts: []lsp.HoverPart{{Kind: "markdown", Value: "fresh"}}})
+	if m.hover == nil || m.hover.parts[0].Value != "fresh" || m.hover.focused || m.hover.top != 0 {
+		t.Fatalf("hover = %+v", m.hover)
+	}
+	if v := viewText(m); !strings.Contains(v, "fresh") || strings.Contains(v, "old") {
+		t.Fatalf("view:\n%s", v)
+	}
+}
+
+func TestHoverReplyAfterLastTabClosed(t *testing.T) {
+	m, _, cmd := hoverModel(t, "markdown")
+	m = pumpScript(t, m, cmd, step{when: ready})
+	m, reply := chordReply(t, m)
+	m = pressNoRun(m, "ctrl+w") // the only tab closes
+	if m.buf != nil {
+		t.Fatal("setup: tab still open")
+	}
+	next, _ := m.Update(reply)
+	m = next.(Model)
+	if m.hover != nil {
+		t.Fatal("reply opened a box with no tab")
+	}
+	_ = m.View()
+}
+
+func TestBoxFillKeepsBackground(t *testing.T) {
+	if boxOpen == "" {
+		t.Fatal("pickBoxStyle renders no escape codes")
+	}
+	got := boxFill("a\x1b[31mb\x1b[mc\x1b[0md", 6)
+	if n := strings.Count(got, boxOpen); n != 3 || ansi.StringWidth(got) != 6 || !strings.HasPrefix(got, boxOpen) {
+		t.Fatalf("background not restored after resets (%d opens, width %d): %q", n, ansi.StringWidth(got), got)
 	}
 }

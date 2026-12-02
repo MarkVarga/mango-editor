@@ -33,7 +33,9 @@ func overlayBox(lines, box []string, w, minRow, cursorRow, cursorCol int) []stri
 		left := ansi.Truncate(out[r], col, "")
 		left += strings.Repeat(" ", col-ansi.StringWidth(left)) // a wide rune cut in half
 		right := ansi.TruncateLeft(out[r], col+bw, "")
-		out[r] = padRight(left+b+right, w) // cuts a box wider than w
+		// ansi.Truncate first: a text row wider than w must be cut by cells,
+		// not by bytes (padRight's cut would split the box's escape codes)
+		out[r] = padRight(ansi.Truncate(left+b+right, w, ""), w)
 	}
 	return out
 }

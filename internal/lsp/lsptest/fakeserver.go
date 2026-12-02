@@ -6,6 +6,7 @@ package lsptest
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,8 +28,15 @@ const DefEnvVar = "VSGO_FAKE_DEF"
 
 // HoverEnvVar selects how textDocument/hover is answered: "markdown",
 // "plaintext", "marked" (a plain string), "markedlist", "null" (default),
-// "blank", "error" or "slow" (never answers).
+// "blank", "error", "slow" (never answers) or "long" (HoverLongItems list items).
 const HoverEnvVar = "VSGO_FAKE_HOVER"
+
+// HoverCountFile, when set, names a file the fake server appends one line to
+// for every hover request it receives.
+const HoverCountFile = "VSGO_FAKE_HOVER_COUNT"
+
+// HoverLongItems is the number of list items the "long" hover mode returns.
+const HoverLongItems = 40
 
 // HoverMarkdown is the markdown the "markdown" hover mode returns.
 const HoverMarkdown = "```go\nfunc F(a int) string\n```\n\nF does **things**."
@@ -135,6 +143,12 @@ func run(mode string) {
 
 // answerHover replies to textDocument/hover per HoverEnvVar.
 func answerHover(send func(any), m msg) {
+	if out := os.Getenv(HoverCountFile); out != "" {
+		if f, err := os.OpenFile(out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			f.WriteString("hover\n")
+			f.Close()
+		}
+	}
 	markup := func(kind, value string) map[string]any {
 		return map[string]any{"contents": map[string]any{"kind": kind, "value": value}}
 	}
@@ -142,6 +156,12 @@ func answerHover(send func(any), m msg) {
 	switch os.Getenv(HoverEnvVar) {
 	case "markdown":
 		result = markup("markdown", HoverMarkdown)
+	case "long":
+		var sb strings.Builder
+		for i := 1; i <= HoverLongItems; i++ {
+			fmt.Fprintf(&sb, "- item %02d\n", i)
+		}
+		result = markup("markdown", sb.String())
 	case "plaintext":
 		result = markup("plaintext", "F does things.")
 	case "marked":

@@ -35,6 +35,20 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.hover != nil && m.hover.focused && !isGlobalKey(stroke) { // modal, like the pick list
+		m.focusedHoverKey(stroke)
+		return m, nil
+	}
+	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K keeps it, Esc closes only, any other key closes and then acts
+		switch stroke {
+		case "ctrl+k":
+		case "esc":
+			m.hover = nil
+			return m, nil
+		default:
+			m.hover = nil
+		}
+	}
 	if m.chordArmed {
 		if cmd, handled := m.chordKey(stroke); handled {
 			return m, cmd
