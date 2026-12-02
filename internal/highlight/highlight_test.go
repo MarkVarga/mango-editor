@@ -139,4 +139,8 @@ func TestKindBeforeCursorAtTokenEnd(t *testing.T) {
 	if got := lineKind(t, lines, 1, len("var s = \"abc ")-1); got != TokenString {
 		t.Errorf("last rune of an unterminated string = %d, want string", got)
 	}
+	next := Highlight("a.go", "x := \"abc\n\tfoo()")
+	if got := lineKind(t, next, 1, 0); got != TokenOther {
+		t.Errorf("indent of the line after an unterminated string = %d, want other", got)
+	}
 }
