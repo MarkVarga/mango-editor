@@ -57,6 +57,10 @@ type Model struct {
 	sigTimeout    time.Duration // how long signatureHelp waits for the server
 	sigSeq        int           // number of the newest signatureHelp request
 	sig           *signatureBox // open signature help popup; nil when closed
+	actionTimeout time.Duration // how long codeAction waits for the server
+	actionSeq     int           // number of the newest codeAction request
+	actionWant    defRequest    // where the editor was when it was sent
+	actions       *actionMenu   // open code actions menu; nil when closed
 	comp          *completion   // completion session; nil when none
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
@@ -78,7 +82,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -136,6 +140,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case signatureMsg:
 		m.applySignatureReply(msg)
 		return m, nil
+	case codeActionsMsg:
+		m.applyCodeActions(msg)
+		return m, nil
+	case codeActionDoneMsg:
+		return m, m.applyCodeActionDone(msg)
+	case applyEditMsg:
+		_, _, cmd, err := m.applyWorkspaceEdit(msg.edit)
+		if err != nil {
+			m.status = "apply edit failed: " + err.Error()
+		}
+		return m, tea.Batch(cmd, waitApplyEdit(msg.name, msg.client))
 	case completionMsg:
 		m.applyCompletionReply(msg)
 		return m, nil
@@ -146,6 +161,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		if m.rename != nil {
 			m.rename.insert(msg.Content)
+			return m, nil
+		}
+		if m.actions != nil {
+			m.actions = nil
 			return m, nil
 		}
 		if m.pick != nil { // the pick list is modal: a paste closes it like any other key
@@ -164,6 +183,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.awaitingPaste = false
 		if m.rename != nil {
 			m.rename.insert(msg.Content)
+			return m, nil
+		}
+		if m.actions != nil {
 			return m, nil
 		}
 		if m.pick != nil {
@@ -306,6 +328,7 @@ func (m Model) render() string {
 	editorLines = m.overlayHover(editorLines, m.editorWidth())
 	editorLines = m.overlaySignature(editorLines, m.editorWidth())
 	editorLines = m.overlayCompletion(editorLines, m.editorWidth())
+	editorLines = m.overlayActions(editorLines, m.editorWidth())
 	editorLines = m.overlayRename(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
 		editorLines[i] = padRight(l, m.editorWidth())

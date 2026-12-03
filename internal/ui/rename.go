@@ -408,22 +408,52 @@ func (m *Model) applyRename(msg renameMsg) tea.Cmd {
 		return nil
 	}
 
+	totalEdits, totalFiles, cmd, err := m.applyWorkspaceEdit(msg.edit)
+	if err != nil {
+		m.status = "rename failed: " + err.Error()
+		return nil
+	}
+	if totalEdits == 0 {
+		m.status = "no changes from rename"
+		return nil
+	}
+	editWord := "edits"
+	if totalEdits == 1 {
+		editWord = "edit"
+	}
+	fileWord := "files"
+	if totalFiles == 1 {
+		fileWord = "file"
+	}
+	m.status = fmt.Sprintf("renamed to %s (%d %s in %d %s)", msg.newName, totalEdits, editWord, totalFiles, fileWord)
+	return cmd
+}
+
+// applyWorkspaceEdit validates and atomically applies a multi-file WorkspaceEdit
+// across open tabs and closed files (opening touched closed files as dirty
+// background tabs so nothing is overwritten silently and Ctrl+Z works).
+func (m *Model) applyWorkspaceEdit(edit lsp.WorkspaceEdit) (totalEdits, totalFiles int, cmd tea.Cmd, err error) {
+	if len(edit.Changes) == 0 {
+		return 0, 0, nil, nil
+	}
 	keys := newPathKeys()
 	tabByKey := make(map[string]*tab, len(m.tabs))
 	for _, t := range m.tabs {
 		tabByKey[keys.of(t.buf.Path)] = t
 	}
-	activeKey := keys.of(m.buf.Path)
+	activeKey := ""
+	if m.buf != nil {
+		activeKey = keys.of(m.buf.Path)
+	}
 
 	byKey := map[string]*fileRenamePlan{}
-	for uri, edits := range msg.edit.Changes {
+	for uri, edits := range edit.Changes {
 		if len(edits) == 0 {
 			continue
 		}
 		if !strings.HasPrefix(strings.ToLower(uri), "file:") {
 			scheme, _, _ := strings.Cut(uri, ":")
-			m.status = "rename failed: target is in " + scheme + ": (not a file)"
-			return nil
+			return 0, 0, nil, fmt.Errorf("target is in %s: (not a file)", scheme)
 		}
 		path := lsp.URIToPath(uri)
 		k := keys.of(path)
@@ -435,8 +465,7 @@ func (m *Model) applyRename(msg renameMsg) tea.Cmd {
 		p.edits = append(p.edits, edits...)
 	}
 	if len(byKey) == 0 {
-		m.status = "no changes from rename"
-		return nil
+		return 0, 0, nil, nil
 	}
 
 	plans := make([]*fileRenamePlan, 0, len(byKey))
@@ -454,20 +483,18 @@ func (m *Model) applyRename(msg renameMsg) tea.Cmd {
 	})
 
 	// Validate and load all closed files before mutating any buffer so a load
-	// error cannot leave a half-applied rename.
+	// error cannot leave a half-applied workspace edit.
 	for _, p := range plans {
 		if p.tab != nil {
 			continue
 		}
-		b, err := buffer.Load(p.path)
-		if err != nil {
-			m.status = "rename failed: " + err.Error()
-			return nil
+		b, loadErr := buffer.Load(p.path)
+		if loadErr != nil {
+			return 0, 0, nil, loadErr
 		}
 		p.buf = b
 	}
 
-	totalEdits := 0
 	var cmds []tea.Cmd
 	for _, p := range plans {
 		totalEdits += len(p.edits)
@@ -481,24 +508,14 @@ func (m *Model) applyRename(msg renameMsg) tea.Cmd {
 		t.selecting = false
 		t.rehighlight()
 		if t != m.tab {
-			if cmd := m.syncTab(t); cmd != nil {
-				cmds = append(cmds, cmd)
+			if c := m.syncTab(t); c != nil {
+				cmds = append(cmds, c)
 			}
 		}
 	}
 	m.scrollToCursor()
-
-	editWord := "edits"
-	if totalEdits == 1 {
-		editWord = "edit"
-	}
-	fileWord := "files"
-	if len(plans) == 1 {
-		fileWord = "file"
-	}
-	m.status = fmt.Sprintf("renamed to %s (%d %s in %d %s)", msg.newName, totalEdits, editWord, len(plans), fileWord)
 	if len(cmds) > 0 {
-		return tea.Batch(cmds...)
+		cmd = tea.Batch(cmds...)
 	}
-	return nil
+	return totalEdits, len(plans), cmd, nil
 }

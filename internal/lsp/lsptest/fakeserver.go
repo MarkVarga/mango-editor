@@ -74,6 +74,13 @@ const PrepareRenameEnvVar = "VSGO_FAKE_PREPARE_RENAME"
 // (2 signatures), "null" (default), "none" (no signatureHelpProvider), "error", "slow".
 const SigEnvVar = "VSGO_FAKE_SIG"
 
+// CodeActionEnvVar selects how textDocument/codeAction (and codeActionProvider)
+// behaves: "edits" (2 actions: a preferred quickfix with direct edit + a
+// refactor), "resolve" (lazy action resolved by codeAction/resolve), "command"
+// (command action whose executeCommand sends workspace/applyEdit), "empty"
+// (default), "none" (no codeActionProvider), "error".
+const CodeActionEnvVar = "VSGO_FAKE_CODE_ACTION"
+
 // CompletionCountFile, when set, names a file the fake server appends one line
 // per completion request ("completion <line>:<char> <triggerKind> [<triggerChar>]") and per
 // didChange ("change <version>") to, in arrival order.
@@ -147,6 +154,9 @@ func run(mode string) {
 					"triggerCharacters":   []string{"(", ","},
 					"retriggerCharacters": []string{","},
 				}
+			}
+			if os.Getenv(CodeActionEnvVar) != "none" {
+				caps["codeActionProvider"] = map[string]any{"resolveProvider": true}
 			}
 			if mode == "pulldiag" {
 				caps["diagnosticProvider"] = map[string]any{"identifier": "fake-pull"}
@@ -238,6 +248,12 @@ func run(mode string) {
 			answerRename(send, m)
 		case m.Method == "textDocument/signatureHelp":
 			answerSignatureHelp(send, m, docs)
+		case m.Method == "textDocument/codeAction":
+			answerCodeAction(send, m)
+		case m.Method == "codeAction/resolve":
+			answerCodeActionResolve(send, m)
+		case m.Method == "workspace/executeCommand":
+			answerExecuteCommand(send, m)
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
@@ -672,4 +688,121 @@ func answerSignatureHelp(send func(any), m msg, docs map[string]string) {
 		return
 	}
 	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+func answerCodeAction(send func(any), m msg) {
+	var p struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+	}
+	json.Unmarshal(m.Params, &p)
+	uri := p.TextDocument.URI
+	editAt := func(line, start, end int, text string) lsp.TextEdit {
+		return lsp.TextEdit{
+			Range: lsp.Range{
+				Start: lsp.Position{Line: line, Character: start},
+				End:   lsp.Position{Line: line, Character: end},
+			},
+			NewText: text,
+		}
+	}
+	var result any
+	switch os.Getenv(CodeActionEnvVar) {
+	case "edits":
+		result = []any{
+			map[string]any{
+				"title": "Refactor foo",
+				"kind":  "refactor",
+				"edit": map[string]any{
+					"changes": map[string]any{
+						uri: []lsp.TextEdit{editAt(0, 0, 3, "refactored")},
+					},
+				},
+			},
+			map[string]any{
+				"title":       "Fix foo to bar",
+				"kind":        "quickfix",
+				"isPreferred": true,
+				"edit": map[string]any{
+					"changes": map[string]any{
+						uri: []lsp.TextEdit{editAt(0, 0, 3, "bar")},
+					},
+				},
+			},
+		}
+	case "resolve":
+		result = []any{
+			map[string]any{
+				"title": "Resolve fix",
+				"kind":  "quickfix",
+				"data":  map[string]any{"uri": uri},
+			},
+		}
+	case "command":
+		result = []any{
+			map[string]any{
+				"title":   "Run server fix",
+				"command": "fake.applyFix",
+				"arguments": []any{uri},
+			},
+		}
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "action boom"}})
+		return
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+func answerCodeActionResolve(send func(any), m msg) {
+	var p struct {
+		Title string `json:"title"`
+		Kind  string `json:"kind"`
+		Data  struct {
+			URI string `json:"uri"`
+		} `json:"data"`
+	}
+	json.Unmarshal(m.Params, &p)
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      m.ID,
+		"result": map[string]any{
+			"title": p.Title,
+			"kind":  p.Kind,
+			"edit": map[string]any{
+				"changes": map[string]any{
+					p.Data.URI: []lsp.TextEdit{{
+						Range:   lsp.Range{Start: lsp.Position{Line: 0, Character: 0}, End: lsp.Position{Line: 0, Character: 3}},
+						NewText: "resolved",
+					}},
+				},
+			},
+		},
+	})
+}
+
+func answerExecuteCommand(send func(any), m msg) {
+	var p struct {
+		Command   string   `json:"command"`
+		Arguments []string `json:"arguments"`
+	}
+	json.Unmarshal(m.Params, &p)
+	if p.Command == "fake.applyFix" && len(p.Arguments) > 0 {
+		send(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      "apply1",
+			"method":  "workspace/applyEdit",
+			"params": map[string]any{
+				"edit": map[string]any{
+					"changes": map[string]any{
+						p.Arguments[0]: []lsp.TextEdit{{
+							Range:   lsp.Range{Start: lsp.Position{Line: 0, Character: 0}, End: lsp.Position{Line: 0, Character: 3}},
+							NewText: "applied",
+						}},
+					},
+				},
+			},
+		})
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 }

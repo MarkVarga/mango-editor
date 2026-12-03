@@ -40,15 +40,17 @@ type Client struct {
 	nextID  int
 	pending map[int]chan response
 
-	compProv   completionProvider    // the completionProvider capability, parsed at initialize
-	renameProv renameProvider        // the renameProvider capability, parsed at initialize
-	sigProv    signatureHelpProvider // the signatureHelpProvider capability, parsed at initialize
-	pullDiag   bool                  // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
-	rootURI  string
-	rootName string
+	compProv       completionProvider    // the completionProvider capability, parsed at initialize
+	renameProv     renameProvider        // the renameProvider capability, parsed at initialize
+	sigProv        signatureHelpProvider // the signatureHelpProvider capability, parsed at initialize
+	codeActionProv codeActionProvider    // the codeActionProvider capability, parsed at initialize
+	pullDiag       bool                  // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
+	rootURI        string
+	rootName       string
 
-	diags chan PublishDiagnosticsParams
-	done  chan struct{} // closed after the process has exited
+	diags      chan PublishDiagnosticsParams
+	applyEdits chan WorkspaceEdit
+	done       chan struct{} // closed after the process has exited
 }
 
 type response struct {
@@ -105,11 +107,12 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		stdin:    stdin,
 		log:      logFile,
 		pending:  map[int]chan response{},
-		rootURI:  rootURI,
-		rootName: rootName,
-		diags:    make(chan PublishDiagnosticsParams, diagnosticsBuffer),
-		done:     make(chan struct{}),
-		wake:     make(chan struct{}, 1),
+		rootURI:    rootURI,
+		rootName:   rootName,
+		diags:      make(chan PublishDiagnosticsParams, diagnosticsBuffer),
+		applyEdits: make(chan WorkspaceEdit, 16),
+		done:       make(chan struct{}),
+		wake:       make(chan struct{}, 1),
 	}
 	go c.readLoop(bufio.NewReader(stdout))
 	go c.writeLoop()
@@ -127,6 +130,19 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"definition":         map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
 				"rename":             map[string]any{"prepareSupport": true},
+				"codeAction": map[string]any{
+					"codeActionLiteralSupport": map[string]any{
+						"codeActionKind": map[string]any{
+							"valueSet": []string{
+								"", "quickfix", "refactor", "refactor.extract",
+								"refactor.inline", "refactor.rewrite",
+								"source", "source.organizeImports", "source.fixAll",
+							},
+						},
+					},
+					"isPreferredSupport": true,
+					"resolveSupport":     map[string]any{"properties": []string{"edit"}},
+				},
 				"signatureHelp": map[string]any{
 					"contextSupport": true,
 					"signatureInformation": map[string]any{
@@ -147,7 +163,11 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 					},
 				},
 			},
-			"workspace": map[string]any{"configuration": true, "workspaceFolders": true},
+			"workspace": map[string]any{
+				"applyEdit":        true,
+				"configuration":    true,
+				"workspaceFolders": true,
+			},
 		},
 	})
 	if err != nil {
@@ -157,6 +177,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	c.compProv = parseCompletionProvider(initResult)
 	c.renameProv = parseRenameProvider(initResult)
 	c.sigProv = parseSignatureHelpProvider(initResult)
+	c.codeActionProv = parseCodeActionProvider(initResult)
 	c.pullDiag = parseDiagnosticProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.
@@ -167,6 +188,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 func (c *Client) readLoop(r *bufio.Reader) {
 	defer func() {
 		close(c.diags)
+		close(c.applyEdits)
 		c.cmd.Wait()
 		c.log.Close()
 		c.mu.Lock()
@@ -250,6 +272,24 @@ func (c *Client) answerServerRequest(m envelope) {
 		result = items
 	case "eslint/confirmESLintExecution":
 		result = 4 // ConfirmExecutionResult.approved
+	case "workspace/applyEdit":
+		var p struct {
+			Edit json.RawMessage `json:"edit"`
+		}
+		if json.Unmarshal(m.Params, &p) == nil {
+			if we, err := parseWorkspaceEdit(p.Edit); err == nil && len(we.Changes) > 0 {
+				select {
+				case c.applyEdits <- we:
+					result = map[string]any{"applied": true}
+				default:
+					result = map[string]any{"applied": false, "failureReason": "queue full"}
+				}
+			} else {
+				result = map[string]any{"applied": false}
+			}
+		} else {
+			result = map[string]any{"applied": false}
+		}
 	}
 	c.write(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 }

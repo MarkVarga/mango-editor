@@ -195,6 +195,9 @@ func (m *Model) chordKey(stroke string) (cmd tea.Cmd, handled bool) {
 	case stroke == "ctrl+p" || stroke == "p":
 		m.status = ""
 		return m.requestSignatureHelp(true, lsp.SignatureHelpContext{TriggerKind: lsp.SigTriggerInvoked, IsRetrigger: m.sig != nil}), true
+	case stroke == "." || stroke == "a" || stroke == "ctrl+a":
+		m.status = ""
+		return m.requestCodeActions(), true
 	case stroke == "esc":
 		m.status = ""
 	default:

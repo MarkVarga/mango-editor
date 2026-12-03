@@ -1,5 +1,7 @@
 package lsp
 
+import "encoding/json"
+
 // Position is an LSP position; Character counts UTF-16 code units.
 type Position struct {
 	Line      int `json:"line"`
@@ -20,10 +22,13 @@ const (
 
 // Diagnostic is one problem reported by a server.
 type Diagnostic struct {
-	Range    Range  `json:"range"`
-	Severity int    `json:"severity"`
-	Message  string `json:"message"`
-	Source   string `json:"source"`
+	Range           Range           `json:"range"`
+	Severity        int             `json:"severity,omitempty"`
+	Code            json.RawMessage `json:"code,omitempty"`
+	CodeDescription json.RawMessage `json:"codeDescription,omitempty"`
+	Source          string          `json:"source,omitempty"`
+	Message         string          `json:"message"`
+	Data            json.RawMessage `json:"data,omitempty"`
 }
 
 // PublishDiagnosticsParams is the payload of textDocument/publishDiagnostics.

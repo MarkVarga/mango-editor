@@ -107,6 +107,22 @@ func waitDiagnostics(name string, c *lsp.Client) tea.Cmd {
 	}
 }
 
+type applyEditMsg struct {
+	name   string
+	client *lsp.Client
+	edit   lsp.WorkspaceEdit
+}
+
+func waitApplyEdit(name string, c *lsp.Client) tea.Cmd {
+	return func() tea.Msg {
+		we, ok := <-c.ApplyEdits()
+		if !ok {
+			return nil
+		}
+		return applyEditMsg{name: name, client: c, edit: we}
+	}
+}
+
 // pullDiagnostics requests diagnostics via LSP 3.17 textDocument/diagnostic.
 func (lm *lspManager) pullDiagnostics(name string, c *lsp.Client, path string) tea.Cmd {
 	return func() tea.Msg {
@@ -156,7 +172,7 @@ func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		lm.clients[msg.name] = msg.client
 		lm.state[msg.name] = "ready"
-		return waitDiagnostics(msg.name, msg.client), true
+		return tea.Batch(waitDiagnostics(msg.name, msg.client), waitApplyEdit(msg.name, msg.client)), true
 	case diagnosticsMsg:
 		lm.setDiagnostics(msg.name, lsp.Canonical(lsp.URIToPath(msg.params.URI)), msg.params.Diagnostics)
 		if msg.pulled {

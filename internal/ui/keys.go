@@ -39,6 +39,16 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.actions != nil { // the code actions menu is modal: it takes every key
+		chosen, closed := m.actions.key(stroke)
+		if closed {
+			m.actions = nil
+		}
+		if chosen != nil {
+			return m, m.runCodeAction(*chosen)
+		}
+		return m, nil
+	}
 	if m.pick != nil { // the pick list is modal: it takes every key
 		chosen, closed := m.pick.key(stroke)
 		if closed {
@@ -209,6 +219,9 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	}
 	if stroke == "f2" { // rename symbol
 		return m.startRename()
+	}
+	if stroke == "ctrl+." { // code actions / quick fixes
+		return m.requestCodeActions()
 	}
 	b := m.buf
 	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection

@@ -42,6 +42,8 @@ func (m *Model) activate(i int) {
 		m.refSeq++
 		m.renameSeq++
 		m.rename = nil
+		m.actionSeq++
+		m.actions = nil
 		m.endSignature()
 	}
 	m.active, m.tab = i, m.tabs[i]
