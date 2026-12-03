@@ -20,9 +20,10 @@ type tab struct {
 	anchor    buffer.Pos // selection anchor; the cursor is the other end
 	selecting bool
 
-	bufKey     string // lsp.Canonical(buf.Path)
-	lspSynced  bool   // didOpen sent for buf
-	lspVersion int    // last buffer version the server has
+	bufKey     string         // lsp.Canonical(buf.Path)
+	lspSynced  bool           // didOpen sent to primary server for buf
+	lspVersion int            // last buffer version the primary server has
+	auxSynced  map[string]int // auxiliary server name -> last synced buffer version
 }
 
 // activate makes tab i the active one. Out of range (or no tabs) leaves an

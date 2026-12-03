@@ -14,6 +14,7 @@ import (
 
 const (
 	serverStartTimeout = 15 * time.Second
+	pullDiagTimeout    = 10 * time.Second
 	shutdownBudget     = 2 * time.Second
 )
 
@@ -21,13 +22,14 @@ const (
 // the latest diagnostics per file. The maps are only touched from Update;
 // server starts run in tea.Cmd goroutines and coordinate through mu/closed.
 type lspManager struct {
-	root      string
-	resolve   func(lsp.ServerSpec) (string, error)
-	installer serverInstaller // nil: missing servers only get a hint
-	clients   map[string]*lsp.Client
-	state     map[string]string           // server name -> "starting", "ready", ...
-	diags     map[string][]lsp.Diagnostic // lsp.Canonical(path) -> diagnostics
-	failures  map[string]installFailure   // server name -> why its install failed
+	root          string
+	resolve       func(lsp.ServerSpec) (string, error)
+	installer     serverInstaller // nil: missing servers only get a hint
+	clients       map[string]*lsp.Client
+	state         map[string]string                      // server name -> "starting", "ready", ...
+	diags         map[string][]lsp.Diagnostic            // lsp.Canonical(path) -> merged diagnostics
+	diagsByServer map[string]map[string][]lsp.Diagnostic // file key -> server name -> diagnostics
+	failures      map[string]installFailure              // server name -> why its install failed
 
 	ctx      context.Context // cancelled on quit: aborts starts in progress
 	cancel   context.CancelFunc
@@ -39,14 +41,15 @@ type lspManager struct {
 func newLSPManager(root string) *lspManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &lspManager{
-		ctx:      ctx,
-		cancel:   cancel,
-		root:     root,
-		resolve:  lsp.Resolve,
-		clients:  map[string]*lsp.Client{},
-		state:    map[string]string{},
-		diags:    map[string][]lsp.Diagnostic{},
-		failures: map[string]installFailure{},
+		ctx:           ctx,
+		cancel:        cancel,
+		root:          root,
+		resolve:       lsp.Resolve,
+		clients:       map[string]*lsp.Client{},
+		state:         map[string]string{},
+		diags:         map[string][]lsp.Diagnostic{},
+		diagsByServer: map[string]map[string][]lsp.Diagnostic{},
+		failures:      map[string]installFailure{},
 	}
 }
 
@@ -59,6 +62,7 @@ type serverStartedMsg struct {
 type diagnosticsMsg struct {
 	name   string
 	client *lsp.Client
+	pulled bool // true when fetched via textDocument/diagnostic (don't re-arm waitDiagnostics)
 	params lsp.PublishDiagnosticsParams
 }
 
@@ -103,6 +107,46 @@ func waitDiagnostics(name string, c *lsp.Client) tea.Cmd {
 	}
 }
 
+// pullDiagnostics requests diagnostics via LSP 3.17 textDocument/diagnostic.
+func (lm *lspManager) pullDiagnostics(name string, c *lsp.Client, path string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(lm.ctx, pullDiagTimeout)
+		defer cancel()
+		items, err := c.PullDiagnostics(ctx, path)
+		if err != nil {
+			return nil
+		}
+		return diagnosticsMsg{
+			name:   name,
+			client: c,
+			pulled: true,
+			params: lsp.PublishDiagnosticsParams{
+				URI:         lsp.PathToURI(lsp.Canonical(path)),
+				Diagnostics: items,
+			},
+		}
+	}
+}
+
+func (lm *lspManager) setDiagnostics(serverName, fileKey string, list []lsp.Diagnostic) {
+	bySrv := lm.diagsByServer[fileKey]
+	if bySrv == nil {
+		bySrv = map[string][]lsp.Diagnostic{}
+		lm.diagsByServer[fileKey] = bySrv
+	}
+	bySrv[serverName] = list
+	names := make([]string, 0, len(bySrv))
+	for n := range bySrv {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var merged []lsp.Diagnostic
+	for _, n := range names {
+		merged = append(merged, bySrv[n]...)
+	}
+	lm.diags[fileKey] = merged
+}
+
 func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case serverStartedMsg:
@@ -114,7 +158,10 @@ func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 		lm.state[msg.name] = "ready"
 		return waitDiagnostics(msg.name, msg.client), true
 	case diagnosticsMsg:
-		lm.diags[lsp.Canonical(lsp.URIToPath(msg.params.URI))] = msg.params.Diagnostics
+		lm.setDiagnostics(msg.name, lsp.Canonical(lsp.URIToPath(msg.params.URI)), msg.params.Diagnostics)
+		if msg.pulled {
+			return nil, true
+		}
 		return waitDiagnostics(msg.name, msg.client), true
 	case serverInstalledMsg:
 		return lm.handleInstalled(msg), true
@@ -183,83 +230,142 @@ func (m *Model) syncLSP() tea.Cmd {
 }
 
 func (m *Model) syncTab(t *tab) tea.Cmd {
-	spec, ok := lsp.ForFile(t.buf.Path)
-	if !ok {
+	specs := lsp.ServersForFile(t.buf.Path)
+	if len(specs) == 0 {
 		return nil
 	}
-	c := m.lsp.clients[spec.Name]
-	if c == nil {
-		if _, seen := m.lsp.state[spec.Name]; seen {
-			return nil // starting, failed or not installed
-		}
-		exe, err := m.lsp.find(spec)
-		if err != nil {
-			if m.lsp.installer != nil && spec.Mason != "" {
-				m.lsp.state[spec.Name] = stateMissing // the status bar asks
-			} else {
-				m.lsp.state[spec.Name] = "not installed: " + spec.InstallHint
+	var cmds []tea.Cmd
+	for i, spec := range specs {
+		c := m.lsp.clients[spec.Name]
+		if c == nil {
+			if _, seen := m.lsp.state[spec.Name]; seen {
+				continue // starting, failed or not installed
 			}
-			return nil
+			exe, err := m.lsp.find(spec)
+			if err != nil {
+				if i == 0 && m.lsp.installer != nil && spec.Mason != "" {
+					m.lsp.state[spec.Name] = stateMissing // the status bar asks
+				} else {
+					m.lsp.state[spec.Name] = "not installed: " + spec.InstallHint
+				}
+				continue
+			}
+			m.lsp.state[spec.Name] = "starting"
+			cmds = append(cmds, m.lsp.startServer(spec, exe))
+			continue
 		}
-		m.lsp.state[spec.Name] = "starting"
-		return m.lsp.startServer(spec, exe)
+		if c.Exited() {
+			continue
+		}
+		changed := false
+		if i == 0 {
+			switch {
+			case !t.lspSynced:
+				c.DidOpen(t.buf.Path, spec.LanguageID, t.buf.Version, t.buf.Text())
+				t.lspSynced, t.lspVersion = true, t.buf.Version
+				changed = true
+			case t.lspVersion != t.buf.Version:
+				c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
+				t.lspVersion = t.buf.Version
+				changed = true
+			}
+		} else {
+			v, synced := t.auxSynced[spec.Name]
+			switch {
+			case !synced:
+				c.DidOpen(t.buf.Path, spec.LanguageID, t.buf.Version, t.buf.Text())
+				if t.auxSynced == nil {
+					t.auxSynced = map[string]int{}
+				}
+				t.auxSynced[spec.Name] = t.buf.Version
+				changed = true
+			case v != t.buf.Version:
+				c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
+				t.auxSynced[spec.Name] = t.buf.Version
+				changed = true
+			}
+		}
+		if changed && c.SupportsPullDiagnostics() {
+			cmds = append(cmds, m.lsp.pullDiagnostics(spec.Name, c, t.buf.Path))
+		}
 	}
-	if c.Exited() {
-		return nil
-	}
-	switch {
-	case !t.lspSynced:
-		c.DidOpen(t.buf.Path, spec.LanguageID, t.buf.Version, t.buf.Text())
-		t.lspSynced, t.lspVersion = true, t.buf.Version
-	case t.lspVersion != t.buf.Version:
-		c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
-		t.lspVersion = t.buf.Version
-	}
-	return nil
+	return tea.Batch(cmds...)
 }
 
-// closeLSP tells t's server the file was closed and forgets its diagnostics.
+// closeLSP tells t's servers the file was closed and forgets its diagnostics.
 func (m *Model) closeLSP(t *tab) {
 	delete(m.lsp.diags, t.bufKey)
-	spec, ok := lsp.ForFile(t.buf.Path)
-	if !ok || !t.lspSynced {
-		return
-	}
-	if c := m.lsp.clients[spec.Name]; c != nil && !c.Exited() {
-		c.DidClose(t.buf.Path)
+	delete(m.lsp.diagsByServer, t.bufKey)
+	for i, spec := range lsp.ServersForFile(t.buf.Path) {
+		synced := t.lspSynced
+		if i > 0 {
+			_, synced = t.auxSynced[spec.Name]
+		}
+		if !synced {
+			continue
+		}
+		if c := m.lsp.clients[spec.Name]; c != nil && !c.Exited() {
+			c.DidClose(t.buf.Path)
+		}
 	}
 }
 
 func (m *Model) notifySaved() {
-	spec, ok := lsp.ForFile(m.buf.Path)
-	if !ok {
+	specs := lsp.ServersForFile(m.buf.Path)
+	if len(specs) == 0 {
 		return
 	}
-	if c := m.lsp.clients[spec.Name]; c != nil && m.lspSynced && !c.Exited() {
-		m.syncTab(m.tab) // didChange must precede didSave
-		c.DidSave(m.buf.Path)
+	m.syncTab(m.tab) // didChange must precede didSave
+	for i, spec := range specs {
+		synced := m.lspSynced
+		if i > 0 {
+			_, synced = m.auxSynced[spec.Name]
+		}
+		if !synced {
+			continue
+		}
+		if c := m.lsp.clients[spec.Name]; c != nil && !c.Exited() {
+			c.DidSave(m.buf.Path)
+		}
 	}
 }
 
-// serverStatus is the status-bar text for the open buffer's server, fitted
+// serverStatus is the status-bar text for the open buffer's server(s), fitted
 // into width cells.
 func (m Model) serverStatus(width int) string {
 	if m.buf == nil {
 		return ""
 	}
-	spec, ok := lsp.ForFile(m.buf.Path)
-	if !ok {
+	specs := lsp.ServersForFile(m.buf.Path)
+	if len(specs) == 0 {
 		return ""
 	}
+	spec := specs[0]
+	var primary string
 	if st := m.lsp.state[spec.Name]; st == stateMissing {
 		return spec.Name + " is not installed. Ctrl+R install · Esc not now"
 	} else if st == stateFailed {
 		f := m.lsp.failures[spec.Name]
 		return fitFailure(spec.Name, f.reason, shortenHome(f.log), width)
 	} else if st != "" {
-		return spec.Name + ": " + st
+		primary = spec.Name + ": " + st
 	}
-	return ""
+	for _, aux := range specs[1:] {
+		st := m.lsp.state[aux.Name]
+		if st == "starting" || st == "ready" {
+			label := aux.Name
+			if label == "vscode-eslint-language-server" {
+				label = "eslint"
+			}
+			part := label + ": " + st
+			if primary == "" {
+				primary = part
+			} else {
+				primary += " · " + part
+			}
+		}
+	}
+	return primary
 }
 
 type diag struct {

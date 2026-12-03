@@ -787,3 +787,85 @@ func TestGoplsCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestServersForFileIncludesESLint(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		lang string
+	}{
+		{"App.tsx", "typescriptreact"},
+		{"index.ts", "typescript"},
+		{"App.jsx", "javascriptreact"},
+		{"index.js", "javascript"},
+	} {
+		specs := lsp.ServersForFile(tc.file)
+		if len(specs) != 2 {
+			t.Fatalf("%s: got %d servers (%+v), want 2", tc.file, len(specs), specs)
+		}
+		if specs[0].Name != "typescript-language-server" || specs[0].LanguageID != tc.lang {
+			t.Errorf("%s primary: got %+v", tc.file, specs[0])
+		}
+		if specs[1].Name != "vscode-eslint-language-server" || specs[1].LanguageID != tc.lang || specs[1].Mason != "eslint-lsp" {
+			t.Errorf("%s aux: got %+v", tc.file, specs[1])
+		}
+	}
+	if specs := lsp.ServersForFile("main.go"); len(specs) != 1 || specs[0].Name != "gopls" {
+		t.Errorf("main.go: got %+v, want [gopls]", specs)
+	}
+	if specs := lsp.ServersForFile("notes.txt"); len(specs) != 0 {
+		t.Errorf("notes.txt: got %+v, want empty", specs)
+	}
+}
+
+func TestPullDiagnosticsAndESLintConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "cfg.json")
+	t.Setenv(lsptest.EnvVar, "pulldiag")
+	t.Setenv(lsptest.ConfigReplyFile, cfgFile)
+
+	specs := lsp.ServersForFile("App.tsx")
+	eslintSpec := specs[1]
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := lsp.Start(ctx, os.Args[0], eslintSpec, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown(context.Background())
+
+	if !c.SupportsPullDiagnostics() {
+		t.Fatal("expected SupportsPullDiagnostics() == true in pulldiag mode")
+	}
+	path := filepath.Join(dir, "App.tsx")
+	if err := c.DidOpen(path, "typescriptreact", 1, "const x = 1"); err != nil {
+		t.Fatal(err)
+	}
+	items, err := c.PullDiagnostics(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Message != lsptest.PullDiagnosticMessage {
+		t.Fatalf("PullDiagnostics = %+v, want [%q]", items, lsptest.PullDiagnosticMessage)
+	}
+
+	// Verify ESLint workspace/configuration response contains validate="on".
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		raw, err := os.ReadFile(cfgFile)
+		if err == nil && len(raw) > 0 {
+			var cfgs []map[string]any
+			if err := json.Unmarshal(raw, &cfgs); err != nil {
+				t.Fatalf("invalid config json %s: %v", raw, err)
+			}
+			if len(cfgs) != 2 || cfgs[0]["validate"] != "on" {
+				t.Fatalf("unexpected eslint config reply: %s", raw)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("config reply not written to %s", cfgFile)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

@@ -297,3 +297,18 @@ func TestLateServerSyncsAllTabs(t *testing.T) {
 		return len(m.lsp.diags[m.tabs[0].bufKey]) > 0 && len(m.lsp.diags[m.tabs[1].bufKey]) > 0
 	})
 }
+
+func TestTSXStartsESLintAndMergesDiagnostics(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"App.tsx": "export const App = () => <div />;\n"})
+	withFakeServer(t, m, "ok")
+	m, cmd := openViaTree(t, m, "App.tsx")
+	key_ := m.bufKey
+	m = pumpUntil(t, m, cmd, func(m Model) bool {
+		return m.lsp.clients["typescript-language-server"] != nil &&
+			m.lsp.clients["vscode-eslint-language-server"] != nil &&
+			len(m.lsp.diags[key_]) == 2
+	})
+	if st := m.serverStatus(120); !strings.Contains(st, "typescript-language-server: ready") || !strings.Contains(st, "eslint: ready") {
+		t.Fatalf("serverStatus = %q, want both servers ready", st)
+	}
+}

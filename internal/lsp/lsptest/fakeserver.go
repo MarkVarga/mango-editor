@@ -71,6 +71,9 @@ const InitParamsFile = "VSGO_FAKE_LSP_INIT_OUT"
 // DiagnosticMessage is the message of the diagnostic published on didOpen.
 const DiagnosticMessage = "fake: something is wrong"
 
+// PullDiagnosticMessage is the message returned by textDocument/diagnostic in "pulldiag" mode.
+const PullDiagnosticMessage = "fake-pull: lint warning"
+
 // DiagnosticChar is the UTF-16 character offset of that diagnostic on line 0.
 const DiagnosticChar = 4
 
@@ -113,6 +116,9 @@ func run(mode string) {
 			caps := map[string]any{"textDocumentSync": 1}
 			if os.Getenv(CompletionEnvVar) != "none" {
 				caps["completionProvider"] = map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true}
+			}
+			if mode == "pulldiag" {
+				caps["diagnosticProvider"] = map[string]any{"identifier": "fake-pull"}
 			}
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID,
 				"result": map[string]any{"capabilities": caps}})
@@ -157,15 +163,29 @@ func run(mode string) {
 			}
 			json.Unmarshal(m.Params, &p)
 			docs[p.TextDocument.URI] = p.TextDocument.Text
-			send(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
-				"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{{
+			if mode != "pulldiag" {
+				send(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+					"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{{
+						Range: lsp.Range{
+							Start: lsp.Position{Line: 0, Character: DiagnosticChar},
+							End:   lsp.Position{Line: 0, Character: DiagnosticChar + 1},
+						},
+						Severity: lsp.SeverityError,
+						Message:  DiagnosticMessage,
+					}}}})
+			}
+		case m.Method == "textDocument/diagnostic":
+			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{
+				"kind": "full",
+				"items": []lsp.Diagnostic{{
 					Range: lsp.Range{
-						Start: lsp.Position{Line: 0, Character: DiagnosticChar},
-						End:   lsp.Position{Line: 0, Character: DiagnosticChar + 1},
+						Start: lsp.Position{Line: 0, Character: 0},
+						End:   lsp.Position{Line: 0, Character: 1},
 					},
-					Severity: lsp.SeverityError,
-					Message:  DiagnosticMessage,
-				}}}})
+					Severity: lsp.SeverityWarning,
+					Message:  PullDiagnosticMessage,
+				}},
+			}})
 		case m.Method == "textDocument/didClose": // like real servers: clear the file's diagnostics
 			var p struct {
 				TextDocument struct {

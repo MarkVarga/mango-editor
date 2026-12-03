@@ -41,6 +41,9 @@ type Client struct {
 	pending map[int]chan response
 
 	compProv completionProvider // the completionProvider capability, parsed at initialize
+	pullDiag bool               // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
+	rootURI  string
+	rootName string
 
 	diags chan PublishDiagnosticsParams
 	done  chan struct{} // closed after the process has exited
@@ -92,29 +95,33 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		logFile.Close()
 		return nil, err
 	}
+	rootURI := PathToURI(root)
+	rootName := filepath.Base(root)
 	c := &Client{
-		Name:    spec.Name,
-		cmd:     cmd,
-		stdin:   stdin,
-		log:     logFile,
-		pending: map[int]chan response{},
-		diags:   make(chan PublishDiagnosticsParams, diagnosticsBuffer),
-		done:    make(chan struct{}),
-		wake:    make(chan struct{}, 1),
+		Name:     spec.Name,
+		cmd:      cmd,
+		stdin:    stdin,
+		log:      logFile,
+		pending:  map[int]chan response{},
+		rootURI:  rootURI,
+		rootName: rootName,
+		diags:    make(chan PublishDiagnosticsParams, diagnosticsBuffer),
+		done:     make(chan struct{}),
+		wake:     make(chan struct{}, 1),
 	}
 	go c.readLoop(bufio.NewReader(stdout))
 	go c.writeLoop()
 
-	rootURI := PathToURI(root)
 	initResult, err := c.request(ctx, "initialize", map[string]any{
 		"processId": os.Getpid(),
 		"rootUri":   rootURI,
 		"workspaceFolders": []map[string]string{
-			{"uri": rootURI, "name": filepath.Base(root)},
+			{"uri": rootURI, "name": rootName},
 		},
 		"capabilities": map[string]any{
 			"textDocument": map[string]any{
 				"publishDiagnostics": map[string]any{},
+				"diagnostic":         map[string]any{},
 				"definition":         map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
 				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
@@ -137,6 +144,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		return nil, fmt.Errorf("%s initialize: %w", spec.Name, err)
 	}
 	c.compProv = parseCompletionProvider(initResult)
+	c.pullDiag = parseDiagnosticProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.
 	_ = c.notify("initialized", map[string]any{})
@@ -213,14 +221,83 @@ func (c *Client) pushDiagnostics(p PublishDiagnosticsParams) {
 // servers such as gopls wait forever.
 func (c *Client) answerServerRequest(m envelope) {
 	var result any
-	if m.Method == "workspace/configuration" {
+	switch m.Method {
+	case "workspace/configuration":
 		var p struct {
 			Items []json.RawMessage `json:"items"`
 		}
 		json.Unmarshal(m.Params, &p)
-		result = make([]any, len(p.Items))
+		items := make([]any, len(p.Items))
+		if c.Name == "vscode-eslint-language-server" {
+			cfg := c.eslintConfig()
+			for i := range items {
+				items[i] = cfg
+			}
+		}
+		result = items
+	case "eslint/confirmESLintExecution":
+		result = 4 // ConfirmExecutionResult.approved
 	}
 	c.write(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+func (c *Client) eslintConfig() map[string]any {
+	return map[string]any{
+		"validate":       "on",
+		"packageManager": "npm",
+		"useESLintClass": false,
+		"experimental":   map[string]any{"useFlatConfig": false},
+		"codeAction": map[string]any{
+			"disableRuleComment": map[string]any{"enable": true, "location": "separateLine"},
+			"showDocumentation":  map[string]any{"enable": true},
+		},
+		"codeActionOnSave":    map[string]any{"mode": "all"},
+		"format":              false,
+		"quiet":               false,
+		"onIgnoredFiles":      "off",
+		"options":             map[string]any{},
+		"rulesCustomizations": []any{},
+		"run":                 "onType",
+		"problems":            map[string]any{"shortenToSingleLine": false},
+		"nodePath":            nil,
+		"workingDirectory":    map[string]any{"mode": "auto"},
+		"workspaceFolder":     map[string]any{"uri": c.rootURI, "name": c.rootName},
+	}
+}
+
+func parseDiagnosticProvider(initResult json.RawMessage) bool {
+	var r struct {
+		Capabilities struct {
+			DiagnosticProvider json.RawMessage `json:"diagnosticProvider"`
+		} `json:"capabilities"`
+	}
+	if json.Unmarshal(initResult, &r) != nil {
+		return false
+	}
+	raw := string(r.Capabilities.DiagnosticProvider)
+	return raw != "" && raw != "null" && raw != "false"
+}
+
+// SupportsPullDiagnostics reports whether the server advertised
+// capabilities.diagnosticProvider (LSP 3.17 textDocument/diagnostic).
+func (c *Client) SupportsPullDiagnostics() bool { return c.pullDiag }
+
+// PullDiagnostics requests diagnostics for path via textDocument/diagnostic.
+func (c *Client) PullDiagnostics(ctx context.Context, path string) ([]Diagnostic, error) {
+	raw, err := c.request(ctx, "textDocument/diagnostic", map[string]any{
+		"textDocument": map[string]any{"uri": PathToURI(Canonical(path))},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var report struct {
+		Kind  string       `json:"kind"`
+		Items []Diagnostic `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		return nil, err
+	}
+	return report.Items, nil
 }
 
 // outgoing is one queued message. changeURI is set for didChange, whose
