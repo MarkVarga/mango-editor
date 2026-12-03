@@ -40,9 +40,10 @@ type Client struct {
 	nextID  int
 	pending map[int]chan response
 
-	compProv   completionProvider // the completionProvider capability, parsed at initialize
-	renameProv renameProvider     // the renameProvider capability, parsed at initialize
-	pullDiag   bool               // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
+	compProv   completionProvider    // the completionProvider capability, parsed at initialize
+	renameProv renameProvider        // the renameProvider capability, parsed at initialize
+	sigProv    signatureHelpProvider // the signatureHelpProvider capability, parsed at initialize
+	pullDiag   bool                  // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
 	rootURI  string
 	rootName string
 
@@ -126,6 +127,14 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"definition":         map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
 				"rename":             map[string]any{"prepareSupport": true},
+				"signatureHelp": map[string]any{
+					"contextSupport": true,
+					"signatureInformation": map[string]any{
+						"documentationFormat":    []string{"plaintext"},
+						"parameterInformation":   map[string]any{"labelOffsetSupport": true},
+						"activeParameterSupport": true,
+					},
+				},
 				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"synchronization":    map[string]any{"didSave": true},
 				"completion": map[string]any{
@@ -147,6 +156,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	}
 	c.compProv = parseCompletionProvider(initResult)
 	c.renameProv = parseRenameProvider(initResult)
+	c.sigProv = parseSignatureHelpProvider(initResult)
 	c.pullDiag = parseDiagnosticProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.

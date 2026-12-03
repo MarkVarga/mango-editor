@@ -54,6 +54,9 @@ type Model struct {
 	renameSeq     int           // number of the newest rename request
 	renameWant    defRequest    // where the editor was when it was sent
 	rename        *renameBox    // open rename input box; nil when closed
+	sigTimeout    time.Duration // how long signatureHelp waits for the server
+	sigSeq        int           // number of the newest signatureHelp request
+	sig           *signatureBox // open signature help popup; nil when closed
 	comp          *completion   // completion session; nil when none
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
@@ -75,7 +78,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -92,6 +95,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	m = next.(Model)
 	m.validateCompletion()
+	m.validateSignature()
 	if sync := m.syncLSP(); sync != nil {
 		cmd = tea.Batch(cmd, sync)
 	}
@@ -129,6 +133,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case renameMsg:
 		return m, m.applyRename(msg)
+	case signatureMsg:
+		m.applySignatureReply(msg)
+		return m, nil
 	case completionMsg:
 		m.applyCompletionReply(msg)
 		return m, nil
@@ -297,6 +304,7 @@ func (m Model) render() string {
 	}
 	editorLines = m.overlayPick(editorLines, m.editorWidth())
 	editorLines = m.overlayHover(editorLines, m.editorWidth())
+	editorLines = m.overlaySignature(editorLines, m.editorWidth())
 	editorLines = m.overlayCompletion(editorLines, m.editorWidth())
 	editorLines = m.overlayRename(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider

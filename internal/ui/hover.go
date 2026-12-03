@@ -192,6 +192,9 @@ func (m *Model) chordKey(stroke string) (cmd tea.Cmd, handled bool) {
 			return nil, true
 		}
 		return m.requestHover(), true
+	case stroke == "ctrl+p" || stroke == "p":
+		m.status = ""
+		return m.requestSignatureHelp(true, lsp.SignatureHelpContext{TriggerKind: lsp.SigTriggerInvoked, IsRetrigger: m.sig != nil}), true
 	case stroke == "esc":
 		m.status = ""
 	default:

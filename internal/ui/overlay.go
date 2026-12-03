@@ -12,6 +12,16 @@ import (
 // there). Its left edge is cursorCol, moved left to fit. A box wider than w
 // is cut off, so no output line is ever wider than w cells.
 func overlayBox(lines, box []string, w, minRow, cursorRow, cursorCol int) []string {
+	return overlayBoxPos(lines, box, w, minRow, cursorRow, cursorCol, false)
+}
+
+// overlayBoxAbove is like overlayBox but prefers placing the box above
+// cursorRow (falling back to below when there is no room above).
+func overlayBoxAbove(lines, box []string, w, minRow, cursorRow, cursorCol int) []string {
+	return overlayBoxPos(lines, box, w, minRow, cursorRow, cursorCol, true)
+}
+
+func overlayBoxPos(lines, box []string, w, minRow, cursorRow, cursorCol int, preferAbove bool) []string {
 	if len(box) == 0 || w <= 0 {
 		return lines
 	}
@@ -19,9 +29,20 @@ func overlayBox(lines, box []string, w, minRow, cursorRow, cursorCol int) []stri
 	for _, b := range box {
 		bw = max(bw, ansi.StringWidth(b))
 	}
-	at := cursorRow + 1
-	if at+len(box) > len(lines) {
-		at = max(minRow, cursorRow-len(box))
+	var at int
+	if preferAbove {
+		at = cursorRow - len(box)
+		if at < minRow {
+			at = cursorRow + 1
+			if at+len(box) > len(lines) {
+				at = minRow
+			}
+		}
+	} else {
+		at = cursorRow + 1
+		if at+len(box) > len(lines) {
+			at = max(minRow, cursorRow-len(box))
+		}
 	}
 	col := max(0, min(cursorCol, w-bw))
 	out := append([]string(nil), lines...)

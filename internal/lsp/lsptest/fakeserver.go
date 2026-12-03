@@ -68,6 +68,12 @@ const RenameEnvVar = "VSGO_FAKE_RENAME"
 // "range" (bare Range), "default" ({defaultBehavior: true}), "null", "error", "slow".
 const PrepareRenameEnvVar = "VSGO_FAKE_PREPARE_RENAME"
 
+// SigEnvVar selects how textDocument/signatureHelp (and signatureHelpProvider)
+// behaves: "one" (single signature with string params, activeParameter based on
+// comma count on line), "offsets" (label offsets [start, end]), "overloads"
+// (2 signatures), "null" (default), "none" (no signatureHelpProvider), "error", "slow".
+const SigEnvVar = "VSGO_FAKE_SIG"
+
 // CompletionCountFile, when set, names a file the fake server appends one line
 // per completion request ("completion <line>:<char> <triggerKind> [<triggerChar>]") and per
 // didChange ("change <version>") to, in arrival order.
@@ -135,6 +141,12 @@ func run(mode string) {
 				caps["renameProvider"] = true
 			default:
 				caps["renameProvider"] = map[string]any{"prepareProvider": true}
+			}
+			if os.Getenv(SigEnvVar) != "none" {
+				caps["signatureHelpProvider"] = map[string]any{
+					"triggerCharacters":   []string{"(", ","},
+					"retriggerCharacters": []string{","},
+				}
 			}
 			if mode == "pulldiag" {
 				caps["diagnosticProvider"] = map[string]any{"identifier": "fake-pull"}
@@ -224,6 +236,8 @@ func run(mode string) {
 			answerPrepareRename(send, m)
 		case m.Method == "textDocument/rename":
 			answerRename(send, m)
+		case m.Method == "textDocument/signatureHelp":
+			answerSignatureHelp(send, m, docs)
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
@@ -580,6 +594,79 @@ func answerRename(send func(any), m msg) {
 		}
 	case "error":
 		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "rename failed"}})
+		return
+	case "slow":
+		return
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+func answerSignatureHelp(send func(any), m msg, docs map[string]string) {
+	var p struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+		Position lsp.Position `json:"position"`
+	}
+	json.Unmarshal(m.Params, &p)
+	// Count commas before cursor on the current line to simulate activeParameter.
+	activeParam := 0
+	if text, ok := docs[p.TextDocument.URI]; ok {
+		lines := strings.Split(text, "\n")
+		if p.Position.Line >= 0 && p.Position.Line < len(lines) {
+			line := lines[p.Position.Line]
+			n := min(p.Position.Character, len(line))
+			activeParam = strings.Count(line[:n], ",")
+		}
+	}
+	var result any
+	switch os.Getenv(SigEnvVar) {
+	case "one":
+		result = map[string]any{
+			"activeSignature": 0,
+			"activeParameter": activeParam,
+			"signatures": []any{
+				map[string]any{
+					"label":         "add(a int, b string) bool",
+					"documentation": "adds a and b",
+					"parameters": []any{
+						map[string]any{"label": "a int"},
+						map[string]any{"label": "b string"},
+					},
+				},
+			},
+		}
+	case "offsets":
+		result = map[string]any{
+			"activeSignature": 0,
+			"activeParameter": activeParam,
+			"signatures": []any{
+				map[string]any{
+					"label": "fn(x int, y int)",
+					"parameters": []any{
+						map[string]any{"label": []int{3, 8}},
+						map[string]any{"label": []int{10, 15}},
+					},
+				},
+			},
+		}
+	case "overloads":
+		result = map[string]any{
+			"activeSignature": 0,
+			"activeParameter": activeParam,
+			"signatures": []any{
+				map[string]any{
+					"label":      "greet(name string)",
+					"parameters": []any{map[string]any{"label": "name string"}},
+				},
+				map[string]any{
+					"label":      "greet(name string, loud bool)",
+					"parameters": []any{map[string]any{"label": "name string"}, map[string]any{"label": "loud bool"}},
+				},
+			},
+		}
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "sig boom"}})
 		return
 	case "slow":
 		return

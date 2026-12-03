@@ -241,11 +241,20 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	switch stroke {
 	case "ctrl+space", "ctrl+@": // NUL; terminals differ in the name they report
 		cmd = m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
+	case "ctrl+shift+space":
+		cmd = m.requestSignatureHelp(true, lsp.SignatureHelpContext{TriggerKind: lsp.SigTriggerInvoked, IsRetrigger: m.sig != nil})
+	case "alt+up":
+		m.cycleSignature(-1)
+	case "alt+down":
+		m.cycleSignature(1)
 	case "ctrl+a":
 		last := b.LineCount() - 1
 		m.anchor, m.selecting = buffer.Pos{}, true
 		m.cur = buffer.Pos{Line: last, Col: len(b.Line(last))}
 	case "esc":
+		if m.sig != nil {
+			m.endSignature()
+		}
 		m.clearSelection()
 	case "ctrl+c":
 		cmd = m.copySelection()
@@ -321,6 +330,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	}
 	m.scrollToCursor()
 	cmd = tea.Batch(cmd, m.completionAfterKey(typed, stroke == "backspace", hasSel, edited))
+	cmd = tea.Batch(cmd, m.signatureAfterKey(typed, edited))
 	if edited {
 		return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
 	}
