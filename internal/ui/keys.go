@@ -27,6 +27,18 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
+	if m.rename != nil { // the rename input box is modal: it takes every key
+		submit, cancel := m.rename.key(stroke, k.Text)
+		if cancel {
+			m.rename = nil
+			m.status = ""
+			return m, nil
+		}
+		if submit {
+			return m, m.submitRename()
+		}
+		return m, nil
+	}
 	if m.pick != nil { // the pick list is modal: it takes every key
 		chosen, closed := m.pick.key(stroke)
 		if closed {
@@ -194,6 +206,9 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	}
 	if stroke == "shift+f12" { // find references
 		return m.findReferences()
+	}
+	if stroke == "f2" { // rename symbol
+		return m.startRename()
 	}
 	b := m.buf
 	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection

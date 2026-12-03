@@ -56,6 +56,18 @@ const HoverMarkdown = "```go\nfunc F(a int) string\n```\n\nF does **things**."
 // "none" makes the initialize result advertise no completionProvider.
 const CompletionEnvVar = "VSGO_FAKE_COMPLETION"
 
+// RenameEnvVar selects how textDocument/rename (and renameProvider) behaves:
+// "changes" (single-file edits in changes), "docchanges" (two-file edits in
+// documentChanges, touching DefOtherFile), "noprepare" (renameProvider: true,
+// single-file changes), "none" (no renameProvider advertised), "empty" (null),
+// "nonfile" (jdt:// URI), "resourceop" (rename file op), "error", "slow".
+const RenameEnvVar = "VSGO_FAKE_RENAME"
+
+// PrepareRenameEnvVar selects how textDocument/prepareRename is answered:
+// "placeholder" (default when RenameEnvVar is set and not noprepare/none),
+// "range" (bare Range), "default" ({defaultBehavior: true}), "null", "error", "slow".
+const PrepareRenameEnvVar = "VSGO_FAKE_PREPARE_RENAME"
+
 // CompletionCountFile, when set, names a file the fake server appends one line
 // per completion request ("completion <line>:<char> <triggerKind> [<triggerChar>]") and per
 // didChange ("change <version>") to, in arrival order.
@@ -116,6 +128,13 @@ func run(mode string) {
 			caps := map[string]any{"textDocumentSync": 1}
 			if os.Getenv(CompletionEnvVar) != "none" {
 				caps["completionProvider"] = map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true}
+			}
+			switch os.Getenv(RenameEnvVar) {
+			case "none":
+			case "noprepare":
+				caps["renameProvider"] = true
+			default:
+				caps["renameProvider"] = map[string]any{"prepareProvider": true}
 			}
 			if mode == "pulldiag" {
 				caps["diagnosticProvider"] = map[string]any{"identifier": "fake-pull"}
@@ -201,6 +220,10 @@ func run(mode string) {
 			answerReferences(send, m)
 		case m.Method == "textDocument/hover":
 			answerHover(send, m)
+		case m.Method == "textDocument/prepareRename":
+			answerPrepareRename(send, m)
+		case m.Method == "textDocument/rename":
+			answerRename(send, m)
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
@@ -468,6 +491,98 @@ func answerDefinition(send func(any), m msg) {
 		return
 	case "slow":
 		return // never answers
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+func answerPrepareRename(send func(any), m msg) {
+	var p struct {
+		Position lsp.Position `json:"position"`
+	}
+	json.Unmarshal(m.Params, &p)
+	r := lsp.Range{
+		Start: lsp.Position{Line: p.Position.Line, Character: p.Position.Character},
+		End:   lsp.Position{Line: p.Position.Line, Character: p.Position.Character + 3},
+	}
+	var result any
+	switch os.Getenv(PrepareRenameEnvVar) {
+	case "range":
+		result = r
+	case "default":
+		result = map[string]any{"defaultBehavior": true}
+	case "null":
+		result = nil
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "cannot rename here"}})
+		return
+	case "slow":
+		return
+	default:
+		result = map[string]any{"range": r, "placeholder": "foo"}
+	}
+	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+}
+
+func answerRename(send func(any), m msg) {
+	var p struct {
+		TextDocument struct {
+			URI string `json:"uri"`
+		} `json:"textDocument"`
+		Position lsp.Position `json:"position"`
+		NewName  string       `json:"newName"`
+	}
+	json.Unmarshal(m.Params, &p)
+	uri := p.TextDocument.URI
+	other := lsp.PathToURI(filepath.Join(filepath.Dir(lsp.URIToPath(uri)), DefOtherFile))
+	editAt := func(line, start, end int) lsp.TextEdit {
+		return lsp.TextEdit{
+			Range: lsp.Range{
+				Start: lsp.Position{Line: line, Character: start},
+				End:   lsp.Position{Line: line, Character: end},
+			},
+			NewText: p.NewName,
+		}
+	}
+	var result any
+	switch os.Getenv(RenameEnvVar) {
+	case "changes", "noprepare", "":
+		result = map[string]any{
+			"changes": map[string]any{
+				uri: []lsp.TextEdit{editAt(0, 0, 3), editAt(1, 4, 7)},
+			},
+		}
+	case "docchanges":
+		result = map[string]any{
+			"documentChanges": []any{
+				map[string]any{
+					"textDocument": map[string]any{"uri": uri, "version": nil},
+					"edits":        []lsp.TextEdit{editAt(0, 0, 3)},
+				},
+				map[string]any{
+					"textDocument": map[string]any{"uri": other, "version": nil},
+					"edits":        []lsp.TextEdit{editAt(0, 4, 7)},
+				},
+			},
+		}
+	case "empty":
+		result = nil
+	case "nonfile":
+		result = map[string]any{
+			"changes": map[string]any{
+				"jdt://x/y": []lsp.TextEdit{editAt(0, 0, 3)},
+			},
+		}
+	case "resourceop":
+		result = map[string]any{
+			"documentChanges": []any{
+				map[string]any{"kind": "rename", "oldUri": uri, "newUri": other},
+			},
+		}
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "rename failed"}})
+		return
+	case "slow":
+		return
 	}
 	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 }

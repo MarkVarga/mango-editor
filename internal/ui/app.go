@@ -46,11 +46,15 @@ type Model struct {
 	refTimeout   time.Duration // how long Shift+F12 waits for the server
 	refSeq       int           // number of the newest Shift+F12 request
 	refWant      defRequest    // where the editor was when it was sent
-	hoverTimeout time.Duration // how long Ctrl+K Ctrl+I waits for the server
-	hoverSeq     int           // number of the newest hover request
-	hoverWant    defRequest    // where the editor was when it was sent
-	hover        *hoverBox     // open hover box; nil when closed
-	comp         *completion   // completion session; nil when none
+	hoverTimeout  time.Duration // how long Ctrl+K Ctrl+I waits for the server
+	hoverSeq      int           // number of the newest hover request
+	hoverWant     defRequest    // where the editor was when it was sent
+	hover         *hoverBox     // open hover box; nil when closed
+	renameTimeout time.Duration // how long F2 prepare/rename waits for the server
+	renameSeq     int           // number of the newest rename request
+	renameWant    defRequest    // where the editor was when it was sent
+	rename        *renameBox    // open rename input box; nil when closed
+	comp          *completion   // completion session; nil when none
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
@@ -71,7 +75,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -120,6 +124,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case hoverMsg:
 		m.applyHover(msg)
 		return m, nil
+	case prepareRenameMsg:
+		m.applyPrepareRename(msg)
+		return m, nil
+	case renameMsg:
+		return m, m.applyRename(msg)
 	case completionMsg:
 		m.applyCompletionReply(msg)
 		return m, nil
@@ -128,6 +137,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
+		if m.rename != nil {
+			m.rename.insert(msg.Content)
+			return m, nil
+		}
 		if m.pick != nil { // the pick list is modal: a paste closes it like any other key
 			m.pick = nil
 			return m, nil
@@ -142,6 +155,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // never insert clipboard content nobody asked for
 		}
 		m.awaitingPaste = false
+		if m.rename != nil {
+			m.rename.insert(msg.Content)
+			return m, nil
+		}
 		if m.pick != nil {
 			return m, nil
 		}
@@ -281,6 +298,7 @@ func (m Model) render() string {
 	editorLines = m.overlayPick(editorLines, m.editorWidth())
 	editorLines = m.overlayHover(editorLines, m.editorWidth())
 	editorLines = m.overlayCompletion(editorLines, m.editorWidth())
+	editorLines = m.overlayRename(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
 		editorLines[i] = padRight(l, m.editorWidth())
 	}

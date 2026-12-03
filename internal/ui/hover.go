@@ -217,8 +217,9 @@ func (m *Model) requestHover() tea.Cmd {
 		return nil
 	}
 	m.hoverSeq++
-	m.defSeq++ // a pending F12 answer must not land after this
-	m.refSeq++ // nor a references answer
+	m.defSeq++    // a pending F12 answer must not land after this
+	m.refSeq++    // nor a references answer
+	m.renameSeq++ // nor a rename answer
 	m.hoverWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = hoverWaiting
 	seq, path, timeout, parent := m.hoverSeq, m.buf.Path, m.hoverTimeout, m.lsp.ctx

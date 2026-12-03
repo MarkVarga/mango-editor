@@ -84,7 +84,7 @@ var namedKeys = map[string]rune{
 	"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
 	"home": tea.KeyHome, "end": tea.KeyEnd, "pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown,
 	"enter": tea.KeyEnter, "tab": tea.KeyTab, "backspace": tea.KeyBackspace,
-	"delete": tea.KeyDelete, "space": tea.KeySpace, "esc": tea.KeyEscape, "f12": tea.KeyF12,
+	"delete": tea.KeyDelete, "space": tea.KeySpace, "esc": tea.KeyEscape, "f2": tea.KeyF2, "f12": tea.KeyF12,
 }
 
 // key builds a key press from a keystroke such as "ctrl+s", "down" or "a",

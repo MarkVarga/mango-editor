@@ -40,8 +40,9 @@ type Client struct {
 	nextID  int
 	pending map[int]chan response
 
-	compProv completionProvider // the completionProvider capability, parsed at initialize
-	pullDiag bool               // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
+	compProv   completionProvider // the completionProvider capability, parsed at initialize
+	renameProv renameProvider     // the renameProvider capability, parsed at initialize
+	pullDiag   bool               // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
 	rootURI  string
 	rootName string
 
@@ -124,6 +125,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"diagnostic":         map[string]any{},
 				"definition":         map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
+				"rename":             map[string]any{"prepareSupport": true},
 				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"synchronization":    map[string]any{"didSave": true},
 				"completion": map[string]any{
@@ -144,6 +146,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 		return nil, fmt.Errorf("%s initialize: %w", spec.Name, err)
 	}
 	c.compProv = parseCompletionProvider(initResult)
+	c.renameProv = parseRenameProvider(initResult)
 	c.pullDiag = parseDiagnosticProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.

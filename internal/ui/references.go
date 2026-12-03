@@ -49,8 +49,9 @@ func (m *Model) findReferences() tea.Cmd {
 		return nil
 	}
 	m.refSeq++
-	m.defSeq++   // a pending F12 answer must not land after this
-	m.hoverSeq++ // nor a hover answer
+	m.defSeq++    // a pending F12 answer must not land after this
+	m.hoverSeq++  // nor a hover answer
+	m.renameSeq++ // nor a rename answer
 	m.refWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = refWaiting
 	seq, path, timeout, parent := m.refSeq, m.buf.Path, m.refTimeout, m.lsp.ctx
