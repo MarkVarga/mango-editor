@@ -16,7 +16,7 @@ func jumpedToOther(t *testing.T) (Model, string) {
 	t.Helper()
 	m, dir, cmd := defModel(t, "other", nil)
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("down", "f12")},
+		step{when: ready, act: pressAct("down", "ctrl+k", "d")},
 		step{when: func(m Model) bool { return activeName(m) == "other.go" }},
 	)
 	return m, dir
@@ -77,7 +77,7 @@ func TestHistoryCappedAt50(t *testing.T) {
 
 func TestHistoryReopensClosedFile(t *testing.T) {
 	m, _ := jumpedToOther(t)
-	m = press(t, m, "ctrl+pgup", "ctrl+w") // close a.go
+	m = press(t, m, "ctrl+pgup", "ctrl+k", "w") // close a.go
 	if len(m.tabs) != 1 || activeName(m) != "other.go" {
 		t.Fatalf("setup: tabs=%v", tabNames(m))
 	}
@@ -89,7 +89,7 @@ func TestHistoryReopensClosedFile(t *testing.T) {
 
 func TestHistorySkipsUnopenableFile(t *testing.T) {
 	m, dir := jumpedToOther(t)
-	m = press(t, m, "ctrl+pgup", "ctrl+w")
+	m = press(t, m, "ctrl+pgup", "ctrl+k", "w")
 	if err := os.Remove(filepath.Join(dir, "a.go")); err != nil {
 		t.Fatal(err)
 	}

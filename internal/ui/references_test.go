@@ -32,7 +32,7 @@ func hasPick(m Model) bool { return m.pick != nil }
 // delivering it.
 func refReply(t *testing.T, m Model) (Model, referencesMsg) {
 	t.Helper()
-	next, c := m.Update(key("shift+f12"))
+	next, c := chordUpdate(m, "ctrl+k", "r")
 	m = next.(Model)
 	if c == nil {
 		t.Fatalf("no request sent; status=%q", m.status)
@@ -60,7 +60,7 @@ func pickRows(m Model) []string {
 func TestShiftF12OpensList(t *testing.T) {
 	m, _, cmd := refModel(t, "many")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("shift+f12")},
+		step{when: ready, act: pressAct("ctrl+k", "r")},
 		step{when: hasPick},
 	)
 	want := []string{"a.go:1|package a", "a.go:3|func main() {}", "other.go:4|func other() { main() }"}
@@ -79,7 +79,7 @@ func TestShiftF12OpensList(t *testing.T) {
 func TestShiftF12SingleStillLists(t *testing.T) {
 	m, _, cmd := refModel(t, "one")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("shift+f12")},
+		step{when: ready, act: pressAct("ctrl+k", "r")},
 		step{when: hasPick},
 	)
 	if m.pick.title != "1 reference" || len(m.pick.items) != 1 || m.cur != (buffer.Pos{}) || len(m.tabs) != 1 {
@@ -90,7 +90,7 @@ func TestShiftF12SingleStillLists(t *testing.T) {
 func TestShiftF12EnterJumpsWithHistory(t *testing.T) {
 	m, _, cmd := refModel(t, "many")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("shift+f12")},
+		step{when: ready, act: pressAct("ctrl+k", "r")},
 		step{when: hasPick, act: pressAct("down", "down", "enter")},
 		step{when: func(m Model) bool { return activeName(m) == "other.go" }},
 	)
@@ -106,7 +106,7 @@ func TestShiftF12EnterJumpsWithHistory(t *testing.T) {
 func TestShiftF12Preselect(t *testing.T) {
 	m, _, cmd := refModel(t, "many")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("down", "down", "right", "right", "right", "right", "right", "right", "shift+f12")},
+		step{when: ready, act: pressAct("down", "down", "right", "right", "right", "right", "right", "right", "ctrl+k", "r")},
 		step{when: hasPick},
 	)
 	if m.cur != (buffer.Pos{Line: 2, Col: 6}) {
@@ -168,7 +168,7 @@ func TestShiftF12UsesUnsavedText(t *testing.T) {
 			return m, tea.Batch(cmds...)
 		}},
 		step{when: func(m Model) bool { return ready(m) && activeName(m) == "other.go" }, act: pressAct("ctrl+pgup")},
-		step{when: func(m Model) bool { return ready(m) && activeName(m) == "a.go" }, act: pressAct("shift+f12")},
+		step{when: func(m Model) bool { return ready(m) && activeName(m) == "a.go" }, act: pressAct("ctrl+k", "r")},
 		step{when: hasPick},
 	)
 	rows := pickRows(m)
@@ -181,7 +181,7 @@ func TestShiftF12FarAndMissing(t *testing.T) {
 	t.Run("far", func(t *testing.T) {
 		m, _, cmd := refModel(t, "far")
 		m = pumpScript(t, m, cmd,
-			step{when: ready, act: pressAct("shift+f12")},
+			step{when: ready, act: pressAct("ctrl+k", "r")},
 			step{when: hasPick},
 		)
 		if rows := pickRows(m); len(rows) != 1 || rows[0] != "a.go:100|" {
@@ -191,7 +191,7 @@ func TestShiftF12FarAndMissing(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		m, _, cmd := refModel(t, "missing")
 		m = pumpScript(t, m, cmd,
-			step{when: ready, act: pressAct("shift+f12")},
+			step{when: ready, act: pressAct("ctrl+k", "r")},
 			step{when: hasPick},
 		)
 		if rows := pickRows(m); len(rows) != 2 || rows[0] != "a.go:3|func main() {}" || rows[1] != "gone.go:1|" {
@@ -214,7 +214,7 @@ func TestShiftF12Statuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m, _, cmd := refModel(t, tc.mode)
 			m = pumpScript(t, m, cmd,
-				step{when: ready, act: pressAct("shift+f12")},
+				step{when: ready, act: pressAct("ctrl+k", "r")},
 				step{when: func(m Model) bool { return tc.ok(m.status) }},
 			)
 			if m.pick != nil {
@@ -229,7 +229,7 @@ func TestShiftF12Timeout(t *testing.T) {
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m.refTimeout = 50 * time.Millisecond
 	pumpScript(t, m, nil,
-		step{when: func(Model) bool { return true }, act: pressAct("shift+f12")},
+		step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "r")},
 		step{when: func(m Model) bool { return m.status == "references failed: timed out" }},
 	)
 }
@@ -237,7 +237,7 @@ func TestShiftF12Timeout(t *testing.T) {
 func TestShiftF12WaitingStatus(t *testing.T) {
 	m, _, cmd := refModel(t, "slow")
 	m = pumpScript(t, m, cmd, step{when: ready})
-	next, c := m.Update(key("shift+f12"))
+	next, c := chordUpdate(m, "ctrl+k", "r")
 	if c == nil || next.(Model).status != "finding references…" {
 		t.Fatalf("cmd=%v status=%q", c != nil, next.(Model).status)
 	}
@@ -248,7 +248,7 @@ func TestShiftF12NotReady(t *testing.T) {
 	t.Setenv(lsptest.RefEnvVar, "one")
 	withFakeServer(t, m, "slowinit")
 	m, _ = openViaTree(t, m, "a.go") // server still starting
-	next, c := m.Update(key("shift+f12"))
+	next, c := chordUpdate(m, "ctrl+k", "r")
 	if got := next.(Model).status; got != "no references: gopls is not ready" || c != nil {
 		t.Fatalf("status = %q cmd=%v", got, c != nil)
 	}
@@ -257,18 +257,17 @@ func TestShiftF12NotReady(t *testing.T) {
 func TestShiftF12NoServerForFile(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": "x"})
 	m = openFile(t, m, dir, "a.txt")
-	m = press(t, m, "shift+f12")
+	m = press(t, m, "ctrl+k", "r")
 	if m.status != "no language server for this file" {
 		t.Fatalf("status = %q", m.status)
 	}
 }
 
-func TestShiftF12InTreeDoesNothing(t *testing.T) {
-	m, _, cmd := refModel(t, "one")
-	m = pumpScript(t, m, cmd, step{when: ready, act: pressAct("ctrl+b")})
-	next, c := m.Update(key("shift+f12"))
+func TestShiftF12WithoutFileShowsStatus(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"a.go": defSrc})
+	next, c := chordUpdate(m, "ctrl+k", "r")
 	m = next.(Model)
-	if c != nil || m.status != "" || m.pick != nil || m.cur != (buffer.Pos{}) || m.selecting {
+	if c != nil || m.status != "no file open" || m.pick != nil {
 		t.Fatalf("cmd=%v status=%q pick=%v", c != nil, m.status, m.pick != nil)
 	}
 }
@@ -278,7 +277,7 @@ func TestShiftF12StaleReplyIgnored(t *testing.T) {
 		"typed":        {"x"},
 		"deleted":      {"delete"},
 		"cursor moved": {"right"},
-		"second press": {"shift+f12"},
+		"second press": {"ctrl+k", "r"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _, cmd := refModel(t, "many")
@@ -332,7 +331,7 @@ func TestRefsCancelledByF12AndHover(t *testing.T) {
 		m, _, cmd := refModel(t, "many")
 		m = pumpScript(t, m, cmd, step{when: ready})
 		m, reply := refReply(t, m)
-		m = pressNoRun(m, "f12") // the request cmd is never run
+		m = pressNoRun(m, "ctrl+k", "d") // the request cmd is never run
 		next, _ := m.Update(reply)
 		if next.(Model).pick != nil {
 			t.Fatal("a references reply opened a list after F12")
@@ -342,7 +341,7 @@ func TestRefsCancelledByF12AndHover(t *testing.T) {
 		m, _, cmd := refModel(t, "many")
 		m = pumpScript(t, m, cmd, step{when: ready})
 		m, reply := refReply(t, m)
-		m = pressNoRun(m, "ctrl+k", "ctrl+i")
+		m = pressNoRun(m, "ctrl+k", "i")
 		next, _ := m.Update(reply)
 		if next.(Model).pick != nil {
 			t.Fatal("a references reply opened a list after hover")
@@ -363,7 +362,7 @@ func TestRefsCancelledByF12AndHover(t *testing.T) {
 		m, _, cmd := refModel(t, "many")
 		m = pumpScript(t, m, cmd, step{when: ready})
 		m, reply := f12Reply(t, m) // the server answers (2,5)
-		m = pressNoRun(m, "shift+f12")
+		m = pressNoRun(m, "ctrl+k", "r")
 		next, _ := m.Update(reply)
 		if got := next.(Model).cur; got != (buffer.Pos{}) {
 			t.Fatalf("a definition reply jumped after Shift+F12: %v", got)
@@ -373,7 +372,7 @@ func TestRefsCancelledByF12AndHover(t *testing.T) {
 		m, _, cmd := refModel(t, "many")
 		m = pumpScript(t, m, cmd, step{when: ready})
 		m = pressNoRun(m, "ctrl+k")
-		next, c := m.Update(key("ctrl+i"))
+		next, c := m.Update(key("i"))
 		m = next.(Model)
 		ch := make(chan tea.Msg, 1)
 		go func() { ch <- c() }()
@@ -383,7 +382,7 @@ func TestRefsCancelledByF12AndHover(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("no hover reply")
 		}
-		m = pressNoRun(m, "shift+f12")
+		m = pressNoRun(m, "ctrl+k", "r")
 		next, _ = m.Update(reply)
 		if next.(Model).hover != nil {
 			t.Fatal("a hover reply opened a box after Shift+F12")
@@ -394,7 +393,7 @@ func TestRefsCancelledByF12AndHover(t *testing.T) {
 func TestRefsWaitingClearedOnTyping(t *testing.T) {
 	m, _, cmd := refModel(t, "slow")
 	m = pumpScript(t, m, cmd, step{when: ready})
-	m = pressNoRun(m, "shift+f12") // the request cmd is never run
+	m = pressNoRun(m, "ctrl+k", "r") // the request cmd is never run
 	if m.status != refWaiting {
 		t.Fatalf("setup: status = %q", m.status)
 	}
@@ -407,15 +406,15 @@ func TestRefsWaitingClearedOnTyping(t *testing.T) {
 func TestShiftF12ClosesHoverBox(t *testing.T) {
 	for name, more := range map[string][]string{
 		"unfocused box": nil,
-		"focused box":   {"ctrl+k", "ctrl+i"}, // a second press focuses the box
+		"focused box":   {"ctrl+k", "i"}, // a second press focuses the box
 		"chord armed":   {"ctrl+k"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _, cmd := refModel(t, "many")
 			m = pumpScript(t, m, cmd,
-				step{when: ready, act: pressAct("ctrl+k", "ctrl+i")},
+				step{when: ready, act: pressAct("ctrl+k", "i")},
 				step{when: hovered, act: pressAct(more...)},
-				step{when: func(Model) bool { return true }, act: pressAct("shift+f12")},
+				step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "r")},
 				step{when: hasPick},
 			)
 			if m.hover != nil || m.chordArmed {

@@ -28,7 +28,7 @@ func hasRenameBox(m Model) bool { return m.rename != nil }
 func TestF2SingleFileRenameAndUndo(t *testing.T) {
 	m, _, cmd := renameModel(t, "changes", "")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 		step{when: hasRenameBox},
 	)
 	if string(m.rename.text) != "foo" || !m.rename.allSel {
@@ -69,7 +69,7 @@ func TestF2SingleFileRenameAndUndo(t *testing.T) {
 func TestF2MultiFileDocumentChanges(t *testing.T) {
 	m, _, cmd := renameModel(t, "docchanges", "")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 		step{when: hasRenameBox},
 	)
 	for _, ch := range "qux" {
@@ -103,7 +103,7 @@ func TestF2MultiFileDocumentChanges(t *testing.T) {
 func TestF2NoPrepareProviderUsesWordAtCursor(t *testing.T) {
 	m, _, cmd := renameModel(t, "noprepare", "")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 		step{when: hasRenameBox},
 	)
 	if string(m.rename.text) != "foo" || !m.rename.allSel {
@@ -114,7 +114,7 @@ func TestF2NoPrepareProviderUsesWordAtCursor(t *testing.T) {
 func TestF2UnsupportedServer(t *testing.T) {
 	m, _, cmd := renameModel(t, "none", "")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 	)
 	if m.rename != nil || !strings.Contains(m.status, "does not offer it") {
 		t.Fatalf("rename=%v status=%q", m.rename, m.status)
@@ -124,7 +124,7 @@ func TestF2UnsupportedServer(t *testing.T) {
 func TestF2PrepareNullCannotRename(t *testing.T) {
 	m, _, cmd := renameModel(t, "changes", "null")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 		step{when: func(m Model) bool { return strings.Contains(m.status, "cannot rename") }},
 	)
 	if m.rename != nil {
@@ -135,7 +135,7 @@ func TestF2PrepareNullCannotRename(t *testing.T) {
 func TestF2EscCancelsAndPasteInsertsIntoBox(t *testing.T) {
 	m, _, cmd := renameModel(t, "noprepare", "")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 		step{when: hasRenameBox},
 	)
 	// Paste goes into the rename box (newlines stripped), not the buffer.
@@ -187,7 +187,7 @@ func TestF2NonFileAndResourceOpRejected(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			m, _, cmd := renameModel(t, mode, "")
 			m = pumpScript(t, m, cmd,
-				step{when: ready, act: pressAct("f2")},
+				step{when: ready, act: pressAct("ctrl+k", "n")},
 				step{when: hasRenameBox},
 			)
 			next, _ := m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
@@ -206,7 +206,7 @@ func TestF2NonFileAndResourceOpRejected(t *testing.T) {
 func TestF2StaleReplyDroppedAfterMove(t *testing.T) {
 	m, _, cmd := renameModel(t, "changes", "")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 		step{when: hasRenameBox},
 	)
 	next, _ := m.Update(tea.KeyPressMsg{Code: 'z', Text: "z"})
@@ -238,7 +238,7 @@ func TestF2StaleReplyDroppedAfterMove(t *testing.T) {
 func TestF2NarrowTerminalNoPanic(t *testing.T) {
 	m, _, cmd := renameModel(t, "noprepare", "")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f2")},
+		step{when: ready, act: pressAct("ctrl+k", "n")},
 		step{when: hasRenameBox},
 	)
 	for _, w := range []int{10, 20, 40, 80} {

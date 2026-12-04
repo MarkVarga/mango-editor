@@ -23,7 +23,7 @@ func typeStr(m Model, s string) Model {
 func TestFindIncrementalNavigateAndWrap(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": findSrc})
 	m = openFile(t, m, dir, "a.txt")
-	m = press(t, m, "ctrl+f")
+	m = press(t, m, "ctrl+k", "f")
 	if m.find == nil {
 		t.Fatalf("expected find bar open")
 	}
@@ -68,7 +68,7 @@ func TestFindIncrementalNavigateAndWrap(t *testing.T) {
 func TestFindCaseSensitiveToggle(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": findSrc})
 	m = openFile(t, m, dir, "a.txt")
-	m = press(t, m, "ctrl+f")
+	m = press(t, m, "ctrl+k", "f")
 	m = typeStr(m, "foo")
 	if len(m.find.matches) != 3 {
 		t.Fatalf("case-insensitive matches = %d, want 3", len(m.find.matches))
@@ -88,7 +88,7 @@ func TestFindPrefillsFromSelection(t *testing.T) {
 	m.anchor = buffer.Pos{Line: 0, Col: 4}
 	m.cur = buffer.Pos{Line: 0, Col: 7}
 	m.selecting = true
-	m = press(t, m, "ctrl+f")
+	m = press(t, m, "ctrl+k", "f")
 	if string(m.find.query) != "bar" || !m.find.qAllSel || len(m.find.matches) != 1 {
 		t.Fatalf("query=%q allSel=%v matches=%d", string(m.find.query), m.find.qAllSel, len(m.find.matches))
 	}
@@ -97,7 +97,7 @@ func TestFindPrefillsFromSelection(t *testing.T) {
 func TestFindReplaceSingleAndAllWithUndo(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": findSrc})
 	m = openFile(t, m, dir, "a.txt")
-	m = press(t, m, "ctrl+f")
+	m = press(t, m, "ctrl+k", "f")
 	m = typeStr(m, "foo")
 	// Tab opens and focuses the Replace input.
 	m = press(t, m, "tab")
@@ -132,7 +132,7 @@ func TestFindReplaceSingleAndAllWithUndo(t *testing.T) {
 func TestFindPasteInsertsIntoQuery(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": findSrc})
 	m = openFile(t, m, dir, "a.txt")
-	m = press(t, m, "ctrl+f")
+	m = press(t, m, "ctrl+k", "f")
 	next, _ := m.Update(tea.PasteMsg{Content: "baz\n"})
 	m = next.(Model)
 	if string(m.find.query) != "baz" || len(m.find.matches) != 1 || m.buf.Text() != findSrc {
@@ -144,7 +144,7 @@ func TestFindNarrowTerminalNoOverflow(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": findSrc})
 	m = openFile(t, m, dir, "a.txt")
 	m = press(t, m, "ctrl+k")
-	m = press(t, m, "r")
+	m = press(t, m, "h")
 	m = typeStr(m, "foo")
 	for _, w := range []int{10, 20, 40, 80} {
 		next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 10})

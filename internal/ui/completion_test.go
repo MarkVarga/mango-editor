@@ -472,7 +472,7 @@ func sessionFixtureLog(t *testing.T) (Model, string) {
 func TestSessionEndsOnTabSwitchTreeFocusUndo(t *testing.T) {
 	cases := map[string]func(m Model) Model{
 		"tab switch": func(m Model) Model { return update(t, m, key("ctrl+pgdown")) },
-		"tree focus": func(m Model) Model { return update(t, m, key("ctrl+b")) },
+		"tree focus": func(m Model) Model { return press(t, m, "ctrl+k", "b") },
 		"undo":       func(m Model) Model { return update(t, m, key("ctrl+z")) },
 		"paste":      func(m Model) Model { return update(t, m, runes("ab")) },
 		"other line": func(m Model) Model { // Down is the list's own key now: move the cursor directly
@@ -827,9 +827,9 @@ func TestGlobalKeysEndCompletion(t *testing.T) {
 				t.Fatalf("status = %q", m.status)
 			}
 		},
-		"f12": func(t *testing.T, m Model) {
-			if m.status != defWaiting {
-				t.Fatalf("status = %q", m.status)
+		"ctrl+k": func(t *testing.T, m Model) {
+			if !m.chordArmed {
+				t.Fatalf("expected chordArmed")
 			}
 		},
 		"ctrl+pgdown": func(t *testing.T, m Model) {

@@ -67,7 +67,7 @@ func TestSigTriggerOnOpenParenAndCommaAdvancesParam(t *testing.T) {
 func TestSigManualChordAndEscCloses(t *testing.T) {
 	m, _, cmd := sigModel(t, "one")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "ctrl+p")},
+		step{when: ready, act: pressAct("ctrl+k", "s")},
 		step{when: hasSig},
 	)
 	next, _ := m.Update(key("esc"))
@@ -80,7 +80,7 @@ func TestSigManualChordAndEscCloses(t *testing.T) {
 func TestSigOverloadsCycleWithAltUpDown(t *testing.T) {
 	m, _, cmd := sigModel(t, "overloads")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "p")},
+		step{when: ready, act: pressAct("ctrl+k", "s")},
 		step{when: hasSig},
 	)
 	if m.sig.active != 0 || !strings.Contains(viewText(m), "1/2") {
@@ -101,7 +101,7 @@ func TestSigOverloadsCycleWithAltUpDown(t *testing.T) {
 func TestSigOffsetParameterHighlight(t *testing.T) {
 	m, _, cmd := sigModel(t, "offsets")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "p")},
+		step{when: ready, act: pressAct("ctrl+k", "s")},
 		step{when: hasSig},
 	)
 	if v := viewText(m); !strings.Contains(v, "fn(x int, y int)") {
@@ -112,7 +112,7 @@ func TestSigOffsetParameterHighlight(t *testing.T) {
 func TestSigUnsupportedServer(t *testing.T) {
 	m, _, cmd := sigModel(t, "none")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "p")},
+		step{when: ready, act: pressAct("ctrl+k", "s")},
 	)
 	if m.sig != nil || !strings.Contains(m.status, "does not offer it") {
 		t.Fatalf("sig=%v status=%q", m.sig, m.status)
@@ -122,7 +122,7 @@ func TestSigUnsupportedServer(t *testing.T) {
 func TestSigClosesOnLineChange(t *testing.T) {
 	m, _, cmd := sigModel(t, "one")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "p")},
+		step{when: ready, act: pressAct("ctrl+k", "s")},
 		step{when: hasSig},
 	)
 	next, _ := m.Update(key("down"))
@@ -135,7 +135,7 @@ func TestSigClosesOnLineChange(t *testing.T) {
 func TestSigNarrowTerminalNoOverflow(t *testing.T) {
 	m, _, cmd := sigModel(t, "overloads")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "p")},
+		step{when: ready, act: pressAct("ctrl+k", "s")},
 		step{when: hasSig},
 	)
 	for _, w := range []int{10, 20, 40, 80} {

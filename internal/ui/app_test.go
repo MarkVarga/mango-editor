@@ -45,6 +45,22 @@ func newTestModel(t *testing.T, files map[string]string) (Model, string) {
 	return m, dir
 }
 
+// chordUpdate sends strokes in sequence and returns (tea.Model, tea.Cmd) like Model.Update.
+func chordUpdate(m Model, strokes ...string) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+	for _, s := range strokes {
+		next, c := m.Update(key(s))
+		m = next.(Model)
+		if c != nil {
+			cmds = append(cmds, c)
+		}
+	}
+	if len(cmds) == 1 {
+		return m, cmds[0]
+	}
+	return m, tea.Batch(cmds...)
+}
+
 // update applies msg and runs any returned commands that finish quickly,
 // feeding their messages back in (so async work completes in tests).
 func update(t *testing.T, m Model, msg tea.Msg) Model {
@@ -208,11 +224,11 @@ func TestCtrlBTogglesFocus(t *testing.T) {
 	if m.focus != focusTree {
 		t.Fatal("starts on tree")
 	}
-	m = update(t, m, key("ctrl+b"))
+	m = press(t, m, "ctrl+k", "b")
 	if m.focus != focusEditor {
-		t.Fatal("ctrl+b -> editor")
+		t.Fatal("ctrl+k b -> editor")
 	}
-	m = update(t, m, key("ctrl+b"))
+	m = press(t, m, "ctrl+k", "b")
 	if m.focus != focusTree {
 		t.Fatal("ctrl+b -> tree")
 	}

@@ -57,7 +57,7 @@ func TestViewLinesExactWidthWithColor(t *testing.T) {
 	src := "package main\n\n// ő😀 世界\nfunc main() {\n\tx := \"tab\there\"\n}\n" + strings.Repeat("y", 300)
 	m, dir := newTestModel(t, map[string]string{"sub/": "", "main.go": src})
 	m = openFile(t, m, dir, "main.go")
-	for _, k := range []string{"down", "down", "end", "ctrl+b"} {
+	for _, k := range []string{"down", "down", "end", "ctrl+k", "b"} {
 		for i, line := range strings.Split(m.View().Content, "\n") { // with color codes
 			if w := lipgloss.Width(line); w != 80 {
 				t.Fatalf("after %v: line %d is %d cells wide: %q", k, i, w, line)

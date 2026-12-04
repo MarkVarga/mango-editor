@@ -20,7 +20,7 @@ func openManyPick(t *testing.T) Model {
 	t.Helper()
 	m, _, cmd := defModel(t, "many", nil)
 	return pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return m.pick != nil }},
 	)
 }
@@ -116,7 +116,7 @@ func TestPickListKeepsWidthOverWideRunes(t *testing.T) {
 	for _, line1 := range []string{wide, "x" + wide} {
 		m, _, cmd := defModel(t, "many", map[string]string{"a.go": "package a\n" + line1 + "\n" + line1 + "\n", "other.go": otherSrc})
 		m = pumpScript(t, m, cmd,
-			step{when: ready, act: pressAct("f12")},
+			step{when: ready, act: pressAct("ctrl+k", "d")},
 			step{when: func(m Model) bool { return m.pick != nil }},
 		)
 		for i, l := range strings.Split(viewText(m), "\n") {
@@ -146,7 +146,7 @@ func TestPickListCancelsPendingClipboard(t *testing.T) {
 		m = pumpScript(t, m, cmd,
 			step{when: ready, act: func(m Model) (Model, tea.Cmd) {
 				m.awaitingPaste = true
-				return pressAct("f12")(m)
+				return pressAct("ctrl+k", "d")(m)
 			}},
 			step{when: func(m Model) bool { return m.pick != nil }},
 		)

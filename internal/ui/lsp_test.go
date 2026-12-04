@@ -276,7 +276,7 @@ func TestCloseTabSendsDidClose(t *testing.T) {
 	key_ := m.bufKey
 	m = pumpScript(t, m, cmd,
 		step{when: func(m Model) bool { return len(m.lsp.diags[key_]) > 0 }, act: func(m Model) (Model, tea.Cmd) {
-			next, c := m.Update(key("ctrl+w"))
+			next, c := chordUpdate(m, "ctrl+k", "w")
 			return next.(Model), c
 		}},
 		step{when: func(m Model) bool {

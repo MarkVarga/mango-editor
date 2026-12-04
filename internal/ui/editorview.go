@@ -133,7 +133,7 @@ func (m Model) renderEditor(h int) []string {
 		for i := range out {
 			out[i] = strings.Repeat(" ", w)
 		}
-		out[0] = padRight(hintStyle.Render(" Open a file from the tree (Enter). Ctrl+B switches focus."), w)
+		out[0] = padRight(hintStyle.Render(" Open a file from the tree (Enter). Ctrl+K for shortcuts."), w)
 		return out
 	}
 	numW := m.gutterWidth() - 2

@@ -19,7 +19,7 @@ func TestQuickOpenSkipsIgnoredAndFuzzyOpens(t *testing.T) {
 		"node_modules/pkg/app.js":  "ignored\n",
 		".git/HEAD":                "ref: refs/heads/main\n",
 	})
-	m = press(t, m, "ctrl+p")
+	m = press(t, m, "ctrl+k", "p")
 	if m.quick == nil || m.quick.loading {
 		t.Fatalf("quick=%+v (expected loaded)", m.quick)
 	}
@@ -43,7 +43,7 @@ func TestQuickOpenFileWithLine(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{
 		"main.go": "line1\nline2\nline3\nline4\n",
 	})
-	m = press(t, m, "ctrl+p")
+	m = press(t, m, "ctrl+k", "p")
 	m = typeStr(m, "main.go:3")
 	m = press(t, m, "enter")
 	if m.buf == nil || filepath.Base(m.buf.Path) != "main.go" || m.cur != (buffer.Pos{Line: 2, Col: 0}) {
@@ -57,7 +57,7 @@ func TestCtrlGGoToLine(t *testing.T) {
 		"b.txt": "l1\nl2\nl3\nl4\nl5\n",
 	})
 	m = openFile(t, m, dir, "b.txt")
-	m = press(t, m, "ctrl+g")
+	m = press(t, m, "ctrl+k", "g")
 	if m.quick == nil || !m.quick.isGoToLine() || len(m.quick.shown) != 0 {
 		t.Fatalf("ctrl+g quick=%+v", m.quick)
 	}
@@ -73,7 +73,7 @@ func TestCtrlGGoToLine(t *testing.T) {
 
 func TestQuickOpenEscCancels(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{"a.txt": "hi\n"})
-	m = press(t, m, "ctrl+p")
+	m = press(t, m, "ctrl+k", "p")
 	m = press(t, m, "esc")
 	if m.quick != nil || m.buf != nil {
 		t.Fatalf("quick=%v buf=%v", m.quick, m.buf)
@@ -82,7 +82,7 @@ func TestQuickOpenEscCancels(t *testing.T) {
 
 func TestQuickOpenNarrowTerminalNoOverflow(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{"src/very/long/path/component.tsx": "x\n"})
-	m = press(t, m, "ctrl+p")
+	m = press(t, m, "ctrl+k", "p")
 	for _, w := range []int{10, 20, 40, 80} {
 		next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 10})
 		m = next.(Model)

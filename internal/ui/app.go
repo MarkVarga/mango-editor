@@ -67,7 +67,8 @@ type Model struct {
 	lastFindQuery string          // remembered across find sessions
 	lastFindCase  bool
 	quickSeq      int        // number of the newest quick-open scan
-	quick         *quickOpen // open Ctrl+P fuzzy file finder; nil when closed
+	quick         *quickOpen // open Ctrl+K p fuzzy file finder; nil when closed
+	helpOpen      bool       // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
@@ -367,6 +368,8 @@ func (m Model) render() string {
 	editorLines = m.overlayRename(editorLines, m.editorWidth())
 	editorLines = m.overlayFind(editorLines, m.editorWidth())
 	editorLines = m.overlayQuickOpen(editorLines, m.editorWidth())
+	editorLines = m.overlayWhichKey(editorLines, m.editorWidth())
+	editorLines = m.overlayHelp(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
 		editorLines[i] = padRight(l, m.editorWidth())
 	}

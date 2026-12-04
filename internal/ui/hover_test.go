@@ -43,7 +43,7 @@ func pressNoRun(m Model, strokes ...string) Model {
 func TestChordShowsHover(t *testing.T) {
 	m, _, cmd := hoverModel(t, "markdown")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "ctrl+i")},
+		step{when: ready, act: pressAct("ctrl+k", "i")},
 		step{when: hovered},
 	)
 	want := lsp.HoverPart{Kind: "markdown", Value: lsptest.HoverMarkdown}
@@ -55,7 +55,7 @@ func TestChordShowsHover(t *testing.T) {
 func TestChordTabShowsHover(t *testing.T) {
 	m, _, cmd := hoverModel(t, "markdown")
 	pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "tab")},
+		step{when: ready, act: pressAct("ctrl+k", "i")},
 		step{when: hovered},
 	)
 }
@@ -67,7 +67,7 @@ func TestChordTabDoesNotInsert(t *testing.T) {
 			m = pumpScript(t, m, cmd, step{when: ready})
 			before := m.buf.Text()
 			m = pressNoRun(m, pre...)
-			m = pressNoRun(m, "ctrl+k", "tab") // the request cmd is never run
+			m = pressNoRun(m, "ctrl+k", "i") // the request cmd is never run
 			if m.buf.Text() != before || m.buf.Version != 0 {
 				t.Fatalf("text changed: %q", m.buf.Text())
 			}
@@ -113,14 +113,14 @@ func TestChordEscCancels(t *testing.T) {
 func TestChordGlobalKeyDisarmsAndRuns(t *testing.T) {
 	m, _, cmd := hoverModel(t, "slow")
 	m = pumpScript(t, m, cmd, step{when: ready})
-	m = pressNoRun(m, "ctrl+k", "ctrl+b")
-	if m.chordArmed || m.focus != focusTree || m.status != "" {
-		t.Fatalf("armed=%v focus=%v status=%q", m.chordArmed, m.focus, m.status)
+	m = pressNoRun(m, "ctrl+k", "ctrl+s")
+	if m.chordArmed || !strings.Contains(m.status, "saved") {
+		t.Fatalf("armed=%v status=%q", m.chordArmed, m.status)
 	}
 }
 
 func TestIsGlobalKey(t *testing.T) {
-	for _, k := range []string{"ctrl+q", "ctrl+s", "ctrl+w", "ctrl+b", "ctrl+tab", "ctrl+shift+tab", "ctrl+pgdown", "ctrl+pgup", "alt+left", "alt+right", "alt+b", "alt+f", "f12"} {
+	for _, k := range []string{"ctrl+q", "ctrl+s", "ctrl+tab", "ctrl+shift+tab", "ctrl+pgdown", "ctrl+pgup", "alt+left", "alt+right", "alt+b", "alt+f"} {
 		if !isGlobalKey(k) {
 			t.Errorf("%s should be global", k)
 		}
@@ -132,12 +132,12 @@ func TestIsGlobalKey(t *testing.T) {
 	}
 }
 
-func TestCtrlKInTreeDoesNothing(t *testing.T) {
+func TestCtrlKInTreeArmsLeader(t *testing.T) {
 	m, _, cmd := hoverModel(t, "slow")
-	m = pumpScript(t, m, cmd, step{when: ready, act: pressAct("ctrl+b")})
+	m = pumpScript(t, m, cmd, step{when: ready, act: pressAct("ctrl+k", "b")})
 	next, c := m.Update(key("ctrl+k"))
 	m = next.(Model)
-	if c != nil || m.chordArmed || m.status != "" {
+	if c != nil || !m.chordArmed || m.status != chordWaiting {
 		t.Fatalf("armed=%v status=%q", m.chordArmed, m.status)
 	}
 }
@@ -147,7 +147,7 @@ func TestHoverNoInformation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			m, _, cmd := hoverModel(t, mode)
 			m = pumpScript(t, m, cmd,
-				step{when: ready, act: pressAct("ctrl+k", "ctrl+i")},
+				step{when: ready, act: pressAct("ctrl+k", "i")},
 				step{when: func(m Model) bool { return m.status == "no hover information" }},
 			)
 			if m.hover != nil {
@@ -160,7 +160,7 @@ func TestHoverNoInformation(t *testing.T) {
 func TestHoverServerError(t *testing.T) {
 	m, _, cmd := hoverModel(t, "error")
 	pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("ctrl+k", "ctrl+i")},
+		step{when: ready, act: pressAct("ctrl+k", "i")},
 		step{when: func(m Model) bool {
 			return strings.HasPrefix(m.status, "hover failed: ") && strings.Contains(m.status, "boom")
 		}},
@@ -172,7 +172,7 @@ func TestHoverTimeout(t *testing.T) {
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m.hoverTimeout = 300 * time.Millisecond
 	m = pumpScript(t, m, nil,
-		step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "ctrl+i")},
+		step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "i")},
 		step{when: func(m Model) bool { return m.status == "hover failed: timed out" }},
 	)
 	if m.hover != nil {
@@ -184,7 +184,7 @@ func TestHoverTypingNotBlockedWhileWaiting(t *testing.T) {
 	m, _, cmd := hoverModel(t, "slow")
 	m = pumpScript(t, m, cmd, step{when: ready})
 	start := time.Now()
-	m = pressNoRun(m, "ctrl+k", "ctrl+i") // the request cmd is never run: it would block
+	m = pressNoRun(m, "ctrl+k", "i") // the request cmd is never run: it would block
 	next, _ := m.Update(runes("z"))
 	m = next.(Model)
 	if !strings.HasPrefix(m.buf.Text(), "z") || time.Since(start) > 100*time.Millisecond {
@@ -195,7 +195,7 @@ func TestHoverTypingNotBlockedWhileWaiting(t *testing.T) {
 func TestHoverNoServer(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": "x"})
 	m = openFile(t, m, dir, "a.txt")
-	m = press(t, m, "ctrl+k", "ctrl+i")
+	m = press(t, m, "ctrl+k", "i")
 	if m.status != "no language server for this file" {
 		t.Fatalf("status = %q", m.status)
 	}
@@ -206,7 +206,7 @@ func TestHoverNotReady(t *testing.T) {
 	t.Setenv(lsptest.HoverEnvVar, "markdown")
 	withFakeServer(t, m, "slowinit")
 	m, _ = openViaTree(t, m, "a.go") // server still starting
-	m = pressNoRun(m, "ctrl+k", "ctrl+i")
+	m = pressNoRun(m, "ctrl+k", "i")
 	if m.status != "no hover: gopls is not ready" {
 		t.Fatalf("status = %q", m.status)
 	}
@@ -220,7 +220,7 @@ func TestHoverUnsyncedTabNotReady(t *testing.T) {
 	}
 	m = pressNoRun(m, "ctrl+k") // the sync after this key sends didOpen
 	m.lspSynced = false         // so pretend it has not happened yet
-	m = pressNoRun(m, "ctrl+i")
+	m = pressNoRun(m, "i")
 	if m.status != "no hover: gopls is not ready" {
 		t.Fatalf("status = %q", m.status)
 	}
@@ -230,7 +230,7 @@ func TestHoverUnsyncedTabNotReady(t *testing.T) {
 func chordReply(t *testing.T, m Model) (Model, hoverMsg) {
 	t.Helper()
 	next, _ := m.Update(key("ctrl+k"))
-	next, c := next.(Model).Update(key("ctrl+i"))
+	next, c := next.(Model).Update(key("i"))
 	m = next.(Model)
 	ch := make(chan tea.Msg, 1)
 	go func() { ch <- c() }()
@@ -249,8 +249,8 @@ func TestStaleHoverReplyIgnored(t *testing.T) {
 		"deleted":      {"delete"}, // text changes, cursor stays
 		"cursor moved": {"right"},
 		"tab switch":   {"ctrl+pgdown", "ctrl+pgup"},
-		"to the tree":  {"ctrl+b", "ctrl+b"},
-		"F12 after":    {"f12"},
+		"to the tree":  {"ctrl+k", "b", "ctrl+k", "b"},
+		"F12 after":    {"ctrl+k", "d"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, dir, cmd := hoverModel(t, "markdown")
@@ -284,7 +284,7 @@ func TestStaleF12ReplyAfterHoverIgnored(t *testing.T) {
 	m, _, cmd := defModel(t, "one", nil)
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m, reply := f12Reply(t, m)
-	m = pressNoRun(m, "ctrl+k", "ctrl+i") // newer hover request; its cmd is never run
+	m = pressNoRun(m, "ctrl+k", "i") // newer hover request; its cmd is never run
 	next, _ := m.Update(reply)
 	if got := next.(Model).cur; got != (buffer.Pos{}) {
 		t.Fatalf("F12 reply jumped after a newer hover request: %v", got)
@@ -296,14 +296,14 @@ func TestLoadingStatusClearedOnEdit(t *testing.T) {
 		keys    []string
 		waiting string
 	}{
-		"f12":   {[]string{"f12"}, defWaiting},
-		"hover": {[]string{"ctrl+k", "ctrl+i"}, hoverWaiting},
+		"f12":   {[]string{"ctrl+k", "d"}, defWaiting},
+		"hover": {[]string{"ctrl+k", "i"}, hoverWaiting},
 	}
 	moves := map[string][]string{
 		"typing":      {"x"},
 		"deleting":    {"delete"}, // text changes, cursor stays
 		"cursor move": {"right"},
-		"to the tree": {"ctrl+b"},
+		"to the tree": {"ctrl+k", "b"},
 		"other tab":   {"ctrl+pgdown"},
 	}
 	for rname, req := range requests {
@@ -362,7 +362,7 @@ func boxModel(t *testing.T, mode, src string, pre ...string) (Model, string) {
 	withFakeServer(t, m, "ok")
 	m, cmd := openViaTree(t, m, "a.go")
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct(append(append([]string{}, pre...), "ctrl+k", "ctrl+i")...)},
+		step{when: ready, act: pressAct(append(append([]string{}, pre...), "ctrl+k", "i")...)},
 		step{when: hovered},
 	)
 	return m, count
@@ -466,12 +466,12 @@ func TestHoverBoxPlacement(t *testing.T) {
 
 func TestHoverFooterOnlyWhenLong(t *testing.T) {
 	m, _ := boxModel(t, "markdown", defSrc)
-	if v := viewText(m); strings.Contains(v, "Ctrl+K Tab to scroll") || regexp.MustCompile(`\d+-\d+ of \d+`).MatchString(v) {
+	if v := viewText(m); strings.Contains(v, "Ctrl+K i to scroll") || regexp.MustCompile(`\d+-\d+ of \d+`).MatchString(v) {
 		t.Fatalf("footer on a short box:\n%s", v)
 	}
 	m, _ = boxModel(t, "long", defSrc)
 	v := viewText(m)
-	if !strings.Contains(v, "1-12 of 40 · Ctrl+K Tab to scroll") || !strings.Contains(v, "item 12") || strings.Contains(v, "item 13") {
+	if !strings.Contains(v, "1-12 of 40 · Ctrl+K i to scroll") || !strings.Contains(v, "item 12") || strings.Contains(v, "item 13") {
 		t.Fatalf("long box:\n%s", v)
 	}
 }
@@ -507,7 +507,7 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 		t.Fatalf("setup: %d requests", n)
 	}
 	next, _ := m.Update(key("ctrl+k"))
-	next, c := next.(Model).Update(key("ctrl+i"))
+	next, c := next.(Model).Update(key("i"))
 	m = next.(Model)
 	if c != nil || m.hover == nil || !m.hover.focused || m.status != "" {
 		t.Fatalf("focus: cmd=%v hover=%+v status=%q", c != nil, m.hover, m.status)
@@ -515,7 +515,7 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 	if n := countHovers(t, count); n != 1 {
 		t.Fatalf("a second request was sent: %d", n)
 	}
-	if v := viewText(m); strings.Contains(v, "Ctrl+K Tab to scroll") || !strings.Contains(v, "1-12 of 40") {
+	if v := viewText(m); strings.Contains(v, "Ctrl+K i to scroll") || !strings.Contains(v, "1-12 of 40") {
 		t.Fatalf("hint should be gone:\n%s", v)
 	}
 	m = pressNoRun(m, "down")
@@ -547,7 +547,7 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 func TestFocusedOtherKeySwallowed(t *testing.T) {
 	for _, k := range []string{"x", "left", "enter", "tab"} {
 		m, _ := boxModel(t, "long", defSrc, "right")
-		m = pressNoRun(m, "ctrl+k", "ctrl+i", k)
+		m = pressNoRun(m, "ctrl+k", "i", k)
 		if m.hover != nil || m.buf.Text() != defSrc || m.cur != (buffer.Pos{Col: 1}) {
 			t.Fatalf("%s: hover=%v text=%q cur=%v", k, m.hover != nil, m.buf.Text(), m.cur)
 		}
@@ -565,13 +565,10 @@ func TestGlobalKeysWinOverHover(t *testing.T) {
 	}{
 		{"ctrl+s", false, false, "ctrl+s", func(m Model) bool { return strings.HasPrefix(m.status, "saved ") }},
 		{"ctrl+pgdown", false, false, "ctrl+pgdown", func(m Model) bool { return activeName(m) == "other.go" }},
-		{"f12", false, false, "f12", func(m Model) bool { return m.status == defWaiting }},
 		{"alt+left", false, false, "alt+left", func(m Model) bool { return activeName(m) == "other.go" }},
 		{"ctrl+s focused", true, false, "ctrl+s", func(m Model) bool { return strings.HasPrefix(m.status, "saved ") }},
-		{"f12 focused", true, false, "f12", func(m Model) bool { return m.status == defWaiting }},
 		{"alt+left focused", true, false, "alt+left", func(m Model) bool { return activeName(m) == "other.go" }},
 		{"ctrl+s chord armed", false, true, "ctrl+s", func(m Model) bool { return strings.HasPrefix(m.status, "saved ") && !m.chordArmed }},
-		{"f12 chord armed", false, true, "f12", func(m Model) bool { return m.status == defWaiting && !m.chordArmed }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -581,12 +578,12 @@ func TestGlobalKeysWinOverHover(t *testing.T) {
 			}
 			m = press(t, m, "ctrl+pgup") // back to a.go
 			m = pumpScript(t, m, nil,
-				step{when: ready, act: pressAct("ctrl+k", "ctrl+i")},
+				step{when: ready, act: pressAct("ctrl+k", "i")},
 				step{when: hovered},
 			)
 			m.back = []place{{path: otherPath(m)}}
 			if c.focus {
-				m = pressNoRun(m, "ctrl+k", "ctrl+i")
+				m = pressNoRun(m, "ctrl+k", "i")
 				if !m.hover.focused {
 					t.Fatal("setup: not focused")
 				}
@@ -641,7 +638,7 @@ func TestBoxClosesOnTabSwitchAndTreeFocus(t *testing.T) {
 		})
 	}
 	m, _ := boxModel(t, "markdown", defSrc)
-	m = pressNoRun(m, "ctrl+b")
+	m = pressNoRun(m, "ctrl+k", "b")
 	if m.hover != nil {
 		t.Fatal("ctrl+b left the box open")
 	}
@@ -673,7 +670,7 @@ func TestHoverReplyAfterLastTabClosed(t *testing.T) {
 	m, _, cmd := hoverModel(t, "markdown")
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m, reply := chordReply(t, m)
-	m = pressNoRun(m, "ctrl+w") // the only tab closes
+	m = pressNoRun(m, "ctrl+k", "w") // the only tab closes
 	if m.buf != nil {
 		t.Fatal("setup: tab still open")
 	}
@@ -697,7 +694,7 @@ func TestBoxFillKeepsBackground(t *testing.T) {
 
 func TestPasteWithFocusedBoxClosesItOnly(t *testing.T) {
 	m, _ := boxModel(t, "long", defSrc)
-	m = pressNoRun(m, "ctrl+k", "ctrl+i")
+	m = pressNoRun(m, "ctrl+k", "i")
 	if m.hover == nil || !m.hover.focused {
 		t.Fatal("setup: box not focused")
 	}
@@ -707,7 +704,7 @@ func TestPasteWithFocusedBoxClosesItOnly(t *testing.T) {
 		t.Fatalf("paste into a focused box: hover=%v text changed=%v", m.hover != nil, m.buf.Text() != defSrc)
 	}
 	m, _ = boxModel(t, "long", defSrc)
-	m = pressNoRun(m, "ctrl+k", "ctrl+i")
+	m = pressNoRun(m, "ctrl+k", "i")
 	m.awaitingPaste = true
 	next, _ = m.Update(tea.ClipboardMsg{Content: "ZZZ", Selection: 'c'})
 	m = next.(Model)
@@ -776,12 +773,12 @@ func TestHoverWithNoRoomSaysSoAndOpensNothing(t *testing.T) {
 	m = pumpScript(t, m, cmd, step{when: ready})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 4})
 	m = next.(Model)
-	m = pumpScript(t, m, nil, step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "ctrl+i")},
+	m = pumpScript(t, m, nil, step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "i")},
 		step{when: func(m Model) bool { return m.status != hoverWaiting }})
 	if m.hover != nil || m.status != "no room for hover" {
 		t.Fatalf("hover=%v status=%q", m.hover != nil, m.status)
 	}
-	m = pressNoRun(m, "ctrl+k", "ctrl+i") // no invisible focused box may swallow keys
+	m = pressNoRun(m, "ctrl+k", "i") // no invisible focused box may swallow keys
 	m = pressNoRun(m, "x")
 	if !strings.HasPrefix(m.buf.Text(), "x") {
 		t.Fatalf("an invisible box swallowed a key: %.10q", m.buf.Text())

@@ -151,7 +151,7 @@ func TestClosePromptFullyVisibleOverServerStatus(t *testing.T) {
 	m = openFile(t, m, dir, "a.go")
 	m = update(t, m, runes("y"))
 	m.lsp.state["gopls"] = stateMissing // long "not installed. Ctrl+R install · Esc not now" on the right
-	m = press(t, m, "ctrl+w")
+	m = press(t, m, "ctrl+k", "w")
 	lines := strings.Split(viewText(m), "\n")
 	last := lines[len(lines)-1]
 	if !strings.Contains(last, m.status) || m.status == "" {

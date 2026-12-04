@@ -49,7 +49,7 @@ func notWaiting(m Model) bool { return m.status != "looking up definition…" }
 func TestF12JumpsInSameFile(t *testing.T) {
 	m, _, cmd := defModel(t, "one", nil)
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return m.cur == buffer.Pos{Line: 2, Col: 5} }},
 	)
 	if len(m.tabs) != 1 || m.status != "" {
@@ -60,7 +60,7 @@ func TestF12JumpsInSameFile(t *testing.T) {
 func TestF12OpensOtherFileTab(t *testing.T) {
 	m, _, cmd := defModel(t, "other", nil)
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return activeName(m) == "other.go" }},
 	)
 	if m.cur != (buffer.Pos{Line: 3, Col: 1}) || len(m.tabs) != 2 || m.focus != focusEditor {
@@ -71,7 +71,7 @@ func TestF12OpensOtherFileTab(t *testing.T) {
 func TestF12LinkUsesSelectionRange(t *testing.T) {
 	m, _, cmd := defModel(t, "link", nil)
 	pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return m.cur == buffer.Pos{Line: 1, Col: 2} }},
 	)
 }
@@ -79,7 +79,7 @@ func TestF12LinkUsesSelectionRange(t *testing.T) {
 func TestF12NoResult(t *testing.T) {
 	m, _, cmd := defModel(t, "null", nil)
 	pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return m.status == "no definition found" }},
 	)
 }
@@ -87,7 +87,7 @@ func TestF12NoResult(t *testing.T) {
 func TestF12ServerError(t *testing.T) {
 	m, _, cmd := defModel(t, "error", nil)
 	pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool {
 			return strings.HasPrefix(m.status, "definition failed: ") && strings.Contains(m.status, "boom")
 		}},
@@ -97,7 +97,7 @@ func TestF12ServerError(t *testing.T) {
 func TestF12NoServerForFile(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.txt": "x"})
 	m = openFile(t, m, dir, "a.txt")
-	m = press(t, m, "f12")
+	m = press(t, m, "ctrl+k", "d")
 	if m.status != "no language server for this file" {
 		t.Fatalf("status = %q", m.status)
 	}
@@ -108,26 +108,25 @@ func TestF12ServerNotReady(t *testing.T) {
 	t.Setenv(lsptest.DefEnvVar, "one")
 	withFakeServer(t, m, "slowinit")
 	m, _ = openViaTree(t, m, "a.go") // server still starting
-	next, _ := m.Update(key("f12"))
+	next, _ := chordUpdate(m, "ctrl+k", "d")
 	if got := next.(Model).status; got != "no definition: gopls is not ready" {
 		t.Fatalf("status = %q", got)
 	}
 }
 
-func TestF12InTreeDoesNothing(t *testing.T) {
-	m, _, cmd := defModel(t, "one", nil)
-	m = pumpScript(t, m, cmd, step{when: ready, act: pressAct("ctrl+b")})
-	next, c := m.Update(key("f12"))
+func TestCtrlKDWithoutFileShowsStatus(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"a.go": defSrc})
+	next, c := chordUpdate(m, "ctrl+k", "d")
 	m = next.(Model)
-	if c != nil || m.status != "" || m.cur != (buffer.Pos{}) {
-		t.Fatalf("cmd=%v status=%q cur=%v", c != nil, m.status, m.cur)
+	if c != nil || m.status != "no file open" {
+		t.Fatalf("cmd=%v status=%q", c != nil, m.status)
 	}
 }
 
 func TestWaitingStatusShown(t *testing.T) {
 	m, _, cmd := defModel(t, "slow", nil)
 	m = pumpScript(t, m, cmd, step{when: ready})
-	next, c := m.Update(key("f12"))
+	next, c := chordUpdate(m, "ctrl+k", "d")
 	if c == nil || next.(Model).status != "looking up definition…" {
 		t.Fatalf("cmd=%v status=%q", c != nil, next.(Model).status)
 	}
@@ -136,7 +135,7 @@ func TestWaitingStatusShown(t *testing.T) {
 func TestWaitingStatusClearedOnTyping(t *testing.T) {
 	m, _, cmd := defModel(t, "slow", nil)
 	m = pumpScript(t, m, cmd, step{when: ready})
-	next, _ := m.Update(key("f12")) // the request cmd is never run
+	next, _ := chordUpdate(m, "ctrl+k", "d") // the request cmd is never run
 	m = next.(Model)
 	if m.status != defWaiting {
 		t.Fatalf("setup: status = %q", m.status)
@@ -163,7 +162,7 @@ func TestSelfPointingF12NoHistory(t *testing.T) {
 func TestNonFileURIStatus(t *testing.T) {
 	m, _, cmd := defModel(t, "nonfile", nil)
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return m.status == "target is in jdt: (not a file)" }},
 	)
 	if len(m.tabs) != 1 || activeName(m) != "a.go" || m.cur != (buffer.Pos{}) {
@@ -176,7 +175,7 @@ func TestStaleDefinitionReplyIgnored(t *testing.T) {
 		"typed":        {"x"},
 		"deleted":      {"delete"}, // text changes, cursor stays
 		"cursor moved": {"right"},
-		"second F12":   {"f12"},
+		"second F12":   {"ctrl+k", "d"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _, cmd := defModel(t, "one", nil)
@@ -185,7 +184,7 @@ func TestStaleDefinitionReplyIgnored(t *testing.T) {
 				got   bool
 			)
 			m = pumpScript(t, m, cmd, step{when: ready})
-			next, c := m.Update(key("f12"))
+			next, c := chordUpdate(m, "ctrl+k", "d")
 			m = next.(Model)
 			ch := make(chan tea.Msg, 1)
 			go func() { ch <- c() }()
@@ -222,7 +221,7 @@ func TestJumpReusesTabForDifferentSpelling(t *testing.T) {
 	}
 	m, _, cmd := defModel(t, "upper", nil)
 	m = pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return m.cur.Line == 1 }},
 	)
 	if len(m.tabs) != 1 {
@@ -233,7 +232,7 @@ func TestJumpReusesTabForDifferentSpelling(t *testing.T) {
 func TestJumpClampsPosition(t *testing.T) {
 	m, _, cmd := defModel(t, "far", nil)
 	pumpScript(t, m, cmd,
-		step{when: ready, act: pressAct("f12")},
+		step{when: ready, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return notWaiting(m) && m.cur.Line == m.buf.LineCount()-1 }},
 	)
 }
@@ -242,7 +241,7 @@ func TestTypingNotBlockedWhileWaiting(t *testing.T) {
 	m, _, cmd := defModel(t, "slow", nil)
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m.defTimeout = 300 * time.Millisecond
-	next, _ := m.Update(key("f12")) // the request cmd is never run: it would block
+	next, _ := chordUpdate(m, "ctrl+k", "d") // the request cmd is never run: it would block
 	m = next.(Model)
 	start := time.Now()
 	next, _ = m.Update(runes("z"))
@@ -257,7 +256,7 @@ func TestDefinitionTimeout(t *testing.T) {
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m.defTimeout = 300 * time.Millisecond
 	m = pumpScript(t, m, nil,
-		step{when: func(Model) bool { return true }, act: pressAct("f12")},
+		step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "d")},
 		step{when: func(m Model) bool { return m.status == "definition failed: timed out" }},
 	)
 }
@@ -265,7 +264,7 @@ func TestDefinitionTimeout(t *testing.T) {
 // f12Reply presses F12 and returns the server's reply without delivering it.
 func f12Reply(t *testing.T, m Model) (Model, definitionMsg) {
 	t.Helper()
-	next, c := m.Update(key("f12"))
+	next, c := chordUpdate(m, "ctrl+k", "d")
 	m = next.(Model)
 	ch := make(chan tea.Msg, 1)
 	go func() { ch <- c() }()
@@ -297,7 +296,7 @@ func TestReplyWhileInTreeIgnored(t *testing.T) {
 	m, _, cmd := defModel(t, "one", nil)
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m, reply := f12Reply(t, m)
-	m = press(t, m, "ctrl+b")
+	m = press(t, m, "ctrl+k", "b")
 	next, _ := m.Update(reply)
 	m = next.(Model)
 	if m.focus != focusTree || m.cur != (buffer.Pos{}) {

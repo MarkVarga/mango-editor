@@ -27,6 +27,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
+	if m.helpOpen { // full shortcuts modal: any key closes it
+		m.helpOpen = false
+		return m, nil
+	}
 	if m.quick != nil { // Quick Open is modal: it takes every key
 		m.handleQuickOpenKey(stroke, k.Text)
 		return m, nil
@@ -69,7 +73,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.hover != nil && m.hover.focused && !isGlobalKey(stroke) { // modal, like the pick list
+	if m.hover != nil && m.hover.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" { // modal, like the pick list
 		m.focusedHoverKey(stroke)
 		return m, nil
 	}
@@ -129,16 +133,6 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+pgup", "ctrl+shift+tab":
 		m.nextTab(-1)
 		return m, nil
-	case "ctrl+w":
-		if m.buf == nil {
-			return m, nil
-		}
-		if m.buf.Dirty {
-			m.closeArmed = true
-			m.status = closePrompt
-			return m, nil
-		}
-		return m, m.closeTab(m.active)
 	case "ctrl+s":
 		m.save()
 		return m, nil
@@ -157,23 +151,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if stroke == "ctrl+r" {
 			return m, nil
 		}
-	case "ctrl+k": // chord start; only in the editor
-		if m.focus == focusEditor && m.buf != nil {
-			m.chordArmed = true
-			m.status = chordWaiting
-		}
-		return m, nil
-	case "ctrl+b":
-		if m.focus == focusTree {
-			m.focus = focusEditor
-		} else {
-			m.focus = focusTree
-		}
-		return m, nil
-	case "ctrl+p":
-		return m, m.openQuickOpen()
-	case "ctrl+g": // Go to Line in active file
-		m.openGoToLine()
+	case "ctrl+k": // Which-Key leader: works globally (tree and editor)
+		m.chordArmed = true
+		m.status = chordWaiting
 		return m, nil
 	}
 	if m.focus == focusTree {
@@ -224,26 +204,6 @@ func (m *Model) treeKey(stroke string) {
 
 func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if m.buf == nil {
-		return nil
-	}
-	if stroke == "f12" {
-		return m.gotoDefinition()
-	}
-	if stroke == "shift+f12" { // find references
-		return m.findReferences()
-	}
-	if stroke == "f2" { // rename symbol
-		return m.startRename()
-	}
-	if stroke == "ctrl+." { // code actions / quick fixes
-		return m.requestCodeActions()
-	}
-	if stroke == "ctrl+f" { // in-file find
-		m.openFind(false)
-		return nil
-	}
-	if stroke == "alt+h" { // in-file find & replace
-		m.openFind(true)
 		return nil
 	}
 	if m.snip != nil && m.snip.tab == m.tab {
@@ -298,8 +258,6 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	switch stroke {
 	case "ctrl+space", "ctrl+@": // NUL; terminals differ in the name they report
 		cmd = m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
-	case "ctrl+shift+space":
-		cmd = m.requestSignatureHelp(true, lsp.SignatureHelpContext{TriggerKind: lsp.SigTriggerInvoked, IsRetrigger: m.sig != nil})
 	case "alt+up":
 		m.cycleSignature(-1)
 	case "alt+down":

@@ -175,11 +175,11 @@ func TestCtrlTabSwitches(t *testing.T) {
 func TestCtrlWClosesCleanTabActivatesLeft(t *testing.T) {
 	m, _ := threeTabs(t)
 	m = press(t, m, "ctrl+pgup") // b
-	m = press(t, m, "ctrl+w")
+	m = press(t, m, "ctrl+k", "w")
 	if got := strings.Join(tabNames(m), ","); got != "a,c" || activeName(m) != "a" {
 		t.Fatalf("tabs=%s active=%s", got, activeName(m))
 	}
-	m = press(t, m, "ctrl+w") // closing the first: the new first becomes active
+	m = press(t, m, "ctrl+k", "w") // closing the first: the new first becomes active
 	if activeName(m) != "c" || len(m.tabs) != 1 {
 		t.Fatalf("tabs=%v active=%s", tabNames(m), activeName(m))
 	}
@@ -188,7 +188,7 @@ func TestCtrlWClosesCleanTabActivatesLeft(t *testing.T) {
 func TestCloseLastTabShowsEmptyEditor(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a": "1"})
 	m = openFile(t, m, dir, "a")
-	m = press(t, m, "ctrl+w")
+	m = press(t, m, "ctrl+k", "w")
 	if len(m.tabs) != 0 || m.buf != nil {
 		t.Fatalf("tabs=%v", tabNames(m))
 	}
@@ -200,7 +200,7 @@ func TestCloseLastTabShowsEmptyEditor(t *testing.T) {
 func TestCtrlWDirtyArmsPrompt(t *testing.T) {
 	m, _ := threeTabs(t)
 	m = update(t, m, runes("x"))
-	m = press(t, m, "ctrl+w")
+	m = press(t, m, "ctrl+k", "w")
 	want := "unsaved changes: Ctrl+S save and close · Ctrl+W discard · Esc cancel" // spec copy, shortened to fit 80 columns
 	if m.status != want || len(m.tabs) != 3 || !m.closeArmed {
 		t.Fatalf("status=%q tabs=%v", m.status, tabNames(m))
@@ -210,7 +210,7 @@ func TestCtrlWDirtyArmsPrompt(t *testing.T) {
 func TestCtrlWTwiceDiscards(t *testing.T) {
 	m, dir := threeTabs(t)
 	m = update(t, m, runes("x"))
-	m = press(t, m, "ctrl+w", "ctrl+w")
+	m = press(t, m, "ctrl+k", "w", "ctrl+w")
 	if len(m.tabs) != 2 || activeName(m) != "b" {
 		t.Fatalf("tabs=%v active=%s", tabNames(m), activeName(m))
 	}
@@ -222,7 +222,7 @@ func TestCtrlWTwiceDiscards(t *testing.T) {
 func TestCtrlSInPromptSavesAndCloses(t *testing.T) {
 	m, dir := threeTabs(t)
 	m = update(t, m, runes("x"))
-	m = press(t, m, "ctrl+w", "ctrl+s")
+	m = press(t, m, "ctrl+k", "w", "ctrl+s")
 	if len(m.tabs) != 2 || m.closeArmed {
 		t.Fatalf("tabs=%v armed=%v", tabNames(m), m.closeArmed)
 	}
@@ -238,7 +238,7 @@ func TestCtrlSInPromptKeepsTabWhenSaveFails(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(dir, "s")); err != nil {
 		t.Fatal(err)
 	}
-	m = press(t, m, "ctrl+w", "ctrl+s")
+	m = press(t, m, "ctrl+k", "w", "ctrl+s")
 	if len(m.tabs) != 1 || !strings.HasPrefix(m.status, "save failed") {
 		t.Fatalf("tabs=%v status=%q", tabNames(m), m.status)
 	}
@@ -250,11 +250,11 @@ func TestCtrlSInPromptKeepsTabWhenSaveFails(t *testing.T) {
 func TestEscCancelsClosePrompt(t *testing.T) {
 	m, _ := threeTabs(t)
 	m = update(t, m, runes("x"))
-	m = press(t, m, "ctrl+w", "esc")
+	m = press(t, m, "ctrl+k", "w", "esc")
 	if len(m.tabs) != 3 || m.closeArmed || m.status == closePrompt {
 		t.Fatalf("tabs=%v armed=%v status=%q", tabNames(m), m.closeArmed, m.status)
 	}
-	m = press(t, m, "ctrl+w")
+	m = press(t, m, "ctrl+k", "w")
 	if !m.closeArmed || len(m.tabs) != 3 {
 		t.Fatal("ctrl+w after esc should arm again, not close")
 	}
@@ -263,7 +263,7 @@ func TestEscCancelsClosePrompt(t *testing.T) {
 func TestOtherKeyCancelsClosePrompt(t *testing.T) {
 	m, _ := threeTabs(t)
 	m = update(t, m, runes("x"))
-	m = press(t, m, "ctrl+w")
+	m = press(t, m, "ctrl+k", "w")
 	m = update(t, m, runes("q"))
 	if len(m.tabs) != 3 || m.closeArmed || m.buf.Text() != "xq3" {
 		t.Fatalf("tabs=%v armed=%v text=%q", tabNames(m), m.closeArmed, m.buf.Text())
@@ -297,7 +297,7 @@ func TestQuitCountsDirtyTabs(t *testing.T) {
 
 func TestTabKeysWorkFromTree(t *testing.T) {
 	m, _ := threeTabs(t)
-	m = press(t, m, "ctrl+b")
+	m = press(t, m, "ctrl+k", "b")
 	if m.focus != focusTree {
 		t.Fatal("setup: focus")
 	}
@@ -305,7 +305,7 @@ func TestTabKeysWorkFromTree(t *testing.T) {
 	if activeName(m) != "a" {
 		t.Fatalf("pgdown from tree: %s", activeName(m))
 	}
-	m = press(t, m, "ctrl+w")
+	m = press(t, m, "ctrl+k", "w")
 	if len(m.tabs) != 2 {
 		t.Fatalf("ctrl+w from tree: %v", tabNames(m))
 	}
