@@ -1,0 +1,48 @@
+# Mango Editor (`mg`) — Release & Feature Roadmap
+
+## Workflow (Gitflow)
+- Every feature, fix, or docs update lives on its own branch (`feat/<name>`, `fix/<name>`, `docs/<name>`).
+- Verify before merging: `go test ./...`, `go vet ./...`, 6-platform `CGO_ENABLED=0` cross-compile (`linux`, `darwin`, `windows` × `amd64`, `arm64`), and test `./mg` in a real terminal.
+- Merge into `main` with `--no-ff`, delete the merged branch, and tag releases (`vX.Y.Z`) on `main`.
+
+---
+
+## `v0.2.0` — Core IDE & Editing Fundamentals *(current)*
+- [x] **Core editing**: UTF-8 buffer, CRLF/LF preservation, smart undo/redo + atomic edits, selection, word jump/delete, copy/cut/paste (with in-editor + OSC 52 fallback), auto-indent & pair splitting, multi-line `Tab`/`Shift+Tab`, toggle line comment (`Ctrl+K c`), `Ctrl+X` delete line (without clobbering clipboard).
+- [x] **Navigation & Search**: Tabs, Quick Open (`Ctrl+K p`, `:line`), Go to Line (`Ctrl+K g`), in-file Find & Replace (`Ctrl+K f` / `Ctrl+K h`), Project-wide Search (`Ctrl+K /`) with live preview.
+- [x] **File Tree**: lazy expand/collapse, create file (`a`), create folder (`A`), rename (`r`/`F2`, syncs open tabs & LSP), delete (`d`/`Del`, confirmation + dirty-tab warning).
+- [x] **LSP & IntelliSense**: multi-server per file (e.g. `tsserver` + `eslint` pull diagnostics), automatic Mason server install, completion + snippet tabstops, hover (`Ctrl+K i`, 2× focus to scroll), go-to-definition (`Ctrl+K d`) + history (`Alt+←/→`), find references (`Ctrl+K r`), rename symbol (`Ctrl+K n`), code actions (`Ctrl+K a`), signature help (`Ctrl+K s`).
+- [x] **Discoverability**: declarative `Ctrl+K` Which-Key popup and `Ctrl+K ?` shortcuts modal.
+
+---
+
+## `v0.3.0` — Daily-Driver Essentials *(target: reliable daily coding)*
+- [ ] **External file change detection & atomic save**: detect files modified on disk outside `mg` (reload clean buffers, warn before overwriting dirty ones); write via temp file + rename so crashes never corrupt files.
+- [ ] **LSP Formatting (`textDocument/formatting`)**: format document (`Ctrl+K =`) and optional format-on-save.
+- [ ] **Diagnostics navigation**: jump to next/previous diagnostic and open a workspace/file diagnostics list.
+- [ ] **Config file** (`~/.config/mango/config.json` or `.toml`): tab width, format-on-save, theme, custom LSP server overrides, hidden files.
+- [ ] **CLI ergonomics**: `mg file.go`, `mg file.go:42` (open a file directly without requiring a directory), and `mg --version`.
+
+---
+
+## `v0.4.0` — Workspace Power & Ergonomics
+- [ ] **Split panes**: vertical/horizontal splits for side-by-side editing.
+- [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
+- [ ] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''`.
+- [ ] **Git gutter signs**: added/modified/deleted line indicators against `HEAD`.
+- [ ] **Built-in snippets**: TS/TSX/React, Go, and optional VS Code snippet JSON loading merged into completion.
+
+---
+
+## `v0.9.0` (Release Candidate) — Hardening & Polish
+- [ ] Large-file performance (smooth editing on 10k+ line files, viewport-scoped highlighting).
+- [ ] Sticky visual column on `Up`/`Down`, wide-rune edge cases, and deferred polish items in `docs/superpowers/`.
+- [ ] Real-terminal soak testing across Linux, macOS, Windows Terminal, and Termux.
+- [ ] Packaging: `README.md`, install instructions (`go install`), and automated 6-platform release builds.
+
+---
+
+## `v1.0.0` — Stable Daily-Driver Release
+- Zero known data-loss bugs (atomic save, external-modification guard, unsaved-change protection everywhere).
+- Stable `Ctrl+K` keymap and stable config schema (SemVer compatibility promise for `1.x`).
+- Prebuilt binaries for Linux, macOS, and Windows (`amd64` + `arm64`).
