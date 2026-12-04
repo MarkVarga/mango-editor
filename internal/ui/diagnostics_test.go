@@ -5,57 +5,66 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/lsp"
 )
 
-func TestJumpNextAndPrevDiagnosticWrapsAndRecordsHistory(t *testing.T) {
+func TestDiagTransientNavigationWrapsPopupAndHistory(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{
 		"a.go": "line0\nline1\nline2\nline3\n",
 	})
 	m = openFile(t, m, dir, "a.go")
 	m.cur = buffer.Pos{Line: 0, Col: 0}
 
-	// Empty diagnostics.
-	m = press(t, m, "ctrl+k", "]")
-	if !strings.Contains(m.status, "no diagnostics") {
-		t.Fatalf("expected no diagnostics status, got %q", m.status)
-	}
-
 	// Add 3 diagnostics out of order to verify sorting.
 	m.lsp.diags[m.bufKey] = []lsp.Diagnostic{
 		{Range: lsp.Range{Start: lsp.Position{Line: 3, Character: 2}}, Severity: lsp.SeverityWarning, Message: "warn3"},
-		{Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 4}}, Severity: lsp.SeverityError, Message: "err1\nsecond line"},
+		{Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 4}}, Severity: lsp.SeverityError, Message: "err1\nsecond line detail"},
 		{Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 1}}, Severity: lsp.SeverityInfo, Message: "info2"},
 	}
 
-	// Next from (0,0) -> (1,4).
-	m = press(t, m, "ctrl+k", "]")
-	if m.cur != (buffer.Pos{Line: 1, Col: 4}) {
-		t.Fatalf("1st next: cur = %+v, want {1 4}", m.cur)
+	// Ctrl+K e enters transient mode, jumps to nearest diagnostic (1,4), shows floating popup + transient Which-Key bar.
+	m = press(t, m, "ctrl+k", "e")
+	if !m.diagMode || m.diagPop == nil {
+		t.Fatalf("expected diagMode and diagPop, got mode=%v pop=%v", m.diagMode, m.diagPop)
 	}
-	if !strings.Contains(m.status, "[1/3] [E] err1") {
-		t.Fatalf("status = %q", m.status)
+	if m.cur != (buffer.Pos{Line: 1, Col: 4}) {
+		t.Fatalf("entry cur = %+v, want {1 4}", m.cur)
+	}
+	v := viewText(m)
+	if !strings.Contains(v, "Next diagnostic") || !strings.Contains(v, "Previous diagnostic") {
+		t.Fatalf("transient bar missing n/p options:\n%s", v)
+	}
+	if !strings.Contains(v, "err1") || !strings.Contains(v, "second line detail") {
+		t.Fatalf("floating popup missing full multiline diagnostic:\n%s", v)
 	}
 
-	// Next -> (2,1) -> (3,2) -> wraps to (1,4).
-	m = press(t, m, "ctrl+k", "]")
+	// 'n' -> (2,1) -> 'n' -> (3,2) -> 'n' wraps to (1,4).
+	m = press(t, m, "n")
 	if m.cur != (buffer.Pos{Line: 2, Col: 1}) {
-		t.Fatalf("2nd next: cur = %+v, want {2 1}", m.cur)
+		t.Fatalf("1st n: cur = %+v, want {2 1}", m.cur)
 	}
-	m = press(t, m, "ctrl+k", "]")
+	m = press(t, m, "n")
 	if m.cur != (buffer.Pos{Line: 3, Col: 2}) {
-		t.Fatalf("3rd next: cur = %+v, want {3 2}", m.cur)
+		t.Fatalf("2nd n: cur = %+v, want {3 2}", m.cur)
 	}
-	m = press(t, m, "ctrl+k", "]")
+	m = press(t, m, "n")
 	if m.cur != (buffer.Pos{Line: 1, Col: 4}) {
-		t.Fatalf("wrap next: cur = %+v, want {1 4}", m.cur)
+		t.Fatalf("wrap n: cur = %+v, want {1 4}", m.cur)
 	}
 
-	// Prev from (1,4) wraps to (3,2).
-	m = press(t, m, "ctrl+k", "[")
+	// 'p' wraps back to (3,2).
+	m = press(t, m, "p")
 	if m.cur != (buffer.Pos{Line: 3, Col: 2}) {
-		t.Fatalf("wrap prev: cur = %+v, want {3 2}", m.cur)
+		t.Fatalf("wrap p: cur = %+v, want {3 2}", m.cur)
+	}
+
+	// Esc exits transient mode and closes popup.
+	m = press(t, m, "esc")
+	if m.diagMode || m.diagPop != nil {
+		t.Fatalf("Esc should exit transient mode: mode=%v pop=%v", m.diagMode, m.diagPop)
 	}
 
 	// Alt+Left jumps back to (1,4) via navigation history.
@@ -65,11 +74,12 @@ func TestJumpNextAndPrevDiagnosticWrapsAndRecordsHistory(t *testing.T) {
 	}
 }
 
-func TestDiagnosticsListCrossFilePreselectAndJump(t *testing.T) {
+func TestProjectDiagnosticsPalettePreviewAndJump(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{
 		"a.go": "aa0\naa1\naa2\n",
-		"b.go": "bb0\nbb1\n",
+		"b.go": "package b\nfunc bad() { return 1 }\n",
 	})
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 26})
 	m = openFile(t, m, dir, "a.go")
 	m.cur = buffer.Pos{Line: 1, Col: 2}
 
@@ -80,27 +90,41 @@ func TestDiagnosticsListCrossFilePreselectAndJump(t *testing.T) {
 		{Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 1}}, Severity: lsp.SeverityError, Message: "later\x1b[31m!"},
 	}
 	m.lsp.diags[bKey] = []lsp.Diagnostic{
-		{Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 2}}, Severity: lsp.SeverityError, Message: "in b"},
+		{Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 13}, End: lsp.Position{Line: 1, Character: 21}}, Severity: lsp.SeverityError, Message: "too many return values"},
 	}
 
-	// Open diagnostics list (Ctrl+K e): active file a.go first, preselect index 1 (line 2 >= cursor line 1).
-	m = press(t, m, "ctrl+k", "e")
-	if m.pick == nil || len(m.pick.items) != 3 {
-		t.Fatalf("expected 3 items in diagnostics list, got %+v", m.pick)
+	// Open Project Diagnostics via Ctrl+K E (Shift+E).
+	m = press(t, m, "ctrl+k")
+	m = update(t, m, tea.KeyPressMsg{Code: 'E', Text: "E", Mod: tea.ModShift})
+	if m.diagList == nil || len(m.diagList.items) != 3 {
+		t.Fatalf("expected 3 items in project diagnostics, got %+v", m.diagList)
 	}
-	if m.pick.sel != 1 {
-		t.Fatalf("sel = %d, want 1 (nearest at/after cursor)", m.pick.sel)
+	if m.diagList.sel != 1 {
+		t.Fatalf("sel = %d, want 1 (nearest at/after cursor)", m.diagList.sel)
 	}
-	if strings.Contains(m.pick.items[1].code, "\x1b") {
-		t.Fatalf("control escape leaked into diagnostic label: %q", m.pick.items[1].code)
+	if strings.Contains(m.diagList.items[1].msg, "\x1b") {
+		t.Fatalf("control escape leaked into diagnostic msg: %q", m.diagList.items[1].msg)
 	}
 
-	// Move down to b.go's diagnostic (index 2) and press Enter -> opens b.go at (1,2).
-	m = press(t, m, "down", "enter")
-	if m.pick != nil {
-		t.Fatal("pick list should close on enter")
+	// Move down to b.go's diagnostic (index 2) and verify live code preview is shown.
+	m = press(t, m, "down")
+	v := viewText(m)
+	if !strings.Contains(v, "Project Diagnostics (3 in 2 files)") {
+		t.Fatalf("missing project diagnostics title:\n%s", v)
 	}
-	if !lsp.SamePath(m.buf.Path, bPath) || m.cur != (buffer.Pos{Line: 1, Col: 2}) {
-		t.Fatalf("jumped to path=%q cur=%+v, want %q {1 2}", m.buf.Path, m.cur, bPath)
+	if !strings.Contains(v, "func bad() { return 1 }") || !strings.Contains(v, "too many return values") {
+		t.Fatalf("missing code preview or error detail:\n%s", v)
+	}
+
+	// Press Enter -> opens b.go at (1,13) and displays floating diagnostic popup.
+	m = press(t, m, "enter")
+	if m.diagList != nil {
+		t.Fatal("palette should close on enter")
+	}
+	if !lsp.SamePath(m.buf.Path, bPath) || m.cur != (buffer.Pos{Line: 1, Col: 13}) {
+		t.Fatalf("jumped to path=%q cur=%+v, want %q {1 13}", m.buf.Path, m.cur, bPath)
+	}
+	if m.diagPop == nil {
+		t.Fatal("expected floating diagnostic popup after jumping from palette")
 	}
 }

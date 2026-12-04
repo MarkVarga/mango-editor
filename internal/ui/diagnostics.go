@@ -3,18 +3,70 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"unicode"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/lsp"
 )
 
+const (
+	diagPopupMaxRows = 10
+	diagPopupMaxW    = 78
+	diagListMaxRows  = 8
+	diagListMaxW     = 78
+)
+
+var (
+	diagErrBadge  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("203"))
+	diagWarnBadge = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220"))
+	diagInfoBadge = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("111"))
+	diagHintBadge = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+)
+
 type fileDiag struct {
 	pos      buffer.Pos
+	endCol   int
+	severity int
+	msg      string // first-line sanitized summary
+	fullMsg  string // full sanitized multi-line message
+}
+
+// diagPopup is a hover-style floating box displaying full diagnostic details
+// for the cursor line.
+type diagPopup struct {
+	tab   *tab
+	line  int
+	items []fileDiag
+	index int // 1-based index in file (0 = not indexed)
+	total int // total diagnostics in file
+	top   int // vertical scroll offset
+}
+
+// diagEntry is one diagnostic in the project-wide diagnostics palette (Ctrl+K E).
+type diagEntry struct {
+	rel      string
+	full     string
+	line     int // 0-based
+	col      int // rune col
+	endCol   int // rune col
 	severity int
 	msg      string
+	fullMsg  string
+	preview  []previewLine
+}
+
+// diagPalette is the project-wide diagnostics modal (Ctrl+K E) with live
+// context preview, matching the Project Search (Ctrl+K /) layout.
+type diagPalette struct {
+	items     []diagEntry
+	fileCount int
+	sel, top  int
 }
 
 func severityTag(sev int) string {
@@ -32,11 +84,43 @@ func severityTag(sev int) string {
 	}
 }
 
+func severityName(sev int) string {
+	switch sev {
+	case lsp.SeverityError:
+		return "Error"
+	case lsp.SeverityWarning:
+		return "Warning"
+	case lsp.SeverityInfo:
+		return "Info"
+	case lsp.SeverityHint:
+		return "Hint"
+	default:
+		return "Diagnostic"
+	}
+}
+
+func renderSeverityBadge(sev int, label string) string {
+	switch sev {
+	case lsp.SeverityError:
+		return diagErrBadge.Render(label)
+	case lsp.SeverityWarning:
+		return diagWarnBadge.Render(label)
+	case lsp.SeverityInfo:
+		return diagInfoBadge.Render(label)
+	default:
+		return diagHintBadge.Render(label)
+	}
+}
+
 func cleanDiagLine(msg string) string {
 	first, _, _ := strings.Cut(msg, "\n")
-	first = strings.TrimSpace(first)
+	return sanitizeSingleLine(first)
+}
+
+func sanitizeSingleLine(s string) string {
+	s = strings.TrimSpace(s)
 	var sb strings.Builder
-	for _, r := range first {
+	for _, r := range s {
 		if r == '\t' {
 			sb.WriteByte(' ')
 		} else if !unicode.IsControl(r) && !isInvisible(r) {
@@ -44,6 +128,79 @@ func cleanDiagLine(msg string) string {
 		}
 	}
 	return sb.String()
+}
+
+func cleanDiagMultiline(msg string) string {
+	msg = strings.ReplaceAll(msg, "\r\n", "\n")
+	msg = strings.ReplaceAll(msg, "\r", "\n")
+	rawLines := strings.Split(msg, "\n")
+	out := make([]string, 0, len(rawLines))
+	for _, l := range rawLines {
+		var sb strings.Builder
+		for _, r := range l {
+			if r == '\t' {
+				sb.WriteString("  ")
+			} else if !unicode.IsControl(r) && !isInvisible(r) {
+				sb.WriteRune(r)
+			}
+		}
+		out = append(out, strings.TrimRight(sb.String(), " "))
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+// wrapDiagText word-wraps s into lines of at most width cells, preserving
+// explicit newlines.
+func wrapDiagText(s string, width int) []string {
+	if width < 1 {
+		return nil
+	}
+	var out []string
+	for _, para := range strings.Split(s, "\n") {
+		if para == "" {
+			out = append(out, "")
+			continue
+		}
+		words := strings.Fields(para)
+		if len(words) == 0 {
+			out = append(out, "")
+			continue
+		}
+		// Preserve leading indentation (up to 4 spaces) for indented sub-lines.
+		lead := 0
+		for lead < len(para) && lead < 4 && para[lead] == ' ' {
+			lead++
+		}
+		cur := strings.Repeat(" ", lead)
+		for i, w := range words {
+			add := w
+			if i > 0 {
+				add = " " + w
+			}
+			if ansi.StringWidth(cur)+ansi.StringWidth(add) <= width {
+				cur += add
+				continue
+			}
+			if strings.TrimSpace(cur) != "" {
+				out = append(out, cur)
+				cur = strings.Repeat(" ", lead)
+			}
+			// Hard-break a single word wider than width.
+			for ansi.StringWidth(w) > width {
+				part := ansi.Truncate(w, width, "")
+				if part == "" {
+					break
+				}
+				out = append(out, part)
+				w = w[len(part):]
+			}
+			cur += w
+		}
+		if cur != "" {
+			out = append(out, cur)
+		}
+	}
+	return out
 }
 
 func sortedFileDiags(b *buffer.Buffer, ds []lsp.Diagnostic) []fileDiag {
@@ -54,10 +211,21 @@ func sortedFileDiags(b *buffer.Buffer, ds []lsp.Diagnostic) []fileDiag {
 	for _, d := range ds {
 		line := max(0, min(d.Range.Start.Line, b.LineCount()-1))
 		col := lsp.UTF16ToRuneCol(b.Line(line), max(0, d.Range.Start.Character))
+		endCol := col + 1
+		if d.Range.End.Line == d.Range.Start.Line {
+			ec := lsp.UTF16ToRuneCol(b.Line(line), max(0, d.Range.End.Character))
+			if ec > col {
+				endCol = ec
+			}
+		} else {
+			endCol = len(b.Line(line))
+		}
 		out = append(out, fileDiag{
 			pos:      buffer.Pos{Line: line, Col: col},
+			endCol:   endCol,
 			severity: d.Severity,
 			msg:      cleanDiagLine(d.Message),
+			fullMsg:  cleanDiagMultiline(d.Message),
 		})
 	}
 	slices.SortStableFunc(out, func(a, b fileDiag) int {
@@ -72,14 +240,69 @@ func sortedFileDiags(b *buffer.Buffer, ds []lsp.Diagnostic) []fileDiag {
 	return out
 }
 
+// enterDiagTransient enters the Emacs/Spacemacs-style File Errors transient
+// state (Ctrl+K e), keeping a bottom Which-Key bar with n (next) / p (prev)
+// and displaying the diagnostic at the cursor in a floating popup.
+func (m *Model) enterDiagTransient() {
+	if m.buf == nil {
+		return
+	}
+	m.focus = focusEditor
+	m.hover = nil
+	m.pick = nil
+	m.endCompletion()
+	m.endSignature()
+	m.diagMode = true
+	m.status = ""
+
+	ds := sortedFileDiags(m.buf, m.lsp.diags[m.bufKey])
+	if len(ds) == 0 {
+		m.diagPop = nil
+		return
+	}
+	// If the cursor is already on a line with diagnostics, show them right away;
+	// otherwise jump to the nearest diagnostic at or after the cursor.
+	for i, d := range ds {
+		if d.pos.Line == m.cur.Line {
+			m.openDiagPopupForLine(ds, i)
+			return
+		}
+	}
+	m.jumpDiagnostic(1)
+}
+
+func (m *Model) exitDiagTransient() {
+	m.diagMode = false
+	m.diagPop = nil
+}
+
+func (m *Model) openDiagPopupForLine(ds []fileDiag, focusIdx int) {
+	line := ds[focusIdx].pos.Line
+	var onLine []fileDiag
+	for _, d := range ds {
+		if d.pos.Line == line {
+			onLine = append(onLine, d)
+		}
+	}
+	m.diagPop = &diagPopup{
+		tab:   m.tab,
+		line:  line,
+		items: onLine,
+		index: focusIdx + 1,
+		total: len(ds),
+	}
+}
+
 // jumpDiagnostic moves the cursor to the next (delta > 0) or previous
-// (delta < 0) diagnostic in the active file, wrapping around the ends.
+// (delta < 0) diagnostic in the active file, wrapping around the ends, and
+// displays its floating diagnostic popup.
 func (m *Model) jumpDiagnostic(delta int) {
 	if m.buf == nil {
 		return
 	}
 	ds := sortedFileDiags(m.buf, m.lsp.diags[m.bufKey])
 	if len(ds) == 0 {
+		m.diagPop = nil
 		m.status = "no diagnostics in file"
 		return
 	}
@@ -117,17 +340,207 @@ func (m *Model) jumpDiagnostic(delta int) {
 	m.cur = m.buf.Clamp(target.pos)
 	m.buf.BreakUndoGroup()
 	m.scrollToCursor()
-	m.status = fmt.Sprintf("[%d/%d] %s %s", idx+1, len(ds), severityTag(target.severity), target.msg)
+	m.openDiagPopupForLine(ds, idx)
 }
 
-// openDiagnosticsList opens a pick list of all known diagnostics across open
-// and reported files (active file first), preselecting the nearest diagnostic
-// at or after the cursor.
-func (m *Model) openDiagnosticsList() {
-	// Map canonical file key -> display path (prefer open tab paths).
+// handleDiagTransientKey handles keystrokes while the File Errors transient
+// state (Ctrl+K e) is active. handled == false means transient mode exited and
+// the caller should dispatch the key normally.
+func (m *Model) handleDiagTransientKey(stroke, text string) bool {
+	if !m.diagMode {
+		return false
+	}
+	switch {
+	case stroke == "n" || text == "n":
+		m.jumpDiagnostic(1)
+		return true
+	case stroke == "p" || text == "p":
+		m.jumpDiagnostic(-1)
+		return true
+	case stroke == "E" || stroke == "shift+e" || text == "E":
+		m.exitDiagTransient()
+		m.openDiagPalette()
+		return true
+	case stroke == "esc" || stroke == "q" || text == "q":
+		m.exitDiagTransient()
+		return true
+	case stroke == "up" || stroke == "down" || stroke == "pgup" || stroke == "pgdown":
+		if m.diagPop != nil {
+			m.scrollDiagPopup(stroke)
+			return true
+		}
+	}
+	// Any other key exits transient mode and runs normally.
+	m.exitDiagTransient()
+	return false
+}
+
+func (m *Model) scrollDiagPopup(stroke string) {
+	if m.diagPop == nil {
+		return
+	}
+	content := m.diagPop.contentLines(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
+	rows := max(1, min(diagPopupMaxRows, len(content)))
+	switch stroke {
+	case "up":
+		m.diagPop.top--
+	case "down":
+		m.diagPop.top++
+	case "pgup":
+		m.diagPop.top -= rows
+	case "pgdown":
+		m.diagPop.top += rows
+	}
+	m.diagPop.top = max(0, min(m.diagPop.top, max(0, len(content)-rows)))
+}
+
+func (p *diagPopup) contentLines(inner int) []string {
+	var out []string
+	for i, d := range p.items {
+		if i > 0 {
+			out = append(out, "")
+		}
+		header := renderSeverityBadge(d.severity, "["+severityName(d.severity)+"]")
+		out = append(out, " "+header)
+		wrapped := wrapDiagText(d.fullMsg, max(1, inner-2))
+		for _, w := range wrapped {
+			out = append(out, " "+w)
+		}
+	}
+	return out
+}
+
+func (p *diagPopup) lines(editorW, room int) []string {
+	if room < 3 || editorW < 12 || len(p.items) == 0 {
+		return nil
+	}
+	maxInner := max(1, min(diagPopupMaxW, editorW-2))
+	content := p.contentLines(maxInner)
+	if len(content) == 0 {
+		return nil
+	}
+	rows := max(1, min(diagPopupMaxRows, min(room-2, len(content))))
+	top := max(0, min(p.top, max(0, len(content)-rows)))
+
+	title := " Diagnostic "
+	if p.total > 0 {
+		title = fmt.Sprintf(" Diagnostic %d/%d ", p.index, p.total)
+	}
+	foot := ""
+	if len(content) > rows {
+		foot = fmt.Sprintf(" %d-%d of %d · ↑/↓ scroll ", top+1, top+rows, len(content))
+	}
+
+	inner := max(ansi.StringWidth(title), ansi.StringWidth(foot))
+	for _, l := range content {
+		inner = max(inner, ansi.StringWidth(l)+1)
+	}
+	inner = max(1, min(inner, maxInner))
+
+	tTrunc := ansi.Truncate(title, inner, "")
+	out := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	for _, l := range content[top : top+rows] {
+		out = append(out, pickBoxStyle.Render("│")+boxFill(l, inner)+pickBoxStyle.Render("│"))
+	}
+	fTrunc := ansi.Truncate(foot, inner, "")
+	out = append(out, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	return out
+}
+
+// overlayDiagPopup draws the hover-style diagnostic popup near the cursor line.
+func (m Model) overlayDiagPopup(lines []string, w int) []string {
+	if m.diagPop == nil || m.buf == nil || m.diagPop.tab != m.tab {
+		return lines
+	}
+	bar := 0
+	if len(m.tabs) > 0 {
+		bar = 1
+	}
+	// Reserve space for the bottom transient Which-Key bar if active.
+	usable := len(lines)
+	if m.diagMode {
+		usable = max(bar+1, len(lines)-4)
+	}
+	row := bar + m.cur.Line - m.top
+	below := max(0, usable-row-1)
+	above := max(0, row-bar)
+	room := max(below, above)
+	col := m.gutterWidth() + visualCol(m.buf.Line(m.cur.Line), m.cur.Col) - m.lft
+	box := m.diagPop.lines(w, room)
+	if len(box) == 0 {
+		return lines
+	}
+	// Draw within the usable slice so we don't collide with the bottom transient bar.
+	sub := overlayBox(lines[:usable], box, w, bar, row, col)
+	out := append([]string(nil), sub...)
+	out = append(out, lines[usable:]...)
+	return out
+}
+
+// overlayDiagTransient draws the Spacemacs-style transient Which-Key bar at
+// the bottom of the editor while m.diagMode is active.
+func (m Model) overlayDiagTransient(lines []string, w int) []string {
+	if !m.diagMode || w < 12 || len(lines) < 4 {
+		return lines
+	}
+	inner := max(1, w-2)
+	ds := sortedFileDiags(m.buf, m.lsp.diags[m.bufKey])
+	title := fmt.Sprintf(" File Errors (%d) ", len(ds))
+	if m.diagPop != nil && m.diagPop.total > 0 {
+		title = fmt.Sprintf(" File Errors (%d/%d) ", m.diagPop.index, m.diagPop.total)
+	}
+	foot := " ↑/↓ scroll · E project diagnostics · Esc / q exit "
+
+	opt1 := " " + wkKeyStyle.Render("n") + "  Next diagnostic"
+	opt2 := " " + wkKeyStyle.Render("p") + "  Previous diagnostic"
+	var body []string
+	if inner >= 46 {
+		pad := max(2, 24-ansi.StringWidth(opt1))
+		body = append(body, opt1+strings.Repeat(" ", pad)+opt2)
+	} else {
+		body = append(body, opt1, opt2)
+	}
+
+	tTrunc := ansi.Truncate(title, inner, "")
+	box := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	for _, b := range body {
+		box = append(box, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
+	}
+	fTrunc := ansi.Truncate(foot, inner, "")
+	box = append(box, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+
+	out := append([]string(nil), lines...)
+	startRow := max(0, len(out)-len(box))
+	for i, b := range box {
+		r := startRow + i
+		if r >= 0 && r < len(out) {
+			out[r] = padRight(ansi.Truncate(b, w, ""), w)
+		}
+	}
+	return out
+}
+
+// --- Project-wide Diagnostics Palette (Ctrl+K E) ---
+
+func (m *Model) openDiagPalette() {
+	m.hover = nil
+	m.pick = nil
+	m.actions = nil
+	m.rename = nil
+	m.find = nil
+	m.quick = nil
+	m.search = nil
+	m.diagMode = false
+	m.diagPop = nil
+	m.endCompletion()
+	m.endSignature()
+	m.awaitingPaste = false
+
 	pathByKey := map[string]string{}
+	bufByKey := map[string]*buffer.Buffer{}
 	for _, t := range m.tabs {
 		pathByKey[t.bufKey] = t.buf.Path
+		bufByKey[t.bufKey] = t.buf
 	}
 
 	var keys []string
@@ -141,7 +554,7 @@ func (m *Model) openDiagnosticsList() {
 		}
 	}
 	if len(keys) == 0 {
-		m.status = "no diagnostics"
+		m.status = "no project diagnostics"
 		return
 	}
 
@@ -159,14 +572,15 @@ func (m *Model) openDiagnosticsList() {
 		return cmp.Compare(m.relPath(pathByKey[a]), m.relPath(pathByKey[b]))
 	})
 
-	var locs []lsp.Location
-	var msgs []string
+	var items []diagEntry
 	sel := 0
 	foundSel := false
 
 	for _, k := range keys {
-		p := pathByKey[k]
-		uri := lsp.PathToURI(p)
+		fullPath := pathByKey[k]
+		rel := m.relPath(fullPath)
+		fileLines := loadPreviewSource(bufByKey[k], fullPath)
+
 		ds := append([]lsp.Diagnostic(nil), m.lsp.diags[k]...)
 		slices.SortStableFunc(ds, func(a, b lsp.Diagnostic) int {
 			if a.Range.Start.Line != b.Range.Start.Line {
@@ -177,24 +591,279 @@ func (m *Model) openDiagnosticsList() {
 			}
 			return cmp.Compare(a.Severity, b.Severity)
 		})
+
 		for _, d := range ds {
+			line := max(0, d.Range.Start.Line)
+			if len(fileLines) > 0 && line >= len(fileLines) {
+				line = len(fileLines) - 1
+			}
+			col := max(0, d.Range.Start.Character)
+			endCol := col + 1
+			if line < len(fileLines) {
+				rs := []rune(fileLines[line])
+				col = lsp.UTF16ToRuneCol(rs, col)
+				if d.Range.End.Line == d.Range.Start.Line {
+					ec := lsp.UTF16ToRuneCol(rs, max(0, d.Range.End.Character))
+					if ec > col {
+						endCol = ec
+					} else {
+						endCol = min(len(rs), col+1)
+					}
+				} else {
+					endCol = len(rs)
+				}
+			}
 			if !foundSel && k == activeKey && m.buf != nil {
-				line := max(0, min(d.Range.Start.Line, m.buf.LineCount()-1))
-				col := lsp.UTF16ToRuneCol(m.buf.Line(line), max(0, d.Range.Start.Character))
-				pos := buffer.Pos{Line: line, Col: col}
-				if !buffer.Less(pos, m.cur) {
-					sel = len(locs)
+				if !buffer.Less(buffer.Pos{Line: line, Col: col}, m.cur) {
+					sel = len(items)
 					foundSel = true
 				}
 			}
-			locs = append(locs, lsp.Location{URI: uri, Range: d.Range})
-			msgs = append(msgs, severityTag(d.Severity)+" "+cleanDiagLine(d.Message))
+			items = append(items, diagEntry{
+				rel:      rel,
+				full:     fullPath,
+				line:     line,
+				col:      col,
+				endCol:   endCol,
+				severity: d.Severity,
+				msg:      cleanDiagLine(d.Message),
+				fullMsg:  cleanDiagMultiline(d.Message),
+				preview:  buildDiagPreview(fileLines, line, col, endCol),
+			})
 		}
 	}
 
-	m.awaitingPaste = false
-	m.hover = nil
-	m.endCompletion()
-	m.pick = newPickList("diagnostic", locs, msgs, sel)
-	m.fitPick()
+	m.diagList = &diagPalette{
+		items:     items,
+		fileCount: len(keys),
+		sel:       sel,
+	}
+	if m.diagList.sel >= diagListMaxRows {
+		m.diagList.top = m.diagList.sel - diagListMaxRows + 1
+	}
+}
+
+func loadPreviewSource(b *buffer.Buffer, path string) []string {
+	if b != nil {
+		out := make([]string, b.LineCount())
+		for i := range out {
+			out[i] = string(b.Line(i))
+		}
+		return out
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	return strings.Split(text, "\n")
+}
+
+func buildDiagPreview(lines []string, matchLine, startCol, endCol int) []previewLine {
+	if len(lines) == 0 || matchLine < 0 || matchLine >= len(lines) {
+		return nil
+	}
+	from := max(0, matchLine-2)
+	to := min(len(lines)-1, matchLine+2)
+	out := make([]previewLine, 0, to-from+1)
+	for i := from; i <= to; i++ {
+		pl := previewLine{
+			lineNum: i + 1,
+			text:    lines[i],
+			isMatch: i == matchLine,
+		}
+		if i == matchLine {
+			pl.start = startCol
+			pl.end = endCol
+		}
+		out = append(out, pl)
+	}
+	return out
+}
+
+func (m *Model) handleDiagPaletteKey(stroke string) {
+	dp := m.diagList
+	if dp == nil {
+		return
+	}
+	switch stroke {
+	case "esc":
+		m.diagList = nil
+		return
+	case "enter":
+		if dp.sel >= 0 && dp.sel < len(dp.items) {
+			it := dp.items[dp.sel]
+			m.diagList = nil
+			if m.buf != nil {
+				m.pushBack(place{path: m.buf.Path, pos: m.cur})
+			}
+			if m.OpenFile(it.full) == nil {
+				m.cur = m.buf.Clamp(buffer.Pos{Line: it.line, Col: it.col})
+				m.scrollToCursor()
+				// Show the full diagnostic popup for the error we just jumped to.
+				ds := sortedFileDiags(m.buf, m.lsp.diags[m.bufKey])
+				for i, d := range ds {
+					if d.pos.Line == m.cur.Line {
+						m.openDiagPopupForLine(ds, i)
+						break
+					}
+				}
+			}
+		} else {
+			m.diagList = nil
+		}
+		return
+	case "up", "k", "ctrl+p":
+		if dp.sel > 0 {
+			dp.sel--
+		}
+	case "down", "j", "ctrl+n":
+		if dp.sel+1 < len(dp.items) {
+			dp.sel++
+		}
+	case "pgup":
+		dp.sel = max(0, dp.sel-diagListMaxRows)
+	case "pgdown":
+		dp.sel = min(max(0, len(dp.items)-1), dp.sel+diagListMaxRows)
+	case "home":
+		dp.sel = 0
+	case "end":
+		dp.sel = max(0, len(dp.items)-1)
+	}
+	if dp.sel < dp.top {
+		dp.top = dp.sel
+	}
+	if dp.sel >= dp.top+diagListMaxRows {
+		dp.top = dp.sel - diagListMaxRows + 1
+	}
+}
+
+func (dp *diagPalette) lines(editorW, maxBody int) []string {
+	if editorW < 12 || maxBody < 6 {
+		return nil
+	}
+	inner := max(1, min(diagListMaxW, editorW-2))
+
+	title := fmt.Sprintf(" Project Diagnostics (%d in %d files) ", len(dp.items), dp.fileCount)
+	tTrunc := ansi.Truncate(title, inner, "")
+	out := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+
+	// Reserve room for detail + code preview pane if terminal height permits.
+	var selItem *diagEntry
+	var detailLines []string
+	var prevLines []previewLine
+	if len(dp.items) > 0 && dp.sel >= 0 && dp.sel < len(dp.items) && maxBody >= 12 {
+		selItem = &dp.items[dp.sel]
+		detailLines = wrapDiagText(selItem.fullMsg, max(1, inner-2))
+		if len(detailLines) > 3 {
+			detailLines = detailLines[:3]
+		}
+		prevLines = selItem.preview
+	}
+	prevReserve := 0
+	if selItem != nil {
+		prevReserve = 1 + len(detailLines) // divider + detail lines
+		if len(prevLines) > 0 {
+			prevReserve += 1 + len(prevLines) // divider + code context lines
+		}
+	}
+	maxListRows := min(diagListMaxRows, max(1, maxBody-3-prevReserve))
+
+	if len(dp.items) == 0 {
+		out = append(out, pickBoxStyle.Render("│")+boxFill("  no diagnostics", inner)+pickBoxStyle.Render("│"))
+	} else {
+		rows := min(len(dp.items), maxListRows)
+		top := max(0, min(dp.top, len(dp.items)-rows))
+		pathColW := min(26, max(12, inner/3))
+		for i := 0; i < rows; i++ {
+			idx := top + i
+			it := dp.items[idx]
+			sel := idx == dp.sel
+			prefix := "  "
+			if sel {
+				prefix = "▶ "
+			}
+			badge := severityTag(it.severity)
+			if !sel {
+				badge = renderSeverityBadge(it.severity, badge)
+			}
+			loc := fmt.Sprintf("%s:%d", it.rel, it.line+1)
+			locTrunc := ansi.Truncate(loc, pathColW, "…")
+			locPad := locTrunc + strings.Repeat(" ", max(0, pathColW-ansi.StringWidth(locTrunc)))
+			if !sel {
+				locPad = searchPathStyle.Render(locPad)
+			}
+			row := ansi.Truncate(prefix+badge+" "+locPad+"  "+it.msg, inner, "")
+			row += strings.Repeat(" ", max(0, inner-ansi.StringWidth(row)))
+			if sel {
+				row = pickSelStyle.Render(row)
+			} else {
+				row = boxFill(row, inner)
+			}
+			out = append(out, pickBoxStyle.Render("│")+row+pickBoxStyle.Render("│"))
+		}
+	}
+
+	if selItem != nil {
+		out = append(out, pickBoxStyle.Render("├"+strings.Repeat("─", inner)+"┤"))
+		for i, dl := range detailLines {
+			line := " " + dl
+			if i == 0 {
+				line = " " + renderSeverityBadge(selItem.severity, "["+severityName(selItem.severity)+"]") + " " + dl
+			}
+			out = append(out, pickBoxStyle.Render("│")+boxFill(line, inner)+pickBoxStyle.Render("│"))
+		}
+		if len(prevLines) > 0 {
+			out = append(out, pickBoxStyle.Render("├"+strings.Repeat("─", inner)+"┤"))
+			for _, pl := range prevLines {
+				var numStr string
+				if pl.isMatch {
+					numStr = searchPreviewCurLn.Render(fmt.Sprintf(">%4d ", pl.lineNum))
+				} else {
+					numStr = gutterStyle.Render(fmt.Sprintf(" %4d ", pl.lineNum))
+				}
+				code := highlightSpan(pl.text, pl.start, pl.end, !pl.isMatch)
+				if !pl.isMatch {
+					code = highlightSpan(pl.text, -1, -1, false)
+				}
+				out = append(out, pickBoxStyle.Render("│")+boxFill(numStr+code, inner)+pickBoxStyle.Render("│"))
+			}
+		}
+	}
+
+	foot := " ↑/↓ · Enter open · Esc close "
+	fTrunc := ansi.Truncate(foot, inner, "")
+	out = append(out, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	return out
+}
+
+func (m Model) overlayDiagPalette(lines []string, w int) []string {
+	if m.diagList == nil || len(lines) == 0 {
+		return lines
+	}
+	bar := 0
+	if len(m.tabs) > 0 {
+		bar = 1
+	}
+	box := m.diagList.lines(w, len(lines)-bar)
+	if len(box) == 0 {
+		return lines
+	}
+	bw := 0
+	for _, b := range box {
+		bw = max(bw, ansi.StringWidth(b))
+	}
+	col := max(0, (w-bw)/2)
+	out := append([]string(nil), lines...)
+	for i, b := range box {
+		r := bar + i
+		if r < 0 || r >= len(out) {
+			continue
+		}
+		left := ansi.Truncate(out[r], col, "")
+		left += strings.Repeat(" ", col-ansi.StringWidth(left))
+		right := ansi.TruncateLeft(out[r], col+bw, "")
+		out[r] = padRight(ansi.Truncate(left+b+right, w, ""), w)
+	}
+	return out
 }

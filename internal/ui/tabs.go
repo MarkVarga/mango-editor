@@ -49,6 +49,9 @@ func (m *Model) activate(i int) {
 		m.formatSeq++
 		m.snip = nil
 		m.find = nil
+		m.diagMode = false
+		m.diagPop = nil
+		m.diagList = nil
 		m.endSignature()
 	}
 	m.active, m.tab = i, m.tabs[i]

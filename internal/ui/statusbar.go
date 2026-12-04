@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"strings"
 
 	"charm.land/lipgloss/v2"
 )
@@ -24,12 +23,6 @@ func (m Model) renderStatus() string {
 	}
 	if m.status != "" {
 		left += "  │ " + m.status
-	}
-	if m.buf != nil {
-		if ds := m.diagnosticsAt(m.cur.Line); len(ds) > 0 {
-			first, _, _ := strings.Cut(ds[0].msg, string(rune(10))) // first line only
-			left += "  │ " + first
-		}
 	}
 	right := m.serverStatus(max(0, m.width-1))
 	if right != "" {
