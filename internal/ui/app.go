@@ -82,8 +82,9 @@ type Model struct {
 	diagMode        bool         // Ctrl+K e Spacemacs-style File Errors transient state
 	diagPop         *diagPopup   // hover-style diagnostic detail popup
 	diagList        *diagPalette // Ctrl+K E project-wide diagnostics modal with preview
-	treeOp          *treeOpModal // file tree create/rename/delete modal
-	helpOpen        bool         // Ctrl+K ? full shortcuts cheatsheet modal
+	treeOp          *treeOpModal   // file tree create/rename/delete modal
+	welcome         *welcomeScreen // home dashboard when launched with no arguments
+	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
@@ -122,6 +123,9 @@ func (m Model) Init() tea.Cmd { return scheduleDiskCheck() }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	m = next.(Model)
+	if m.welcome != nil {
+		return m, cmd
+	}
 	m.validateCompletion()
 	m.validateSignature()
 	if sync := m.syncLSP(); sync != nil {
@@ -131,8 +135,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if cmd, ok := m.lsp.handle(msg); ok {
-		return m, cmd
+	if m.lsp != nil {
+		if cmd, ok := m.lsp.handle(msg); ok {
+			return m, cmd
+		}
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -425,6 +431,11 @@ var separatorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 
 // View implements tea.Model: the full-screen (alternate screen) layout.
 func (m Model) View() tea.View {
+	if m.welcome != nil {
+		v := tea.NewView(m.renderWelcome())
+		v.AltScreen = true
+		return v
+	}
 	v := tea.NewView(m.render())
 	v.AltScreen = true
 	return v

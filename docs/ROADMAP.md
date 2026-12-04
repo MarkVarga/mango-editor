@@ -23,11 +23,11 @@
 - [x] **Config & State persistence** (`os.UserConfigDir()/mango/`):
   - `config.json`: `tabWidth`, `formatOnSave` (atomic save, `MANGO_CONFIG_DIR` override).
   - `state.json`: MRU list of recently opened projects (folders) and files, automatically pruning missing paths.
-- [ ] **CLI ergonomics**: `mg` (no args → Welcome Screen), `mg <dir>` (open folder), `mg <file>[:line]` (open file directly), and `mg --version`.
-- [ ] **Welcome Screen (Home Dashboard)**: shown when launching `mg` with no arguments:
+- [x] **CLI ergonomics**: `mg` (no args → Welcome Screen), `mg <dir>` (open folder), `mg <file>[:line]` (open file directly), and `mg --version`.
+- [x] **Welcome Screen (Home Dashboard)**: shown when launching `mg` with no arguments:
   - Mango header & version.
   - Recent Projects & Recent Files lists (navigate with `Up`/`Down`/`Enter` or quick `1`–`9` hotkeys).
-  - Quick actions: Open current directory (`.`), Shortcuts (`Ctrl+K ?`), Quit (`Ctrl+Q`).
+  - Quick actions: Open current directory (`.`), Shortcuts (`?`), Quit (`q` / `Ctrl+Q`).
 
 ---
 
