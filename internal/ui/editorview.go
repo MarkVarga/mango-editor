@@ -8,8 +8,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
-	"vsgo/internal/highlight"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/highlight"
+	"mango-editor/internal/lsp"
 )
 
 const tabWidth = 4

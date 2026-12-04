@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/lsp/lsptest"
+	"mango-editor/internal/lsp/lsptest"
 )
 
 const (

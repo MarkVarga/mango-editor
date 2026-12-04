@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/lsp"
+	"mango-editor/internal/lsp"
 )
 
 func md(s string) []lsp.HoverPart { return []lsp.HoverPart{{Kind: "markdown", Value: s}} }

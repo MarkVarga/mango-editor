@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"vsgo/internal/lsp"
+	"mango-editor/internal/lsp"
 )
 
 type fakeServerInstaller struct {

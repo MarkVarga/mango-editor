@@ -1,4 +1,4 @@
-// Command vsgo is a terminal code editor: vsgo [dir]
+// Command mg is the Mango terminal code editor: mg [dir]
 package main
 
 import (
@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"vsgo/internal/ui"
+	"mango-editor/internal/ui"
 )
 
 func main() {
@@ -17,11 +17,11 @@ func main() {
 	}
 	m, err := ui.NewModel(root)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "vsgo:", err)
+		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
 	}
 	if _, err := tea.NewProgram(m).Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "vsgo:", err)
+		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
 	}
 }

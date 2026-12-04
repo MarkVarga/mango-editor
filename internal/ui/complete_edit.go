@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/lsp"
 )
 
 // plainSnippet reduces LSP snippet syntax to plain text: placeholders keep

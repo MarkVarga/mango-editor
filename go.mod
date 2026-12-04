@@ -1,4 +1,4 @@
-module vsgo
+module mango-editor
 
 go 1.27.4
 

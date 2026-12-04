@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"vsgo/internal/proc"
+	"mango-editor/internal/proc"
 )
 
 const diagnosticsBuffer = 64
@@ -71,7 +71,7 @@ type envelope struct {
 
 // LogPath is where a server's stderr goes.
 func LogPath(name string) string {
-	return filepath.Join(os.TempDir(), "vsgo-lsp-"+name+".log")
+	return filepath.Join(os.TempDir(), "mango-lsp-"+name+".log")
 }
 
 // Start launches exe, performs the initialize handshake and returns a ready client.

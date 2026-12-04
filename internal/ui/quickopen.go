@@ -13,8 +13,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/fuzzy"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/fuzzy"
 )
 
 const (

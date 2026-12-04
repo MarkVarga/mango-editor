@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/lsp"
+	"mango-editor/internal/lsp"
 )
 
 func TestTabLabelsDisambiguate(t *testing.T) {

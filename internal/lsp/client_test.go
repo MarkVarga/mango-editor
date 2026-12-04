@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"vsgo/internal/lsp"
-	"vsgo/internal/lsp/lsptest"
+	"mango-editor/internal/lsp"
+	"mango-editor/internal/lsp/lsptest"
 )
 
 func TestMain(m *testing.M) {

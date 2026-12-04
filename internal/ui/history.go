@@ -3,7 +3,7 @@ package ui
 import (
 	"path/filepath"
 
-	"vsgo/internal/buffer"
+	"mango-editor/internal/buffer"
 )
 
 const historyCap = 50

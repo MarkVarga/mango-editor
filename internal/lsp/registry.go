@@ -19,7 +19,7 @@ type ServerSpec struct {
 	Args          []string
 	LanguageID    string
 	InstallHint   string
-	Mason         string // mason-registry package name; empty when VsGo can't install it
+	Mason         string // mason-registry package name; empty when Mango can't install it
 }
 
 var (

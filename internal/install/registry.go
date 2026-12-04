@@ -1,5 +1,5 @@
 // Package install installs language servers from mason-registry recipes
-// (https://github.com/mason-org/mason-registry) into VsGo's own folder.
+// (https://github.com/mason-org/mason-registry) into Mango's own folder.
 package install
 
 import (
@@ -30,7 +30,7 @@ const (
 //go:embed registry.json.zip
 var embeddedRegistry []byte
 
-// Package is one mason-registry entry (only the fields VsGo uses).
+// Package is one mason-registry entry (only the fields Mango uses).
 type Package struct {
 	Name   string            `json:"name"`
 	Source Source            `json:"source"`

@@ -13,9 +13,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/lsp"
-	"vsgo/internal/lsp/lsptest"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/lsp"
+	"mango-editor/internal/lsp/lsptest"
 )
 
 // hoverModel opens a.go with the fake server answering hovers in mode.

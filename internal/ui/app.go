@@ -10,9 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/filetree"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/filetree"
+	"mango-editor/internal/lsp"
 )
 
 type focus int

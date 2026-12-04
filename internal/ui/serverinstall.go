@@ -12,8 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-runewidth"
 
-	"vsgo/internal/install"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/install"
+	"mango-editor/internal/lsp"
 )
 
 // serverInstaller installs language servers; tests use a fake.
@@ -24,10 +24,10 @@ type serverInstaller interface {
 }
 
 // masonInstaller installs from mason-registry recipes into
-// <user cache>/vsgo/servers.
+// <user cache>/mango/servers.
 type masonInstaller struct {
-	root     string // .../vsgo/servers
-	cacheDir string // .../vsgo (registry cache, logs)
+	root     string // .../mango/servers
+	cacheDir string // .../mango (registry cache, logs)
 }
 
 func newMasonInstaller() (*masonInstaller, error) {
@@ -89,7 +89,7 @@ type serverInstalledMsg struct {
 	err  error
 }
 
-// find resolves a server: PATH and Go's bin folder first, then VsGo's own
+// find resolves a server: PATH and Go's bin folder first, then Mango's own
 // installs.
 func (lm *lspManager) find(spec lsp.ServerSpec) (string, error) {
 	exe, err := lm.resolve(spec)

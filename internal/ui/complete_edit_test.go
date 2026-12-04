@@ -3,8 +3,8 @@ package ui
 import (
 	"testing"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/lsp"
 )
 
 // bufFrom builds a buffer holding text, typed in one undo step.

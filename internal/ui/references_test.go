@@ -9,9 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/lsp"
-	"vsgo/internal/lsp/lsptest"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/lsp"
+	"mango-editor/internal/lsp/lsptest"
 )
 
 const refOtherSrc = "package a\n\n\nfunc other() { main() }\n"

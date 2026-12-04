@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"vsgo/internal/proc"
+	"mango-editor/internal/proc"
 )
 
 // DownloadTimeout bounds one server download.
@@ -31,13 +31,13 @@ type Installer struct {
 	GOOS     string // decides .cmd/.exe names; defaults to runtime.GOOS
 }
 
-// DefaultRoot is <user cache dir>/vsgo/servers.
+// DefaultRoot is <user cache dir>/mango/servers.
 func DefaultRoot() (string, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cache, "vsgo", "servers"), nil
+	return filepath.Join(cache, "mango", "servers"), nil
 }
 
 // New returns an Installer that runs real tools, logging their output to log.
@@ -95,7 +95,7 @@ func (in *Installer) Installed(name string) (string, bool) {
 // Install installs r into a new folder Root/<name>/<version>-<random>/ and
 // returns the path of its executable. A failed install removes its folder.
 // receipt.json, which marks the finished install, is replaced atomically, so
-// a server running from an older folder keeps working and two VsGo windows
+// a server running from an older folder keeps working and two Mango windows
 // installing at once both end with a valid install. Previous folders are
 // kept: a server may still run from one (on Windows a half-deleted folder
 // breaks it), and reinstalls are rare.
@@ -159,7 +159,7 @@ func writeAtomic(path string, data []byte) error {
 		return err
 	}
 	// On Windows the replace fails briefly while another process has the
-	// target open (another VsGo window reading or replacing it): retry.
+	// target open (another Mango window reading or replacing it): retry.
 	var renameErr error
 	for i := 0; i < 20; i++ {
 		if renameErr = os.Rename(tmp.Name(), path); renameErr == nil {

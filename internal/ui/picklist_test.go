@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/lsp"
 )
 
 // openManyPick opens a.go with the fake server in "many" mode and presses

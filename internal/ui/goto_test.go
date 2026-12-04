@@ -9,8 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/lsp/lsptest"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/lsp/lsptest"
 )
 
 const defSrc = "package a\n// doc\nfunc main() {}\n"

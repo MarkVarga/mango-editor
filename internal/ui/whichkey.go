@@ -8,7 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/lsp"
+	"mango-editor/internal/lsp"
 )
 
 // leaderCmd is one entry in the declarative Ctrl+K leader table. The same

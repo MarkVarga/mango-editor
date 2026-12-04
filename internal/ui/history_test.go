@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"vsgo/internal/buffer"
+	"mango-editor/internal/buffer"
 )
 
 // jumpedToOther opens a.go, moves the cursor to (1,0), presses F12 (fake

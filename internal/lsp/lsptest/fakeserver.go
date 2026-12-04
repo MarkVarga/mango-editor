@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode"
 
-	"vsgo/internal/lsp"
+	"mango-editor/internal/lsp"
 )
 
 // EnvVar selects the fake server mode: "ok", "crash", "hang" or "slowinit".

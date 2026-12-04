@@ -3,9 +3,9 @@ package ui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/highlight"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/highlight"
+	"mango-editor/internal/lsp"
 )
 
 // tab is one open file and everything the editor keeps per file.

@@ -8,7 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/buffer"
+	"mango-editor/internal/buffer"
 )
 
 // findMatch is one half-open rune-column match on a single line.

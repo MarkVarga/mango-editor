@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"vsgo/internal/buffer"
+	"mango-editor/internal/buffer"
 )
 
 const findSrc = "foo bar\nFoo baz\nqux foo\n"

@@ -8,8 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"vsgo/internal/buffer"
-	"vsgo/internal/lsp"
+	"mango-editor/internal/buffer"
+	"mango-editor/internal/lsp"
 )
 
 // Keys are matched on their keystroke name ("ctrl+s", "shift+tab", "pgdown"),

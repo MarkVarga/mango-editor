@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"vsgo/internal/lsp"
+	"mango-editor/internal/lsp"
 )
 
 var (
