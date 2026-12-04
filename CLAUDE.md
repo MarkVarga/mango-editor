@@ -1,6 +1,6 @@
 # Mango Editor (`mg`)
 
-Terminal code editor in Go (Bubble Tea v2, Lip Gloss v2, Chroma). Spec and plans: `docs/superpowers/`.
+Terminal code editor in Go (Bubble Tea v2, Lip Gloss v2, Chroma). Roadmap & releases: `docs/ROADMAP.md`. Specs and plans: `docs/superpowers/`.
 
 ## Platforms
 - Must run on **Windows, Linux and macOS** (amd64 and arm64). No cgo.
