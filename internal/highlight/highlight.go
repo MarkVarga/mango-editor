@@ -4,6 +4,7 @@ package highlight
 import (
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
@@ -77,29 +78,125 @@ func init() {
 
 func buildChromaStyle(p theme.Palette) *chroma.Style {
 	return chroma.MustNewStyle(p.Name, chroma.StyleEntries{
-		chroma.Text:                p.Foreground,
-		chroma.Punctuation:         p.Foreground,
-		chroma.Operator:            p.Keyword,
-		chroma.Keyword:             "bold " + p.Keyword,
-		chroma.KeywordConstant:     p.Number,
-		chroma.KeywordDeclaration:  "bold " + p.Keyword,
-		chroma.KeywordNamespace:    "bold " + p.Keyword,
-		chroma.KeywordType:         p.Type,
-		chroma.NameBuiltin:         p.Type,
-		chroma.NameClass:           p.Type,
-		chroma.NameFunction:        p.Function,
-		chroma.NameDecorator:       p.Function,
-		chroma.NameAttribute:       p.Type,
-		chroma.NameTag:             "bold " + p.Keyword,
-		chroma.LiteralString:       p.String,
-		chroma.LiteralNumber:       p.Number,
-		chroma.Comment:             "italic " + p.Comment,
-		chroma.GenericDeleted:      p.Error,
-		chroma.GenericInserted:     p.Comment,
-		chroma.GenericHeading:      "bold " + p.Accent,
-		chroma.GenericSubheading:   "bold " + p.Type,
-		chroma.Error:               p.Error,
+		chroma.Text:                  p.Foreground,
+		chroma.Punctuation:           p.StatusFG,
+		chroma.Operator:              p.Keyword,
+		chroma.OperatorWord:          "bold " + p.Keyword,
+		chroma.Keyword:               "bold " + p.Keyword,
+		chroma.KeywordConstant:       p.Number,
+		chroma.KeywordDeclaration:    "bold " + p.Keyword,
+		chroma.KeywordNamespace:      "bold " + p.Keyword,
+		chroma.KeywordPseudo:         p.Keyword,
+		chroma.KeywordReserved:       "bold " + p.Keyword,
+		chroma.KeywordType:           p.Type,
+		chroma.NameBuiltin:           p.Type,
+		chroma.NameBuiltinPseudo:     "italic " + p.Number,
+		chroma.NameClass:             p.Type,
+		chroma.NameConstant:          p.Number,
+		chroma.NameDecorator:         p.Function,
+		chroma.NameEntity:            p.Accent,
+		chroma.NameException:         p.Error,
+		chroma.NameFunction:          p.Function,
+		chroma.NameFunctionMagic:     p.Function,
+		chroma.NameLabel:             p.Accent,
+		chroma.NameNamespace:         p.Type,
+		chroma.NameProperty:          p.Function,
+		chroma.NameAttribute:         p.Type,
+		chroma.NameTag:               "bold " + p.Keyword,
+		chroma.NameVariable:          p.Foreground,
+		chroma.NameVariableClass:     p.Type,
+		chroma.NameVariableGlobal:    p.Number,
+		chroma.NameVariableInstance:  p.Function,
+		chroma.LiteralString:         p.String,
+		chroma.LiteralStringDoc:      "italic " + p.Comment,
+		chroma.LiteralStringEscape:   "bold " + p.Keyword,
+		chroma.LiteralStringInterpol: "bold " + p.Keyword,
+		chroma.LiteralStringRegex:    p.Type,
+		chroma.LiteralStringSymbol:   p.Number,
+		chroma.LiteralNumber:         p.Number,
+		chroma.Comment:               "italic " + p.Comment,
+		chroma.CommentHashbang:       "bold " + p.Comment,
+		chroma.CommentPreproc:        "bold " + p.Comment,
+		chroma.CommentSpecial:        "bold italic " + p.Comment,
+		chroma.GenericDeleted:        p.Error,
+		chroma.GenericInserted:       p.Comment,
+		chroma.GenericHeading:        "bold " + p.Accent,
+		chroma.GenericSubheading:     "bold " + p.Type,
+		chroma.GenericEmph:           "italic " + p.Foreground,
+		chroma.GenericStrong:         "bold " + p.Foreground,
+		chroma.Error:                 p.Error,
 	})
+}
+
+// isPascalCase reports whether s looks like a PascalCase type/component name
+// (starts with an uppercase letter and contains at least one lowercase letter).
+func isPascalCase(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	r0, size := utf8.DecodeRuneInString(s)
+	if !unicode.IsUpper(r0) {
+		return false
+	}
+	for _, r := range s[size:] {
+		if unicode.IsLower(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// isAllCapsConst reports whether s looks like an ALL_CAPS constant (at least 2
+// letters, all uppercase letters/digits/underscores).
+func isAllCapsConst(s string) bool {
+	letters := 0
+	for _, r := range s {
+		if unicode.IsUpper(r) {
+			letters++
+		} else if unicode.IsDigit(r) || r == '_' {
+			continue
+		} else {
+			return false
+		}
+	}
+	return letters >= 2
+}
+
+// enrichTokens promotes generic NameOther/Name tokens using 1-token context
+// (function calls, member properties, PascalCase types, ALL_CAPS constants) so
+// Chroma produces rich, IDE-grade highlighting for Go, TS/JS, Rust, etc.
+func enrichTokens(toks []chroma.Token) {
+	prevNonSpace := -1
+	for i := range toks {
+		tt := toks[i].Type
+		val := toks[i].Value
+		if strings.TrimSpace(val) == "" {
+			continue
+		}
+		if tt == chroma.NameOther || tt == chroma.Name {
+			// Find next non-whitespace token.
+			nextNonSpace := -1
+			for j := i + 1; j < len(toks); j++ {
+				if strings.TrimSpace(toks[j].Value) != "" {
+					nextNonSpace = j
+					break
+				}
+			}
+			prevDot := prevNonSpace >= 0 && toks[prevNonSpace].Value == "."
+			nextParen := nextNonSpace >= 0 && strings.HasPrefix(toks[nextNonSpace].Value, "(")
+			switch {
+			case nextParen:
+				toks[i].Type = chroma.NameFunction
+			case prevDot:
+				toks[i].Type = chroma.NameProperty
+			case isPascalCase(val):
+				toks[i].Type = chroma.NameClass
+			case isAllCapsConst(val):
+				toks[i].Type = chroma.NameConstant
+			}
+		}
+		prevNonSpace = i
+	}
 }
 
 // SetStyle selects the active Chroma style name (e.g. "mango-midnight-dusk"
@@ -136,9 +233,11 @@ func Highlight(filename, text string) [][]Span {
 	if err != nil {
 		return out
 	}
+	toks := it.Tokens()
+	enrichTokens(toks)
 	line, col := 0, 0
 	openQuote := false // an unterminated string started on this line
-	for tok := it(); tok != chroma.EOF; tok = it() {
+	for _, tok := range toks {
 		st := toLipgloss(style.Get(tok.Type))
 		base := kindOf(tok.Type)
 		if tok.Type == chroma.Error && (tok.Value == "\"" || tok.Value == "'" || tok.Value == "`") {
