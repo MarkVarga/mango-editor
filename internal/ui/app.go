@@ -83,8 +83,9 @@ type Model struct {
 
 	focus      focus
 	status     string
-	quitArmed  bool
-	closeArmed bool // Ctrl+W on a tab with unsaved changes asked what to do
+	quitArmed      bool
+	closeArmed     bool // Ctrl+W on a tab with unsaved changes asked what to do
+	overwriteArmed bool // Ctrl+S on a file modified on disk asked what to do
 
 	width, height int
 }
@@ -104,7 +105,7 @@ func NewModel(root string) (Model, error) {
 }
 
 // Init implements tea.Model.
-func (m Model) Init() tea.Cmd { return nil }
+func (m Model) Init() tea.Cmd { return scheduleDiskCheck() }
 
 // Update implements tea.Model. After every message the open buffer is
 // synced to its language server.
@@ -136,6 +137,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case diskCheckMsg:
+		m.checkActiveDisk()
+		return m, scheduleDiskCheck()
 	case definitionMsg:
 		m.applyDefinition(msg)
 		return m, nil
@@ -350,10 +354,27 @@ func (m *Model) save() {
 	if m.buf == nil {
 		return
 	}
+	if !m.overwriteArmed {
+		if st, err := m.buf.CheckDisk(); err == nil && st == buffer.DiskModified {
+			m.overwriteArmed = true
+			m.tab.diskWarned = true
+			m.status = overwritePrompt
+			return
+		}
+	}
+	m.saveForce()
+}
+
+func (m *Model) saveForce() {
+	if m.buf == nil {
+		return
+	}
+	m.overwriteArmed = false
 	if err := m.buf.Save(); err != nil {
 		m.status = "save failed: " + err.Error()
 		return
 	}
+	m.tab.diskWarned = false
 	m.status = "saved " + m.relPath(m.buf.Path)
 	m.notifySaved()
 }

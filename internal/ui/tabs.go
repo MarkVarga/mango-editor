@@ -24,6 +24,7 @@ type tab struct {
 	lspSynced  bool           // didOpen sent to primary server for buf
 	lspVersion int            // last buffer version the primary server has
 	auxSynced  map[string]int // auxiliary server name -> last synced buffer version
+	diskWarned bool           // already warned about external modification/deletion
 }
 
 // activate makes tab i the active one. Out of range (or no tabs) leaves an
@@ -36,6 +37,7 @@ func (m *Model) activate(i int) {
 	if m.tab != m.tabs[i] { // a message, pending paste or F12 answer about one file must not reach another
 		m.status = ""
 		m.awaitingPaste = false
+		m.overwriteArmed = false
 		m.chordArmed = false // a Ctrl+K started in the old tab must not finish in this one
 		m.defSeq++
 		m.hoverSeq++
@@ -54,6 +56,7 @@ func (m *Model) activate(i int) {
 		m.treeSel = sel
 		m.scrollTree()
 	}
+	m.checkActiveDisk()
 }
 
 const closePrompt = "unsaved changes: Ctrl+S save and close · Ctrl+W discard · Esc cancel" // fits 80 columns

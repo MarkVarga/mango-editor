@@ -103,6 +103,20 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	}
+	if m.overwriteArmed { // answer to the external-modification prompt
+		m.overwriteArmed = false
+		m.status = ""
+		switch stroke {
+		case "ctrl+s":
+			m.saveForce()
+			return m, nil
+		case "ctrl+r":
+			m.reloadActive()
+			return m, nil
+		case "esc":
+			return m, nil
+		}
+	}
 	if m.closeArmed { // answer to the close prompt; any other key cancels it and is handled normally
 		m.closeArmed = false
 		m.status = ""
@@ -155,6 +169,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.lsp.installServer(spec)
 		}
 		if stroke == "ctrl+r" {
+			if m.buf != nil && m.tab.diskWarned {
+				m.reloadActive()
+			}
 			return m, nil
 		}
 	case "ctrl+k": // Which-Key leader: works globally (tree and editor)
