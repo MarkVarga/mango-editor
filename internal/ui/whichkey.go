@@ -114,6 +114,20 @@ var leaderCommands = []leaderCmd{
 		m.focus = focusEditor
 		return m.requestFormat()
 	}},
+	{key: "]", group: "Code / LSP", label: "Next diagnostic", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.focus = focusEditor
+		m.jumpDiagnostic(1)
+		return nil
+	}},
+	{key: "[", group: "Code / LSP", label: "Prev diagnostic", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.focus = focusEditor
+		m.jumpDiagnostic(-1)
+		return nil
+	}},
+	{key: "e", group: "Code / LSP", label: "Diagnostics list", run: func(m *Model) tea.Cmd {
+		m.openDiagnosticsList()
+		return nil
+	}},
 
 	// Help
 	{key: "?", group: "Help", label: "All shortcuts", run: func(m *Model) tea.Cmd {

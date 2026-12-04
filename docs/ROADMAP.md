@@ -19,7 +19,7 @@
 ## `v0.3.0` — Daily-Driver Essentials *(target: reliable daily coding)*
 - [x] **External file change detection & atomic save**: detect files modified on disk outside `mg` (reload clean buffers, warn before overwriting dirty ones); write via temp file + rename so crashes never corrupt files.
 - [x] **LSP Formatting (`textDocument/formatting`)**: format document (`Ctrl+K =`) — optional format-on-save will hook into the config file.
-- [ ] **Diagnostics navigation**: jump to next/previous diagnostic and open a workspace/file diagnostics list.
+- [x] **Diagnostics navigation**: jump to next/previous diagnostic (`Ctrl+K ]` / `Ctrl+K [`) and open a workspace/file diagnostics list (`Ctrl+K e`).
 - [ ] **Config & State persistence** (`os.UserConfigDir()/mango/`):
   - `config.json` (or `.toml`): tab width, format-on-save, theme, custom LSP server overrides, hidden files.
   - `state.json`: MRU list of recently opened projects (folders) and files, automatically pruning missing paths.
