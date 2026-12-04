@@ -31,6 +31,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.helpOpen = false
 		return m, nil
 	}
+	if m.search != nil { // Project Search is modal: it takes every key
+		return m, m.handleProjectSearchKey(stroke, k.Text)
+	}
 	if m.quick != nil { // Quick Open is modal: it takes every key
 		m.handleQuickOpenKey(stroke, k.Text)
 		return m, nil

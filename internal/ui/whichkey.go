@@ -32,6 +32,9 @@ var leaderCommands = []leaderCmd{
 	{key: "p", group: "Files & Search", label: "Quick Open file", run: func(m *Model) tea.Cmd {
 		return m.openQuickOpen()
 	}},
+	{key: "/", group: "Files & Search", label: "Search in project", run: func(m *Model) tea.Cmd {
+		return m.openProjectSearch()
+	}},
 	{key: "f", group: "Files & Search", label: "Find in file", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		m.openFind(false)
