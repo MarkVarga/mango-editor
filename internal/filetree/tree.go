@@ -136,6 +136,46 @@ func (t *Tree) Reveal(path string) (int, bool) {
 	return 0, false
 }
 
+// Refresh reloads the root and every currently expanded directory from disk,
+// preserving which directories are expanded.
+func (t *Tree) Refresh() error {
+	expanded := map[string]bool{}
+	var collect func(n *Node)
+	collect = func(n *Node) {
+		for _, c := range n.Children {
+			if c.IsDir && c.Expanded {
+				expanded[pathKey(c.Path)] = true
+				collect(c)
+			}
+		}
+	}
+	collect(t.Root)
+
+	if err := load(t.Root); err != nil {
+		return err
+	}
+	var restore func(n *Node)
+	restore = func(n *Node) {
+		for _, c := range n.Children {
+			if c.IsDir && expanded[pathKey(c.Path)] {
+				if err := load(c); err == nil {
+					c.Expanded = true
+					restore(c)
+				}
+			}
+		}
+	}
+	restore(t.Root)
+	return nil
+}
+
+func pathKey(p string) string {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.ToLower(p)
+	}
+	return p
+}
+
 // sameName compares file names the way the OS does: case-insensitively on
 // Windows and macOS (same rule as lsp.SamePath, which filetree must not import).
 func sameName(a, b string) bool {

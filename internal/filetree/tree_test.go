@@ -145,3 +145,27 @@ func TestRevealOutsideRoot(t *testing.T) {
 		t.Fatalf("tree changed: %v", names(tr.Visible()))
 	}
 }
+
+func TestRefreshPreservesExpanded(t *testing.T) {
+	root := t.TempDir()
+	mk(t, root, "a/one.go", "b/two.go")
+	tr, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Expand "a" only.
+	if err := tr.Toggle(tr.Visible()[0]); err != nil {
+		t.Fatal(err)
+	}
+	// Create a new file inside "a" and delete "b".
+	mk(t, root, "a/new.go")
+	os.RemoveAll(filepath.Join(root, "b"))
+
+	if err := tr.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a", "new.go", "one.go"}
+	if got := names(tr.Visible()); !equal(got, want) {
+		t.Fatalf("after refresh: got %v, want %v", got, want)
+	}
+}

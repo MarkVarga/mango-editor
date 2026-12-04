@@ -1,0 +1,202 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func typeText(t *testing.T, m Model, s string) Model {
+	t.Helper()
+	for _, r := range s {
+		m = update(t, m, key(string(r)))
+	}
+	return m
+}
+
+func TestTreeNewFileCreatesAndOpens(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"pkg/a.go": "package pkg\n",
+		"main.go":  "package main\n",
+	})
+	// Focus is on tree; index 0 is "pkg" directory.
+	m = press(t, m, "a")
+	if m.treeOp == nil || m.treeOp.kind != treeOpNewFile {
+		t.Fatalf("expected new-file modal, got %+v", m.treeOp)
+	}
+	if !strings.Contains(m.View().Content, "New File") {
+		t.Fatalf("view missing New File modal")
+	}
+	m = typeText(t, m, "sub/b.go")
+	m = press(t, m, "enter")
+
+	wantPath := filepath.Join(dir, "pkg", "sub", "b.go")
+	if _, err := os.Stat(wantPath); err != nil {
+		t.Fatalf("expected created file at %s: %v", wantPath, err)
+	}
+	if m.treeOp != nil {
+		t.Fatal("modal should close after create")
+	}
+	if m.focus != focusEditor {
+		t.Fatalf("focus = %v, want focusEditor", m.focus)
+	}
+	if m.buf == nil || m.buf.Path != wantPath {
+		t.Fatalf("active buffer = %v, want %s", m.buf, wantPath)
+	}
+}
+
+func TestTreeNewFileInEmptyWorkspaceAndValidation(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{})
+	m = press(t, m, "a")
+	if m.treeOp == nil {
+		t.Fatal("expected modal even in empty workspace")
+	}
+	// Path traversal rejected inline; modal stays open.
+	m = typeText(t, m, "../escape.go")
+	m = press(t, m, "enter")
+	if m.treeOp == nil || m.treeOp.errMsg == "" {
+		t.Fatalf("expected inline error for path escape, got %+v", m.treeOp)
+	}
+	// Cancel and create a valid file.
+	m = press(t, m, "esc")
+	if m.treeOp != nil {
+		t.Fatal("esc should close modal")
+	}
+	m = press(t, m, "a")
+	m = typeText(t, m, "hello.txt")
+	m = press(t, m, "enter")
+	if _, err := os.Stat(filepath.Join(dir, "hello.txt")); err != nil {
+		t.Fatalf("expected hello.txt: %v", err)
+	}
+}
+
+func TestTreeNewFolderNextToSelectedFile(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"main.go": "package main\n",
+	})
+	// Tree has main.go selected; Shift+A creates folder in root.
+	m = update(t, m, tea.KeyPressMsg{Code: 'A', Text: "A", Mod: tea.ModShift})
+	if m.treeOp == nil || m.treeOp.kind != treeOpNewDir {
+		t.Fatalf("expected new-dir modal, got %+v", m.treeOp)
+	}
+	m = typeText(t, m, "internal/foo")
+	m = press(t, m, "enter")
+
+	wantDir := filepath.Join(dir, "internal", "foo")
+	info, err := os.Stat(wantDir)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("expected directory at %s: %v", wantDir, err)
+	}
+	if m.focus != focusTree {
+		t.Fatalf("expected focus to stay in tree after new folder, got %v", m.focus)
+	}
+	vis := m.tree.Visible()
+	if m.treeSel >= len(vis) || vis[m.treeSel].Path != wantDir {
+		t.Fatalf("expected new folder selected, sel=%d vis=%d", m.treeSel, len(vis))
+	}
+}
+
+func TestTreeRenameUpdatesOpenTabAndDirDescendants(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"pkg/a.go": "package pkg\n",
+		"main.go":  "package main\n",
+	})
+	// Open pkg/a.go and make it dirty.
+	m = openFile(t, m, dir, "pkg/a.go")
+	m = press(t, m, "x")
+	if !m.buf.Dirty {
+		t.Fatal("expected dirty buffer")
+	}
+	// Focus tree (pkg/a.go is already revealed and selected).
+	m = press(t, m, "ctrl+k", "b")
+	m = press(t, m, "r")
+	if m.treeOp == nil || m.treeOp.kind != treeOpRename {
+		t.Fatalf("expected rename modal, got %+v", m.treeOp)
+	}
+	// Initial text is all-selected, so typing replaces it.
+	m = typeText(t, m, "b.go")
+	m = press(t, m, "enter")
+
+	newFile := filepath.Join(dir, "pkg", "b.go")
+	if _, err := os.Stat(newFile); err != nil {
+		t.Fatalf("expected renamed file %s: %v", newFile, err)
+	}
+	if m.tabs[0].buf.Path != newFile || !m.tabs[0].buf.Dirty {
+		t.Fatalf("tab not updated: path=%q dirty=%v", m.tabs[0].buf.Path, m.tabs[0].buf.Dirty)
+	}
+
+	// Now select parent folder "pkg" (index 0) and rename it to "core".
+	m.treeSel = 0
+	m = press(t, m, "f2")
+	m = typeText(t, m, "core")
+	m = press(t, m, "enter")
+
+	wantMoved := filepath.Join(dir, "core", "b.go")
+	if _, err := os.Stat(wantMoved); err != nil {
+		t.Fatalf("expected moved file %s: %v", wantMoved, err)
+	}
+	if m.tabs[0].buf.Path != wantMoved {
+		t.Fatalf("tab inside renamed dir not updated: got %q, want %q", m.tabs[0].buf.Path, wantMoved)
+	}
+}
+
+func TestTreeDeleteConfirmCancelAndClosesOpenTabs(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"pkg/a.go": "package pkg\n",
+		"main.go":  "package main\n",
+	})
+	m = openFile(t, m, dir, "pkg/a.go")
+	m = press(t, m, "x") // dirty
+	m = press(t, m, "ctrl+k", "b")
+
+	// Select folder "pkg" (index 0) and press d.
+	m.treeSel = 0
+	m = press(t, m, "d")
+	if m.treeOp == nil || m.treeOp.kind != treeOpDelete || !m.treeOp.hasDirty {
+		t.Fatalf("expected delete modal with dirty warning, got %+v", m.treeOp)
+	}
+	view := m.View().Content
+	if !strings.Contains(view, "unsaved changes") {
+		t.Fatalf("expected unsaved changes warning in modal:\n%s", view)
+	}
+
+	// Press 'n' to cancel -> nothing deleted.
+	m = press(t, m, "n")
+	if m.treeOp != nil {
+		t.Fatal("n should cancel delete")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pkg", "a.go")); err != nil {
+		t.Fatal("file should still exist after cancel")
+	}
+
+	// Press 'd' then 'y' to confirm -> folder removed and open tab closed.
+	m = press(t, m, "d", "y")
+	if _, err := os.Stat(filepath.Join(dir, "pkg")); !os.IsNotExist(err) {
+		t.Fatalf("expected pkg to be deleted, stat err=%v", err)
+	}
+	if len(m.tabs) != 0 {
+		t.Fatalf("expected open tab inside deleted dir to close, got %d tabs", len(m.tabs))
+	}
+	if m.focus != focusTree {
+		t.Fatalf("focus = %v, want focusTree", m.focus)
+	}
+}
+
+func TestTreeOpPasteAndHelpModal(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"main.go": "package main\n"})
+	m = press(t, m, "a")
+	m = update(t, m, tea.PasteMsg{Content: "pasted.go"})
+	m = press(t, m, "enter")
+	if _, err := os.Stat(filepath.Join(dir, "pasted.go")); err != nil {
+		t.Fatalf("expected pasted.go: %v", err)
+	}
+
+	m = press(t, m, "ctrl+k", "?")
+	view := m.View().Content
+	if !strings.Contains(view, "New file / New folder") {
+		t.Fatalf("help modal missing file tree shortcuts:\n%s", view)
+	}
+}

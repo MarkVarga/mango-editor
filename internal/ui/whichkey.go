@@ -262,6 +262,17 @@ func (m Model) overlayHelp(lines []string, w int) []string {
 		body = append(body, " "+k+" "+d[1])
 	}
 	body = append(body, "")
+	body = append(body, " "+wkGroupStyle.Render("File Tree (when focused)"))
+	treeCmds := [][2]string{
+		{"a / A", "New file / New folder"},
+		{"r / F2", "Rename file or folder"},
+		{"d / Del", "Delete file or folder"},
+	}
+	for _, tc := range treeCmds {
+		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", tc[0]))
+		body = append(body, " "+k+" "+tc[1])
+	}
+	body = append(body, "")
 	body = append(body, " "+wkGroupStyle.Render("Leader Commands (Ctrl+K …)"))
 	for _, lc := range leaderCommands {
 		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", "Ctrl+K "+lc.key))
