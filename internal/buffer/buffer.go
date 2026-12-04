@@ -3,11 +3,24 @@ package buffer
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
+)
+
+// DiskStatus describes how the file on disk compares to the version last
+// loaded or saved by a Buffer.
+type DiskStatus int
+
+const (
+	DiskUnchanged DiskStatus = iota
+	DiskModified
+	DiskDeleted
 )
 
 // ErrBinary is returned by Load for files that look binary.
@@ -31,6 +44,11 @@ type Buffer struct {
 	lines [][]rune
 	crlf  bool
 	hist  history
+
+	hasDiskState bool
+	diskModTime  time.Time
+	diskSize     int64
+	diskHash     [32]byte
 }
 
 // New returns an empty buffer with one empty line.
@@ -44,24 +62,103 @@ func Load(path string) (*Buffer, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := validateText(data); err != nil {
+		return nil, err
+	}
+	b := &Buffer{Path: path}
+	b.setLinesFromBytes(data)
+	b.recordDiskState(data)
+	return b, nil
+}
+
+func validateText(data []byte) error {
 	sniff := data
 	if len(sniff) > binarySniffBytes {
 		sniff = sniff[:binarySniffBytes]
 	}
 	if bytes.IndexByte(sniff, 0) >= 0 {
-		return nil, ErrBinary
+		return ErrBinary
 	}
 	if !utf8.Valid(data) {
-		return nil, ErrNotUTF8
+		return ErrNotUTF8
 	}
-	b := &Buffer{Path: path, crlf: bytes.Contains(data, []byte("\r\n"))}
+	return nil
+}
+
+func (b *Buffer) setLinesFromBytes(data []byte) {
+	b.crlf = bytes.Contains(data, []byte("\r\n"))
+	b.lines = nil
 	for _, l := range strings.Split(string(data), "\n") {
 		b.lines = append(b.lines, []rune(strings.TrimSuffix(l, "\r")))
 	}
-	return b, nil
 }
 
-// Save writes the buffer to Path with its original line endings.
+func (b *Buffer) recordDiskState(data []byte) {
+	b.diskHash = sha256.Sum256(data)
+	b.hasDiskState = true
+	if info, err := os.Stat(b.Path); err == nil {
+		b.diskModTime = info.ModTime()
+		b.diskSize = info.Size()
+	} else {
+		b.diskModTime = time.Time{}
+		b.diskSize = int64(len(data))
+	}
+}
+
+// CheckDisk reports whether b.Path was modified or deleted on disk since the
+// last Load, Save, or Reload.
+func (b *Buffer) CheckDisk() (DiskStatus, error) {
+	if !b.hasDiskState || b.Path == "" {
+		return DiskUnchanged, nil
+	}
+	info, err := os.Stat(b.Path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return DiskDeleted, nil
+		}
+		return DiskUnchanged, err
+	}
+	if !b.diskModTime.IsZero() && info.ModTime().Equal(b.diskModTime) && info.Size() == b.diskSize {
+		return DiskUnchanged, nil
+	}
+	data, err := os.ReadFile(b.Path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return DiskDeleted, nil
+		}
+		return DiskUnchanged, err
+	}
+	if sha256.Sum256(data) == b.diskHash {
+		// Content is identical (e.g. touch or git checkout of same bytes); refresh stat cache.
+		b.diskModTime = info.ModTime()
+		b.diskSize = info.Size()
+		return DiskUnchanged, nil
+	}
+	return DiskModified, nil
+}
+
+// Reload re-reads b.Path from disk, replacing buffer contents and clearing
+// undo history and the dirty flag. Version is incremented so callers (LSP,
+// syntax highlighter) know the document changed.
+func (b *Buffer) Reload() error {
+	data, err := os.ReadFile(b.Path)
+	if err != nil {
+		return err
+	}
+	if err := validateText(data); err != nil {
+		return err
+	}
+	b.setLinesFromBytes(data)
+	b.hist = history{}
+	b.Dirty = false
+	b.Version++
+	b.recordDiskState(data)
+	return nil
+}
+
+// Save atomically writes the buffer to Path with its original line endings
+// (temp file in the same directory + sync + rename) so crashes never leave a
+// truncated file.
 func (b *Buffer) Save() error {
 	sep := "\n"
 	if b.crlf {
@@ -71,9 +168,44 @@ func (b *Buffer) Save() error {
 	for i, l := range b.lines {
 		parts[i] = string(l)
 	}
-	if err := os.WriteFile(b.Path, []byte(strings.Join(parts, sep)), 0o644); err != nil {
+	data := []byte(strings.Join(parts, sep))
+
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(b.Path); err == nil {
+		mode = info.Mode().Perm()
+	}
+
+	dir := filepath.Dir(b.Path)
+	tmp, err := os.CreateTemp(dir, ".mango-save-*")
+	if err != nil {
 		return err
 	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpPath, mode)
+	if err := os.Rename(tmpPath, b.Path); err != nil {
+		return err
+	}
+	cleanup = false
+
+	b.recordDiskState(data)
 	b.markSaved()
 	return nil
 }

@@ -17,7 +17,7 @@
 ---
 
 ## `v0.3.0` — Daily-Driver Essentials *(target: reliable daily coding)*
-- [ ] **External file change detection & atomic save**: detect files modified on disk outside `mg` (reload clean buffers, warn before overwriting dirty ones); write via temp file + rename so crashes never corrupt files.
+- [x] **External file change detection & atomic save**: detect files modified on disk outside `mg` (reload clean buffers, warn before overwriting dirty ones); write via temp file + rename so crashes never corrupt files.
 - [ ] **LSP Formatting (`textDocument/formatting`)**: format document (`Ctrl+K =`) and optional format-on-save.
 - [ ] **Diagnostics navigation**: jump to next/previous diagnostic and open a workspace/file diagnostics list.
 - [ ] **Config & State persistence** (`os.UserConfigDir()/mango/`):
