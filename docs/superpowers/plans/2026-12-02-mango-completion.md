@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.27, Bubble Tea v2, Lip Gloss v2, Chroma (already in). No new dependencies.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-vsgo-completion-design.md` (read its "Settled after the builder check" section: it overrides nothing but pins the edge cases).
+**Spec:** `docs/superpowers/specs/2026-12-02-mango-completion-design.md` (read its "Settled after the builder check" section: it overrides nothing but pins the edge cases).
 
 ## Global Constraints
 - Windows, Linux, macOS (amd64 + arm64); no cgo; no new dependencies. Before done: six cross-compiles, `go vet`, suite on Windows + Docker `golang:1.27` (`MSYS_NO_PATHCONV=1` in Git Bash), `-race` (`CGO_ENABLED=1`, `C:\msys64\mingw64\bin` on PATH).
@@ -60,7 +60,7 @@
   - `func (c *Client) ResolveCompletion(ctx context.Context, it CompletionItem) ([]TextEdit, error)` — sends the item back as the server sent it (keep the raw item JSON in an unexported field), returns its `additionalTextEdits`.
   - `func (c *Client) CompletionProvider() (triggers []string, resolve bool, ok bool)` — from the initialize result's `capabilities.completionProvider`; `ok=false` if absent.
   - initialize advertises the Global Constraints capability.
-- Fake server: `lsptest.CompletionEnvVar` (`VSGO_FAKE_COMPLETION`): `items` (array: `Println`/fn detail `func(a ...any) (n int, err error)`, `Printf`, `Print`, `Sprint`, `apply`), `list` (same in a `CompletionList`), `incomplete` (`isIncomplete: true`, items filtered by the line text before the cursor), `defaults` (`itemDefaults.editRange` + items without edits), `textedit` (item with a `textEdit` starting 4 columns before the cursor), `import` (item `Join` with `additionalTextEdits` inserting `import "strings"\n` at line 1), `resolve` (item without extra edits; `completionItem/resolve` returns the import edit), `snippet` (`insertTextFormat: 2`, `Println(${1:a})$0`), `hostile` (labels/details with ESC, `\n`, `\t`, a 200-char label, CJK), `null`, `error` (`boom`), `slow` (never answers), `delay` (the `items` answer after 300 ms), `many` (15 fn items `Item01`..`Item15`). Unset = `null`. Initialize result advertises `completionProvider: {triggerCharacters: ["."], resolveProvider: true}` unless `VSGO_FAKE_COMPLETION=none` (no provider). `lsptest.CompletionCountFile` (`VSGO_FAKE_COMPLETION_LOG`): one line per completion request and per didChange (`change <version>` / `completion <line>:<char> <triggerKind>`).
+- Fake server: `lsptest.CompletionEnvVar` (`MANGO_FAKE_COMPLETION`): `items` (array: `Println`/fn detail `func(a ...any) (n int, err error)`, `Printf`, `Print`, `Sprint`, `apply`), `list` (same in a `CompletionList`), `incomplete` (`isIncomplete: true`, items filtered by the line text before the cursor), `defaults` (`itemDefaults.editRange` + items without edits), `textedit` (item with a `textEdit` starting 4 columns before the cursor), `import` (item `Join` with `additionalTextEdits` inserting `import "strings"\n` at line 1), `resolve` (item without extra edits; `completionItem/resolve` returns the import edit), `snippet` (`insertTextFormat: 2`, `Println(${1:a})$0`), `hostile` (labels/details with ESC, `\n`, `\t`, a 200-char label, CJK), `null`, `error` (`boom`), `slow` (never answers), `delay` (the `items` answer after 300 ms), `many` (15 fn items `Item01`..`Item15`). Unset = `null`. Initialize result advertises `completionProvider: {triggerCharacters: ["."], resolveProvider: true}` unless `MANGO_FAKE_COMPLETION=none` (no provider). `lsptest.CompletionCountFile` (`MANGO_FAKE_COMPLETION_LOG`): one line per completion request and per didChange (`change <version>` / `completion <line>:<char> <triggerKind>`).
 - [ ] **Step 1: Failing tests:** `TestParseCompletionShapes` (table: null, array, list, incomplete, itemDefaults editRange + insertTextFormat, InsertReplaceEdit, textEditText, missing kind, garbage → error), `TestCompletionAgainstFakeServer` (modes list, import, error), `TestResolveCompletion` (mode resolve), `TestCompletionProvider` (fake: `["."]`, resolve true; mode none: ok false), `TestInitializeAdvertisesCompletion` (via `InitParamsFile`, exact capability object).
 - [ ] **Step 2: Run** `go test ./internal/lsp -run 'Completion'` — FAIL.
 - [ ] **Step 3: Implement.**
@@ -162,14 +162,14 @@
 ### Task 8: Docs, real gopls, platforms
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-12-02-vsgo-design.md` (Keys table: Ctrl+Space, Tab/Enter accept while the list is open; out-of-scope list no longer has completion)
+- Modify: `docs/superpowers/specs/2026-12-02-mango-design.md` (Keys table: Ctrl+Space, Tab/Enter accept while the list is open; out-of-scope list no longer has completion)
 - Modify: `internal/lsp/client_test.go` (`TestGoplsCompletion` next to `TestGoplsHover`)
 
 - [ ] **Step 1: Add `TestGoplsCompletion`** (skips without gopls): module with `package main; import "fmt"; func main() { fmt.Pr }` → completion after `fmt.Pr` contains `Println`; second case `strings.Jo` in a file without the import → an item `Join` whose `AdditionalEdits` add `"strings"` (first reply, spec "Settled" 7). Run it locally.
 - [ ] **Step 2: Edit** the first-slice spec.
 - [ ] **Step 3: Cross-compile** all six; `go vet ./...` — no output.
 - [ ] **Step 4: Linux suite** in Docker — all ok; `-race` on Windows — ok.
-- [ ] **Step 5: Build** `go build -o vsgo.exe ./cmd/vsgo`; **commit** `docs: completion in the first-slice spec; real gopls completion test`.
+- [ ] **Step 5: Build** `go build -o mg.exe ./cmd/mg`; **commit** `docs: completion in the first-slice spec; real gopls completion test`.
 
 ## Deferred findings (after the final review, 2026-12-02)
 Left on purpose; none loses user text. Fix when touching the area.

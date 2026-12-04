@@ -128,7 +128,7 @@ func TestForFileTable(t *testing.T) {
 }
 
 func TestResolveMissing(t *testing.T) {
-	_, err := lsp.Resolve(lsp.ServerSpec{Name: "x", Command: "vsgo-no-such-server"})
+	_, err := lsp.Resolve(lsp.ServerSpec{Name: "x", Command: "mango-no-such-server"})
 	if !errors.Is(err, lsp.ErrNotInstalled) {
 		t.Fatalf("err = %v", err)
 	}

@@ -1,7 +1,7 @@
-# VsGo: find references
+# Mango: find references
 
 ## Intent
-See where a name is used, the way VS Code's Shift+F12 does, and jump to one of the places. Mostly for a quick "where is this called?". Built on go-to-definition (`2026-12-02-vsgo-goto-definition-design.md`): same request flow, stale-reply rules, pick list, jump and Alt+Left/Right history. Behavior reference: VS Code.
+See where a name is used, the way VS Code's Shift+F12 does, and jump to one of the places. Mostly for a quick "where is this called?". Built on go-to-definition (`2026-12-02-mango-goto-definition-design.md`): same request flow, stale-reply rules, pick list, jump and Alt+Left/Right history. Behavior reference: VS Code.
 
 ## Goals
 - Shift+F12 in the editor asks the active file's language server for the references at the cursor and shows them in the pick list; Enter jumps, Alt+Left comes back.

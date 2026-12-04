@@ -45,7 +45,7 @@ func (f *fakeServerInstaller) LogPath(name string) string { return "C:/logs/inst
 func withInstaller(t *testing.T, m Model, f *fakeServerInstaller, fakeMode string) {
 	t.Helper()
 	if fakeMode != "" {
-		t.Setenv("VSGO_FAKE_LSP", fakeMode)
+		t.Setenv("MANGO_FAKE_LSP", fakeMode)
 	}
 	m.lsp.installer = f
 	t.Cleanup(m.lsp.shutdownAll)
@@ -148,7 +148,7 @@ func TestInstalledServerIsUsedWithoutPrompt(t *testing.T) {
 func TestInstallFailureKeepsLogPathVisible(t *testing.T) {
 	for _, width := range []int{80, 120} {
 		m, _ := newTestModel(t, map[string]string{"a.go": "x"})
-		long := "unlinkat C:/Users/someone/AppData/Local/vsgo/servers/gopls/v0.24.0-123/bin/gopls.exe: Access is denied. " + strings.Repeat("more detail ", 8)
+		long := "unlinkat C:/Users/someone/AppData/Local/mango/servers/gopls/v0.24.0-123/bin/gopls.exe: Access is denied. " + strings.Repeat("more detail ", 8)
 		withInstaller(t, m, &fakeServerInstaller{err: errors.New(long)}, "")
 		m, cmd := openViaTree(t, m, "a.go")
 		m = runCmds(t, m, cmd, 0)
@@ -162,7 +162,7 @@ func TestInstallFailureKeepsLogPathVisible(t *testing.T) {
 	}
 }
 
-// Another VsGo window may have installed the server since the prompt
+// Another Mango window may have installed the server since the prompt
 // appeared: Ctrl+R then just starts it.
 func TestCtrlRStartsServerInstalledMeanwhile(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{"a.go": "package a\n"})
@@ -194,7 +194,7 @@ func TestEscWithPromptKeepsWorkingAsEscAfterwards(t *testing.T) {
 }
 
 func TestFitFailureAlwaysKeepsTheLogFile(t *testing.T) {
-	log := "C:/Users/someone/AppData/Local/vsgo/install-lua-language-server.log"
+	log := "C:/Users/someone/AppData/Local/mango/install-lua-language-server.log"
 	reason := "download https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/x.zip: 404 Not Found"
 	for _, width := range []int{200, 100, 70, 40} {
 		got := fitFailure("lua-language-server", reason, log, width)

@@ -12,16 +12,16 @@ import (
 // TestMain doubles as the helper processes: "parent" starts a "child" that
 // writes a heartbeat file every 20 ms until killed.
 func TestMain(m *testing.M) {
-	switch os.Getenv("VSGO_PROC") {
+	switch os.Getenv("MANGO_PROC") {
 	case "parent":
 		child := exec.Command(os.Args[0])
-		child.Env = append(os.Environ(), "VSGO_PROC=child")
+		child.Env = append(os.Environ(), "MANGO_PROC=child")
 		child.Start()
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	case "child":
 		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
-			os.WriteFile(os.Getenv("VSGO_HEARTBEAT"), []byte(time.Now().Format(time.RFC3339Nano)), 0o644)
+			os.WriteFile(os.Getenv("MANGO_HEARTBEAT"), []byte(time.Now().Format(time.RFC3339Nano)), 0o644)
 			time.Sleep(20 * time.Millisecond)
 		}
 		os.Exit(0)
@@ -33,7 +33,7 @@ func startTree(t *testing.T, ctx context.Context) (*exec.Cmd, string) {
 	t.Helper()
 	beat := filepath.Join(t.TempDir(), "heartbeat")
 	cmd := CommandContext(ctx, os.Args[0])
-	cmd.Env = append(os.Environ(), "VSGO_PROC=parent", "VSGO_HEARTBEAT="+beat)
+	cmd.Env = append(os.Environ(), "MANGO_PROC=parent", "MANGO_HEARTBEAT="+beat)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

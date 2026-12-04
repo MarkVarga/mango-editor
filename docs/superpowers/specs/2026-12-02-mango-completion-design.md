@@ -1,13 +1,13 @@
-# VsGo: completion
+# Mango: completion
 
 ## Intent
-Suggest code while typing, the way VS Code's IntelliSense does: a list of the language server's suggestions pops up next to the cursor as you type a name or after `.`, narrows as you keep typing, and Tab/Enter puts the chosen one in. Ctrl+Space opens it on demand. The user's behavior reference is VS Code. Builds on go-to-definition and hover (`2026-12-02-vsgo-goto-definition-design.md`, `2026-12-02-vsgo-hover-design.md`): same async request pattern, same stale-reply idea, same overlay drawing.
+Suggest code while typing, the way VS Code's IntelliSense does: a list of the language server's suggestions pops up next to the cursor as you type a name or after `.`, narrows as you keep typing, and Tab/Enter puts the chosen one in. Ctrl+Space opens it on demand. The user's behavior reference is VS Code. Builds on go-to-definition and hover (`2026-12-02-mango-goto-definition-design.md`, `2026-12-02-mango-hover-design.md`): same async request pattern, same stale-reply idea, same overlay drawing.
 
 ## Goals
 - The list opens by itself while typing (word start or a server trigger character) and on Ctrl+Space.
 - Typing is never slowed down: one request per word, the list narrows locally as you type.
 - Accepting a suggestion inserts its text and the server's extra edits (the missing `import` line for gopls unimported-package suggestions).
-- Works with every server VsGo starts (gopls, pyright, typescript-language-server, lua-language-server, ...), not only gopls.
+- Works with every server Mango starts (gopls, pyright, typescript-language-server, lua-language-server, ...), not only gopls.
 
 ## Non-goals
 - Snippets / tab stops: accepting `Println` inserts `Println`, not `Println(|)` with placeholders (user picked option B; a later feature).
@@ -119,7 +119,7 @@ Word-start and trigger-character auto-open, not in mid-word, not on backspace; n
 ## Settled after the builder check (Claude's calls)
 1. **Hook point.** The open decision is made after the key's edit is applied, in the editor key path; the "word start" test looks at the text after the insert (the character before the new character). The request runs in the returned `tea.Cmd`, so it is queued after `syncLSP`'s `didChange` for that edit.
 2. **Pending requests.** Newest wins (sequence number); an older pending request is not cancelled on the wire, its reply is ignored. A session is only one word: any key that closes the list (non-identifier character, cursor leaving the word, ...) also ends the session, so a reply arriving after it is dropped even if the cursor is still on the line. While a request for the current word is pending, typing more identifier characters does not send another one (one request per word); the reply is filtered with the word as it is when it arrives.
-3. **Anchor vs server range.** The box position and the session's lifetime use VsGo's anchor (identifier run). Filtering uses, per item, the text from the item's edit-range start (its `textEdit` range, else `itemDefaults.editRange`, else the anchor) to the cursor, as VS Code does; accepting replaces that same range (end extended to the current cursor). So preview, filter and result agree per item.
+3. **Anchor vs server range.** The box position and the session's lifetime use Mango's anchor (identifier run). Filtering uses, per item, the text from the item's edit-range start (its `textEdit` range, else `itemDefaults.editRange`, else the anchor) to the cursor, as VS Code does; accepting replaces that same range (end extended to the current cursor). So preview, filter and result agree per item.
 4. **Matcher input.** Follows from 3: the item's `filterText` (else `label`) is matched against that per-item word; no prefix stripping.
 5. **"Visible".** Tab/Enter/Up/Down/PgUp/PgDn/Esc are taken by the list only while it is drawn: a reply applied and at least one item matching. A live session with no matches, or a pending request, leaves every key to the editor (Enter inserts a newline, Tab a tab).
 6. **Resolve snapshot.** `Atomic` groups the accept into one undo step, but `Buffer.Version` is bumped per op; the snapshot is `Buffer.Version` read after the whole accept finished. A later resolve edit is applied in its own `Atomic` call (own undo step) only if `Version` still equals that snapshot.

@@ -1,10 +1,10 @@
-# VsGo Language Server Install Implementation Plan
+# Mango Language Server Install Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** When a file's language server is missing, VsGo offers to install it (Alt+I / Alt+N), installs it from the mason-registry recipe into its own folder, and starts it.
+**Goal:** When a file's language server is missing, Mango offers to install it (Alt+I / Alt+N), installs it from the mason-registry recipe into its own folder, and starts it.
 
-**Architecture:** New package `internal/install`: registry loading (embedded snapshot, refreshed online), a resolver that turns a registry package into a concrete install recipe for this platform, and installers (npm, golang, pypi via external tools; github via HTTP download + extract). Installs go to `<UserCacheDir>/vsgo/servers/<package>/` with a `receipt.json`; `lsp.Resolve` also looks there. The UI asks once per server, runs the install in a `tea.Cmd`, then starts the server.
+**Architecture:** New package `internal/install`: registry loading (embedded snapshot, refreshed online), a resolver that turns a registry package into a concrete install recipe for this platform, and installers (npm, golang, pypi via external tools; github via HTTP download + extract). Installs go to `<UserCacheDir>/mango/servers/<package>/` with a `receipt.json`; `lsp.Resolve` also looks there. The UI asks once per server, runs the install in a `tea.Cmd`, then starts the server.
 
 **Tech Stack:** Go standard library (`archive/zip`, `archive/tar`, `compress/gzip`, `net/http`), existing Bubble Tea v2 UI.
 
@@ -12,14 +12,14 @@
 
 ## Global Constraints
 
-- Install root: `filepath.Join(os.UserCacheDir(), "vsgo", "servers")` (Windows: `%LOCALAPPDATA%\vsgo\servers`). Nothing is installed globally; no admin rights.
-- Registry: `https://github.com/mason-org/mason-registry/releases/latest/download/registry.json.zip`, cached as `<UserCacheDir>/vsgo/registry.json.zip` for 24 h; an embedded snapshot is the offline fallback.
+- Install root: `filepath.Join(os.UserCacheDir(), "mango", "servers")` (Windows: `%LOCALAPPDATA%\mango\servers`). Nothing is installed globally; no admin rights.
+- Registry: `https://github.com/mason-org/mason-registry/releases/latest/download/registry.json.zip`, cached as `<UserCacheDir>/mango/registry.json.zip` for 24 h; an embedded snapshot is the offline fallback.
 - Supported source kinds: `pkg:npm`, `pkg:golang`, `pkg:pypi`, `pkg:github`. Anything else → "can't install <kind> packages yet; install manually: <hint>".
 - Supported bin forms: `npm:x`, `golang:x`, `pypi:x`, `exec:path`, plain relative path, `{{source.asset.bin}}`. Others (`dotnet:`, `java-jar:` ...) → unsupported.
 - Templates: `{{version}}` and `{{ version | strip_prefix "v" }}`; any other template → unsupported (never download a guessed URL).
 - Prerequisite missing (npm / go / python) → status names it ("pyright needs npm (Node.js)").
 - Downloads: 5 min timeout; archive entries must stay inside the install dir (zip-slip check).
-- A failed install leaves no receipt and removes its partial directory; the log goes to `<UserCacheDir>/vsgo/install-<package>.log`.
+- A failed install leaves no receipt and removes its partial directory; the log goes to `<UserCacheDir>/mango/install-<package>.log`.
 - Keys while the prompt is showing: Alt+I installs, Alt+N dismisses for this session. All other keys keep working.
 
 ## Review Focus
@@ -85,7 +85,7 @@ func (in *Installer) Installed(pkg, bin string) (string, bool) // reads receipt
 ### Deferred (from the final review)
 - No size cap on downloads/extraction (decompression bomb fills the disk before failing; cleanup frees it).
 - `.cmd` argument quoting: a profile path or registry value containing `&`, `%` or `^` is interpreted by cmd.exe when npm runs.
-- No retry of a failed install within a session (restart VsGo to retry).
+- No retry of a failed install within a session (restart Mango to retry).
 - The prompt appears even when no download exists for the platform (e.g. lua/clangd on windows/arm64); Ctrl+R then fails with "no download".
 - json-lsp, css-lsp and html-lsp each install vscode-langservers-extracted separately.
 - Go ignores the Windows system proxy (PAC); behind such a proxy downloads fail.

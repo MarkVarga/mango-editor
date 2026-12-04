@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.27, Bubble Tea v2, Lip Gloss v2, the `lsptest` fake server.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-vsgo-references-design.md` (read it; this plan argues from it). Model it on F12: `internal/ui/goto.go`, `internal/ui/picklist.go`, `internal/lsp/definition.go`.
+**Spec:** `docs/superpowers/specs/2026-12-02-mango-references-design.md` (read it; this plan argues from it). Model it on F12: `internal/ui/goto.go`, `internal/ui/picklist.go`, `internal/lsp/definition.go`.
 
 ## Global Constraints
 - Windows, Linux, macOS (amd64 + arm64); no cgo. Gates before done: `go vet ./...`; `go test ./...` on Windows; `go test -race ./...` (Windows: `CGO_ENABLED=1`, `C:\msys64\mingw64\bin` on PATH); cross-compile `GOOS={windows,linux,darwin} GOARCH={amd64,arm64} go build ./...`; Linux suite in Docker `golang:1.27` (repo `CLAUDE.md`).
@@ -37,7 +37,7 @@
 - Test: `internal/lsp/definition_test.go`, `internal/lsp/client_test.go`
 
 **Interfaces:**
-- Produces: `func (c *Client) References(ctx context.Context, path string, pos Position) ([]Location, error)`; `lsptest.RefEnvVar = "VSGO_FAKE_REFS"` with modes:
+- Produces: `func (c *Client) References(ctx context.Context, path string, pos Position) ([]Location, error)`; `lsptest.RefEnvVar = "MANGO_FAKE_REFS"` with modes:
   - `"many"`: `[a.go 2:5, other.go 3:5, a.go 0:0, a.go 2:5 (duplicate)]` (`a.go` = the requested file, `other.go` = `DefOtherFile` next to it)
   - `"one"`: `[a.go 2:5]`
   - `"far"`: `[a.go 99:0]` (past the end)
@@ -73,7 +73,7 @@
 
 **Files:**
 - Create: `internal/ui/references.go`, `internal/ui/references_test.go`
-- Modify: `internal/ui/app.go` (fields `refTimeout time.Duration`, `refSeq int`, `refWant defRequest`; default `refTimeout: defaultRefTimeout`; `case referencesMsg:` in `Update`), `internal/ui/keys.go:192` (`shift+f12` before `shiftMovement`), `internal/ui/goto.go` (`dropStaleRequests` gets the refs case; `gotoDefinition` bumps `refSeq`), `internal/ui/hover.go` (`requestHover` bumps `refSeq`; `globalKeys` adds `"shift+f12"`), `internal/ui/history.go` (`travel` bumps `refSeq`), `docs/superpowers/specs/2026-12-02-vsgo-design.md:29` (keys row `Editor: Shift+F12 | find references; pick list (added by …references-design.md)`)
+- Modify: `internal/ui/app.go` (fields `refTimeout time.Duration`, `refSeq int`, `refWant defRequest`; default `refTimeout: defaultRefTimeout`; `case referencesMsg:` in `Update`), `internal/ui/keys.go:192` (`shift+f12` before `shiftMovement`), `internal/ui/goto.go` (`dropStaleRequests` gets the refs case; `gotoDefinition` bumps `refSeq`), `internal/ui/hover.go` (`requestHover` bumps `refSeq`; `globalKeys` adds `"shift+f12"`), `internal/ui/history.go` (`travel` bumps `refSeq`), `docs/superpowers/specs/2026-12-02-mango-design.md:29` (keys row `Editor: Shift+F12 | find references; pick list (added by …references-design.md)`)
 
 **Interfaces:**
 - Consumes: `Client.References`, `lsptest.RefEnvVar` (Task 1); `newPickList("reference", locs, code, sel)` (Task 2); `editorMovedFrom`, `jumpToLocation` (existing).
@@ -91,7 +91,7 @@
 
 ### Final
 - [ ] Whole-branch review (Opus): point it at "file/server text reaching View" and at the interaction of the three request sequences.
-- [ ] Merge `feat/references` into `main` with `--no-ff`, suite green after merge, rebuild `vsgo.exe`, delete the branch.
+- [ ] Merge `feat/references` into `main` with `--no-ff`, suite green after merge, rebuild `mg.exe`, delete the branch.
 - [ ] Deferred findings appended at the end of this plan.
 
 ## Outcome and deferred findings (2026-12-02)

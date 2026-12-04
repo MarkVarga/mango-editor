@@ -1,7 +1,7 @@
-# VsGo: hover
+# Mango: hover
 
 ## Intent
-Show what the symbol under the cursor is (its type or signature and its doc comment) without leaving the file, the way VS Code's hover does. Keyboard only: VsGo has no mouse support and this feature does not add it. Built on go-to-definition (`2026-12-02-vsgo-goto-definition-design.md`): same async request pattern, same stale-reply rules, same overlay drawing. The user's behavior reference is VS Code.
+Show what the symbol under the cursor is (its type or signature and its doc comment) without leaving the file, the way VS Code's hover does. Keyboard only: Mango has no mouse support and this feature does not add it. Built on go-to-definition (`2026-12-02-mango-goto-definition-design.md`): same async request pattern, same stale-reply rules, same overlay drawing. The user's behavior reference is VS Code.
 
 ## Goals
 - Ctrl+K then Ctrl+I (or Tab) in the editor asks the active file's language server for hover information at the cursor and shows it in a box next to the cursor.
@@ -42,7 +42,7 @@ Mouse hover and mouse support in general; signature help (parameter hints while 
 - Stale replies are dropped, with the same rule as F12: applied only if the active tab, its buffer version, the cursor and editor focus are what they were when the chord finished, and no newer hover or F12 was sent. When a reply is dropped, the `loading hover…` status goes away.
 
 ### Rendering (light Markdown, picked approach)
-- Fenced code blocks (```` ```lang ````): colored with `internal/highlight` using the fence language (map `go`, `python`, `typescript`/`ts`, `javascript`/`js`, `rust`, `lua`, `json`, `c`, `cpp`, `java`, `csharp`, `sh`/`bash` and the languages VsGo installs servers for to a file extension; unknown or missing language = uncolored). `kind: plaintext` content and `{language, value}` parts follow the same rule (plaintext = no Markdown processing at all).
+- Fenced code blocks (```` ```lang ````): colored with `internal/highlight` using the fence language (map `go`, `python`, `typescript`/`ts`, `javascript`/`js`, `rust`, `lua`, `json`, `c`, `cpp`, `java`, `csharp`, `sh`/`bash` and the languages Mango installs servers for to a file extension; unknown or missing language = uncolored). `kind: plaintext` content and `{language, value}` parts follow the same rule (plaintext = no Markdown processing at all).
 - `~~~` fences are treated like ```` ``` ```` fences.
 - Indented code blocks (lines indented by a tab or 4+ spaces after a blank line, outside a list item): code, not reflowed, colored with the active file's language (Go doc comments put example code there). The indent is kept.
 - Outside code blocks:

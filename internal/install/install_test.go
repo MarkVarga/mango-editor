@@ -349,7 +349,7 @@ func TestReinstallWhileOldServerRuns(t *testing.T) {
 	held := filepath.Join(oldDir, "server"+exeSuffix())
 	copyFile(t, os.Args[0], held)
 	cmd := exec.Command(held)
-	cmd.Env = append(os.Environ(), "VSGO_HOLD=1")
+	cmd.Env = append(os.Environ(), "MANGO_HOLD=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

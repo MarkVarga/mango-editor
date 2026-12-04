@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.27, Bubble Tea v2, Lip Gloss v2.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-vsgo-goto-definition-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-02-mango-goto-definition-design.md`
 
 ## Global Constraints
 - Windows, Linux, macOS (amd64 + arm64); no cgo. Before done: six cross-compiles, `go vet`, suite on Windows + Docker `golang:1.27` (`MSYS_NO_PATHCONV=1` in Git Bash), `-race` (`CGO_ENABLED=1`, `C:\msys64\mingw64\bin` on PATH).
@@ -55,7 +55,7 @@
   - `func (c *Client) Definition(ctx context.Context, path string, pos Position) ([]Location, error)` — params `{"textDocument":{"uri":PathToURI(Canonical(path))},"position":pos}`; result `null` → `nil, nil`; a single `Location` object, `[]Location`, or `[]LocationLink` (`targetUri` + `targetSelectionRange`) → `[]Location`; duplicates (same URI + start) removed, order kept.
   - `func parseDefinition(raw json.RawMessage) ([]Location, error)` (unit-testable without a server).
   - initialize capabilities gain `"definition": {"linkSupport": true}` under `textDocument`.
-- Fake server: `textDocument/definition` answers depend on env `VSGO_FAKE_DEF` (new const `lsptest.DefEnvVar`): `one` (Location at line 2 char 5 in the same URI), `many` (two Locations: same URI line 0 and a second file `other.go` line 3, plus a duplicate of the first), `other` (one Location in `other.go` line 3 char 1, a file next to the requested one), `link` (one LocationLink, `targetSelectionRange` line 1 char 2, `targetRange` line 0), `null`, `error` (JSON-RPC error message `boom`), `slow` (never answers). Unset = `null`. Export the second file name as `lsptest.DefOtherFile`.
+- Fake server: `textDocument/definition` answers depend on env `MANGO_FAKE_DEF` (new const `lsptest.DefEnvVar`): `one` (Location at line 2 char 5 in the same URI), `many` (two Locations: same URI line 0 and a second file `other.go` line 3, plus a duplicate of the first), `other` (one Location in `other.go` line 3 char 1, a file next to the requested one), `link` (one LocationLink, `targetSelectionRange` line 1 char 2, `targetRange` line 0), `null`, `error` (JSON-RPC error message `boom`), `slow` (never answers). Unset = `null`. Export the second file name as `lsptest.DefOtherFile`.
 
 - [ ] **Step 1: Failing tests:** `TestParseDefinitionShapes` (table: null, object, array, links, duplicates, garbage → error); `TestDefinitionAgainstFakeServer` (modes one, many, link, null, error via `startFake`; `error` returns an error containing `boom`); `TestInitializeAdvertisesDefinition` (fake server writes the received initialize capabilities to a file like `ConfigReplyFile`; assert `textDocument.definition.linkSupport == true`).
 - [ ] **Step 2: Run** `go test ./internal/lsp -run 'Definition|Advertises'` — FAIL.
@@ -120,10 +120,10 @@
 ### Task 6: Docs and platform check
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-12-02-vsgo-design.md` (Keys table: F12, Alt+Left/Right; the "Out of scope" line no longer lists go-to-definition)
+- Modify: `docs/superpowers/specs/2026-12-02-mango-design.md` (Keys table: F12, Alt+Left/Right; the "Out of scope" line no longer lists go-to-definition)
 
 - [ ] **Step 1: Edit** the first-slice spec.
 - [ ] **Step 2: Cross-compile** all six; `go vet ./...` — no failures.
 - [ ] **Step 3: Linux suite** in Docker — all ok.
-- [ ] **Step 4: Real-server smoke test:** `go test ./internal/lsp -run TestGoplsIntegration` style — add `TestGoplsDefinition` (skips when gopls is not installed): a two-file Go module, definition of a function call lands in the other file. Run it locally (gopls is installed under `%LOCALAPPDATA%\vsgo\servers`; point `PATH` at it if `lsp.Resolve` does not find it).
-- [ ] **Step 5: Build** `go build -o vsgo.exe ./cmd/vsgo`; **commit** `docs: go-to-definition in the first-slice spec` (+ the gopls test).
+- [ ] **Step 4: Real-server smoke test:** `go test ./internal/lsp -run TestGoplsIntegration` style — add `TestGoplsDefinition` (skips when gopls is not installed): a two-file Go module, definition of a function call lands in the other file. Run it locally (gopls is installed under `%LOCALAPPDATA%\mango\servers`; point `PATH` at it if `lsp.Resolve` does not find it).
+- [ ] **Step 5: Build** `go build -o mg.exe ./cmd/mg`; **commit** `docs: go-to-definition in the first-slice spec` (+ the gopls test).

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.27, Bubble Tea v2, Lip Gloss v2, Chroma (already in), stdlib `html`.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-vsgo-hover-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-02-mango-hover-design.md`
 
 ## Global Constraints
 - Windows, Linux, macOS (amd64 + arm64); no cgo; no new dependencies. Before done: six cross-compiles, `go vet`, suite on Windows + Docker `golang:1.27` (`MSYS_NO_PATHCONV=1` in Git Bash), `-race` (`CGO_ENABLED=1`, `C:\msys64\mingw64\bin` on PATH).
@@ -57,7 +57,7 @@
   - `func (c *Client) Hover(ctx context.Context, path string, pos Position) ([]HoverPart, error)` — params like `Definition`; `null`/missing contents → `nil, nil`.
   - `func parseHover(raw json.RawMessage) ([]HoverPart, error)` — `MarkupContent` → one part of its kind; string `MarkedString` → markdown; `{language, value}` → code; arrays → one part each, in order; parts whose value is only whitespace dropped; garbage → error.
   - initialize: `textDocument.hover = {"contentFormat": ["markdown", "plaintext"]}`.
-- Fake server: `textDocument/hover` per new `lsptest.HoverEnvVar` (`VSGO_FAKE_HOVER`): `markdown` (MarkupContent ```` ```go\nfunc F(a int) string\n```\n\nF does **things**. ````), `plaintext`, `marked` (plain string), `markedlist` (`[{"language":"go","value":"var x int"}, "doc"]`), `null`, `blank` (MarkupContent `"  \n"`), `error` (`boom`), `slow`. Unset = `null`. Export the markdown fixture as `lsptest.HoverMarkdown`.
+- Fake server: `textDocument/hover` per new `lsptest.HoverEnvVar` (`MANGO_FAKE_HOVER`): `markdown` (MarkupContent ```` ```go\nfunc F(a int) string\n```\n\nF does **things**. ````), `plaintext`, `marked` (plain string), `markedlist` (`[{"language":"go","value":"var x int"}, "doc"]`), `null`, `blank` (MarkupContent `"  \n"`), `error` (`boom`), `slow`. Unset = `null`. Export the markdown fixture as `lsptest.HoverMarkdown`.
 - [ ] **Step 1: Failing tests:** `TestParseHoverShapes` (table over every shape above), `TestHoverAgainstFakeServer` (modes markdown, markedlist, null, error), `TestInitializeAdvertisesHover` (via `InitParamsFile`).
 - [ ] **Step 2: Run** `go test ./internal/lsp -run 'Hover'` — FAIL.
 - [ ] **Step 3: Implement.**
@@ -122,11 +122,11 @@
 ### Task 6: Docs, real gopls, platforms
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-12-02-vsgo-design.md` (Keys table: Ctrl+K Ctrl+I / Ctrl+K Tab; "Out of scope" no longer lists hover)
+- Modify: `docs/superpowers/specs/2026-12-02-mango-design.md` (Keys table: Ctrl+K Ctrl+I / Ctrl+K Tab; "Out of scope" no longer lists hover)
 - Modify: `internal/lsp/client_test.go` (add `TestGoplsHover` next to `TestGoplsDefinition`)
 
 - [ ] **Step 1: Add `TestGoplsHover`** (skips without gopls): a module with a documented func; hover on its call → one markdown part whose value contains the signature and the doc sentence. Run it locally; save its raw reply as `internal/mdlite/testdata/gopls_real.md` and add it to `TestRenderGoplsLikeDoc`.
 - [ ] **Step 2: Edit** the first-slice spec.
 - [ ] **Step 3: Cross-compile** all six; `go vet ./...` — no output.
 - [ ] **Step 4: Linux suite** in Docker — all ok.
-- [ ] **Step 5: Build** `go build -o vsgo.exe ./cmd/vsgo`; **commit** `docs: hover in the first-slice spec; real gopls hover test`.
+- [ ] **Step 5: Build** `go build -o mg.exe ./cmd/mg`; **commit** `docs: hover in the first-slice spec; real gopls hover test`.

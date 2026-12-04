@@ -17,31 +17,31 @@ import (
 )
 
 // EnvVar selects the fake server mode: "ok", "crash", "hang" or "slowinit".
-const EnvVar = "VSGO_FAKE_LSP"
+const EnvVar = "MANGO_FAKE_LSP"
 
 // ConfigReplyFile, when set, receives the raw result of the
 // workspace/configuration request the fake server sends.
-const ConfigReplyFile = "VSGO_FAKE_LSP_CFG_OUT"
+const ConfigReplyFile = "MANGO_FAKE_LSP_CFG_OUT"
 
 // DefEnvVar selects how textDocument/definition is answered: "one", "other",
 // "many", "link", "upper", "far", "nonfile" (a jdt: URI), "null" (default), "error" or "slow" (never answers).
-const DefEnvVar = "VSGO_FAKE_DEF"
+const DefEnvVar = "MANGO_FAKE_DEF"
 
 // RefEnvVar selects how textDocument/references is answered: "many" (with a
 // duplicate), "one", "far" (past the end of the file), "missing" (one entry in
 // a file that does not exist), "null" (default), "error" or "slow" (never
 // answers). Every mode except "slow" answers an error unless the request asks
 // for includeDeclaration.
-const RefEnvVar = "VSGO_FAKE_REFS"
+const RefEnvVar = "MANGO_FAKE_REFS"
 
 // HoverEnvVar selects how textDocument/hover is answered: "markdown",
 // "plaintext", "marked" (a plain string), "markedlist", "null" (default),
 // "blank", "error", "slow" (never answers) or "long" (HoverLongItems list items).
-const HoverEnvVar = "VSGO_FAKE_HOVER"
+const HoverEnvVar = "MANGO_FAKE_HOVER"
 
 // HoverCountFile, when set, names a file the fake server appends one line to
 // for every hover request it receives.
-const HoverCountFile = "VSGO_FAKE_HOVER_COUNT"
+const HoverCountFile = "MANGO_FAKE_HOVER_COUNT"
 
 // HoverLongItems is the number of list items the "long" hover mode returns.
 const HoverLongItems = 40
@@ -54,44 +54,44 @@ const HoverMarkdown = "```go\nfunc F(a int) string\n```\n\nF does **things**."
 // "resolve", "snippet", "hostile", "null" (default), "error", "slow" (never
 // answers), "delay" (the "items" answer after 300 ms) or "many" (15 items).
 // "none" makes the initialize result advertise no completionProvider.
-const CompletionEnvVar = "VSGO_FAKE_COMPLETION"
+const CompletionEnvVar = "MANGO_FAKE_COMPLETION"
 
 // RenameEnvVar selects how textDocument/rename (and renameProvider) behaves:
 // "changes" (single-file edits in changes), "docchanges" (two-file edits in
 // documentChanges, touching DefOtherFile), "noprepare" (renameProvider: true,
 // single-file changes), "none" (no renameProvider advertised), "empty" (null),
 // "nonfile" (jdt:// URI), "resourceop" (rename file op), "error", "slow".
-const RenameEnvVar = "VSGO_FAKE_RENAME"
+const RenameEnvVar = "MANGO_FAKE_RENAME"
 
 // PrepareRenameEnvVar selects how textDocument/prepareRename is answered:
 // "placeholder" (default when RenameEnvVar is set and not noprepare/none),
 // "range" (bare Range), "default" ({defaultBehavior: true}), "null", "error", "slow".
-const PrepareRenameEnvVar = "VSGO_FAKE_PREPARE_RENAME"
+const PrepareRenameEnvVar = "MANGO_FAKE_PREPARE_RENAME"
 
 // SigEnvVar selects how textDocument/signatureHelp (and signatureHelpProvider)
 // behaves: "one" (single signature with string params, activeParameter based on
 // comma count on line), "offsets" (label offsets [start, end]), "overloads"
 // (2 signatures), "null" (default), "none" (no signatureHelpProvider), "error", "slow".
-const SigEnvVar = "VSGO_FAKE_SIG"
+const SigEnvVar = "MANGO_FAKE_SIG"
 
 // CodeActionEnvVar selects how textDocument/codeAction (and codeActionProvider)
 // behaves: "edits" (2 actions: a preferred quickfix with direct edit + a
 // refactor), "resolve" (lazy action resolved by codeAction/resolve), "command"
 // (command action whose executeCommand sends workspace/applyEdit), "empty"
 // (default), "none" (no codeActionProvider), "error".
-const CodeActionEnvVar = "VSGO_FAKE_CODE_ACTION"
+const CodeActionEnvVar = "MANGO_FAKE_CODE_ACTION"
 
 // CompletionCountFile, when set, names a file the fake server appends one line
 // per completion request ("completion <line>:<char> <triggerKind> [<triggerChar>]") and per
 // didChange ("change <version>") to, in arrival order.
-const CompletionCountFile = "VSGO_FAKE_COMPLETION_LOG"
+const CompletionCountFile = "MANGO_FAKE_COMPLETION_LOG"
 
 // DefOtherFile is the file (next to the requested one) that "other" and
 // "many" point into.
 const DefOtherFile = "other.go"
 
 // InitParamsFile, when set, receives the raw params of the initialize request.
-const InitParamsFile = "VSGO_FAKE_LSP_INIT_OUT"
+const InitParamsFile = "MANGO_FAKE_LSP_INIT_OUT"
 
 // DiagnosticMessage is the message of the diagnostic published on didOpen.
 const DiagnosticMessage = "fake: something is wrong"

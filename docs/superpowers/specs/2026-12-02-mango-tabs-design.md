@@ -1,4 +1,4 @@
-# VsGo: tabs
+# Mango: tabs
 
 ## Intent
 Several files open at once, switchable like VS Code tabs. This is the groundwork for go-to-definition (next slice): F12 must be able to open the target file in its own tab while the current file keeps its unsaved changes, and back/forward must move between files. The user's reference for behavior is VS Code.

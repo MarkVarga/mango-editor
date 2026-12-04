@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.27, Bubble Tea v2 (`charm.land/bubbletea/v2`), Lip Gloss v2.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-vsgo-tabs-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-02-mango-tabs-design.md`
 
 ## Global Constraints
 - Windows, Linux, macOS (amd64 + arm64); no cgo. Before done: cross-compile for all six, suite green on Windows and in Docker `golang:1.27` (commands in repo `CLAUDE.md`).
@@ -131,10 +131,10 @@
 ### Task 6: Docs and platform check
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-12-02-vsgo-design.md` (Keys table: add the tab keys; Rules: replace the "Opening another file ... is refused" line with a pointer to the tabs spec)
+- Modify: `docs/superpowers/specs/2026-12-02-mango-design.md` (Keys table: add the tab keys; Rules: replace the "Opening another file ... is refused" line with a pointer to the tabs spec)
 
 - [ ] **Step 1: Edit** the first-slice spec as above.
 - [ ] **Step 2: Cross-compile:** `for os in windows linux darwin; do for a in amd64 arm64; do GOOS=$os GOARCH=$a go build ./... || echo FAIL $os/$a; done; done` — expected: no FAIL lines; `go vet ./...` clean.
-- [ ] **Step 3: Linux suite:** `docker run --rm -v C:/Work/VsGo:/src:ro -w /tmp golang:1.27 sh -c "cp -r /src /tmp/w && cd /tmp/w && go test ./..."` — expected: all ok.
-- [ ] **Step 4: Build** `go build -o vsgo.exe ./cmd/vsgo`.
+- [ ] **Step 3: Linux suite:** `docker run --rm -v C:/Work/Mango:/src:ro -w /tmp golang:1.27 sh -c "cp -r /src /tmp/w && cd /tmp/w && go test ./..."` — expected: all ok.
+- [ ] **Step 4: Build** `go build -o mg.exe ./cmd/mg`.
 - [ ] **Step 5: Commit** `docs: tabs in the first-slice spec`.

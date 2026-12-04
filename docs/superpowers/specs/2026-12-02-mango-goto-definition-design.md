@@ -1,7 +1,7 @@
-# VsGo: go-to-definition
+# Mango: go-to-definition
 
 ## Intent
-Jump from a name to where it is defined, the way VS Code does: F12 opens the definition in its file's tab, Alt+Left/Alt+Right move back and forward through the jumps. Built on tabs (`2026-12-02-vsgo-tabs-design.md`). The user's behavior reference is VS Code.
+Jump from a name to where it is defined, the way VS Code does: F12 opens the definition in its file's tab, Alt+Left/Alt+Right move back and forward through the jumps. Built on tabs (`2026-12-02-mango-tabs-design.md`). The user's behavior reference is VS Code.
 
 ## Goals
 - F12 in the editor asks the active file's language server for the definition at the cursor and jumps there: opens or switches to the target file's tab, puts the cursor on the target position, scrolls it into view.

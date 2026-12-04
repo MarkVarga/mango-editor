@@ -1,4 +1,4 @@
-# VsGo First Slice Implementation Plan
+# Mango First Slice Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,15 +8,15 @@
 
 **Tech Stack:** Go (version installed by winget on 2026-12-02; `go.mod` uses it), `github.com/charmbracelet/bubbletea` v1, `github.com/charmbracelet/lipgloss` v1, `github.com/alecthomas/chroma/v2`. Standard library for everything else.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-vsgo-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-02-mango-design.md`
 
 ## Global Constraints
 
-- Module path `vsgo`; binary `cmd/vsgo`; all packages under `internal/`.
+- Module path `mg`; binary `cmd/mg`; all packages under `internal/`.
 - No cgo (must build on Windows without a C compiler).
 - Runs in Windows Terminal and PowerShell; paths go through `path/filepath`, never string concatenation with `/`.
 - Cursor columns are rune indices everywhere inside the app; conversion to UTF-16 happens only at the LSP boundary.
-- Language server stderr goes to `filepath.Join(os.TempDir(), "vsgo-lsp-<name>.log")`; nothing a server prints may reach the terminal.
+- Language server stderr goes to `filepath.Join(os.TempDir(), "mango-lsp-<name>.log")`; nothing a server prints may reach the terminal.
 - Tabs display as 4 columns. Binary = NUL byte in the first 8 KiB. Highlighting off above 1 MiB.
 - Every package has `go vet ./...` clean and `go test ./...` green before commit.
 
@@ -33,7 +33,7 @@
 ### Task 1: Scaffold + text buffer
 
 **Files:**
-- Create: `go.mod`, `.gitignore` (`/vsgo.exe`, `/dist/`), `internal/buffer/buffer.go`
+- Create: `go.mod`, `.gitignore` (`/mg.exe`, `/dist/`), `internal/buffer/buffer.go`
 - Test: `internal/buffer/buffer_test.go`
 
 **Interfaces:**
@@ -55,7 +55,7 @@
   func (b *Buffer) DeleteForward(p Pos)         // joins next line at EOL
   ```
 
-- [ ] **Step 1:** `git init` (already done if the folder exists), `go mod init vsgo`, add `.gitignore`.
+- [ ] **Step 1:** `git init` (already done if the folder exists), `go mod init mango`, add `.gitignore`.
 - [ ] **Step 2: Write failing tests** in `buffer_test.go`:
   - `TestInsertAndText`: New, insert `h`,`i` at (0,0),(0,1) → `Text()=="hi"`, `Dirty`, `Version==2`.
   - `TestNewlineSplitsLine`: "abc", newline at (0,1) → lines `a`,`bc`, returned Pos `(1,0)`.
@@ -185,14 +185,14 @@
   func (c *Client) Shutdown(ctx context.Context) error                     // shutdown, exit, kill after 2s
   ```
 
-- [ ] **Step 1: Fake server.** In `fakeserver_test.go`, `TestMain` checks `os.Getenv("VSGO_FAKE_LSP")`; when set, run a loop over stdin with `ReadMessage` that: answers `initialize` with `{"capabilities":{"textDocumentSync":1}}`; on `initialized` sends a `workspace/configuration` request (id `"cfg1"`, 2 items) and records the reply; on `didOpen` publishes one diagnostic at UTF-16 char 4 for the opened URI; answers `shutdown` with null; exits on `exit`; mode `crash` exits right after `initialize`. Tests start it via `Start(ctx, os.Args[0], spec, dir)` with the env var set.
+- [ ] **Step 1: Fake server.** In `fakeserver_test.go`, `TestMain` checks `os.Getenv("MANGO_FAKE_LSP")`; when set, run a loop over stdin with `ReadMessage` that: answers `initialize` with `{"capabilities":{"textDocumentSync":1}}`; on `initialized` sends a `workspace/configuration` request (id `"cfg1"`, 2 items) and records the reply; on `didOpen` publishes one diagnostic at UTF-16 char 4 for the opened URI; answers `shutdown` with null; exits on `exit`; mode `crash` exits right after `initialize`. Tests start it via `Start(ctx, os.Args[0], spec, dir)` with the env var set.
 - [ ] **Step 2: Write failing tests:**
   - `TestInitializeAndDiagnostics`: Start, DidOpen → one `PublishDiagnosticsParams` arrives within 5s with `SamePath(URIToPath(p.URI), path)`.
   - `TestAnswersServerRequests`: the fake server's recorded `workspace/configuration` reply is an array of length 2 (`[null,null]`).
   - `TestServerExitClosesChannel`: crash mode → `Diagnostics()` closes within 5s, no panic.
   - `TestShutdownStopsProcess`: Shutdown returns nil within 3s and the process has exited.
   - `TestForFileTable`: `.go`→gopls/go, `.tsx`→typescript-language-server/typescriptreact with `--stdio`, `.txt`→false.
-  - `TestResolveMissing`: spec with Command `vsgo-no-such-server` → `errors.Is(err, ErrNotInstalled)`.
+  - `TestResolveMissing`: spec with Command `mango-no-such-server` → `errors.Is(err, ErrNotInstalled)`.
   - `TestGoplsIntegration` (skip if `Resolve` of gopls fails): temp module with `package main\nfunc main(){ x := 1 }` → a diagnostic mentioning `x` arrives within 20s.
 - [ ] **Step 3:** `go test ./internal/lsp/` → FAIL.
 - [ ] **Step 4: Implement.** One reader goroutine dispatching: responses by id to a `map[int]chan json.RawMessage`; `textDocument/publishDiagnostics` → buffered channel (size 64, drop oldest when full); server requests answered: `workspace/configuration` → array of `null` sized to `params.items`, everything else → `null` result. Writes guarded by a mutex. stderr → the log file from Global Constraints. `initialize` sends `rootUri`, `workspaceFolders`, `capabilities.textDocument.publishDiagnostics: {}`, `capabilities.workspace.configuration: true`, `processId: os.Getpid()`.
@@ -204,7 +204,7 @@
 ### Task 6: UI: layout, tree, editor, save, quit
 
 **Files:**
-- Create: `cmd/vsgo/main.go`, `internal/ui/app.go`, `internal/ui/treeview.go`, `internal/ui/editorview.go`, `internal/ui/statusbar.go`, `internal/ui/keys.go`
+- Create: `cmd/mg/main.go`, `internal/ui/app.go`, `internal/ui/treeview.go`, `internal/ui/editorview.go`, `internal/ui/statusbar.go`, `internal/ui/keys.go`
 - Test: `internal/ui/app_test.go`, `internal/ui/editorview_test.go`
 
 **Interfaces:**
@@ -231,9 +231,9 @@
   - `TestHorizontalScrollFollowsCursor`: 200-char line, End → `View()` contains the last 10 chars of the line.
   - `TestCtrlBTogglesFocus`.
 - [ ] **Step 2:** `go test ./internal/ui/` → FAIL.
-- [ ] **Step 3: Implement.** Render highlighted spans per visible line with lipgloss; re-run `highlight.Highlight` on every edit for now (TODO comment: debounce if slow). Cursor drawn as reverse-video cell. `main.go`: `vsgo [dir]` → `tea.NewProgram(m, tea.WithAltScreen()).Run()`.
+- [ ] **Step 3: Implement.** Render highlighted spans per visible line with lipgloss; re-run `highlight.Highlight` on every edit for now (TODO comment: debounce if slow). Cursor drawn as reverse-video cell. `main.go`: `mg [dir]` → `tea.NewProgram(m, tea.WithAltScreen()).Run()`.
 - [ ] **Step 4:** `go test ./internal/ui/ && go vet ./...` → PASS.
-- [ ] **Step 5:** `go build -o vsgo.exe ./cmd/vsgo` succeeds.
+- [ ] **Step 5:** `go build -o mg.exe ./cmd/mg` succeeds.
 - [ ] **Step 6:** Commit `feat(ui): file tree, highlighted editor, save and quit`.
 
 ---
@@ -264,5 +264,5 @@
 - [ ] **Step 2:** `go test ./internal/ui/` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** `go test ./... && go vet ./...` → PASS.
-- [ ] **Step 5: Smoke test (manual, needs a person at the terminal).** `go install golang.org/x/tools/gopls@latest`; `go build -o vsgo.exe ./cmd/vsgo`; `.\vsgo.exe .`; open `internal/buffer/buffer.go`; type `zz` inside a function → red `●` appears within a few seconds; Backspace twice → it disappears; Ctrl+S; Ctrl+Q. Also open a `.py` file with pyright absent → hint in the status bar.
+- [ ] **Step 5: Smoke test (manual, needs a person at the terminal).** `go install golang.org/x/tools/gopls@latest`; `go build -o mg.exe ./cmd/mg`; `.\mg.exe .`; open `internal/buffer/buffer.go`; type `zz` inside a function → red `●` appears within a few seconds; Backspace twice → it disappears; Ctrl+S; Ctrl+Q. Also open a `.py` file with pyright absent → hint in the status bar.
 - [ ] **Step 6:** Commit `feat(ui): auto-started language servers with gutter diagnostics`.

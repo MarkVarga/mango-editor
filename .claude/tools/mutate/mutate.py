@@ -2,9 +2,10 @@
 Each mutant: {"file":..., "from":..., "to":..., "test": regex}. Applies, runs go test, restores.
 A mutant is CAUGHT only if the test run FAILS with a test failure (not a build failure)."""
 import json, os, subprocess, sys
-os.chdir(r'C:\Work\VsGo')
+os.chdir(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')))
 env = dict(os.environ)
-env['PATH'] = r'C:\Program Files\Go\bin;' + env['PATH']
+if os.name == 'nt' and os.path.isdir(r'C:\Program Files\Go\bin'):
+    env['PATH'] = r'C:\Program Files\Go\bin;' + env['PATH']
 muts = json.load(open(sys.argv[1], encoding='utf-8'))
 bad = 0
 for m in muts:
