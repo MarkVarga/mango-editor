@@ -75,6 +75,7 @@ func (m *Model) copyText(text string) tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	m.localClip = text
 	if err := m.clip.Write(text); err != nil {
 		m.status = "clipboard: " + err.Error() + " (sent to the terminal instead)"
 		return tea.SetClipboard(text)

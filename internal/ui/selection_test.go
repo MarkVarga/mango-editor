@@ -217,3 +217,33 @@ func TestUnrequestedClipboardMessageIsIgnored(t *testing.T) {
 		t.Fatalf("text = %q", m.buf.Text())
 	}
 }
+
+func TestCopyPasteFallsBackToLocalClipboard(t *testing.T) {
+	m, clip := newSelModel(t, "one two")
+	clip.err = errors.New("no clipboard utilities available")
+
+	// Copy "one" when OS clipboard fails -> stored in localClip.
+	m = press(t, m, "ctrl+shift+right", "ctrl+c")
+	if m.localClip != "one" {
+		t.Fatalf("localClip = %q, want %q", m.localClip, "one")
+	}
+
+	// Paste at end of line -> uses localClip immediately without waiting on OSC 52.
+	m = press(t, m, "end", "ctrl+v")
+	if m.awaitingPaste {
+		t.Fatal("should not wait for OSC 52 when localClip is populated")
+	}
+	if got, want := m.buf.Text(), "one twoone"; got != want {
+		t.Fatalf("paste = %q, want %q", got, want)
+	}
+
+	// Cut selection -> updates localClip and pastes back cleanly.
+	m = press(t, m, "home", "ctrl+shift+right", "ctrl+x")
+	if got, want := m.buf.Text(), " twoone"; got != want {
+		t.Fatalf("cut = %q, want %q", got, want)
+	}
+	m = press(t, m, "ctrl+v")
+	if got, want := m.buf.Text(), "one twoone"; got != want {
+		t.Fatalf("paste after cut = %q, want %q", got, want)
+	}
+}

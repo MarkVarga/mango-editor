@@ -37,6 +37,7 @@ type Model struct {
 
 	awaitingPaste bool // Ctrl+V asked the terminal for its clipboard
 	clip          clipboard
+	localClip     string // in-editor fallback when OS clipboard is unavailable
 
 	lsp *lspManager
 

@@ -285,7 +285,11 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		}
 	case "ctrl+v":
 		s, err := m.clip.Read()
-		if err != nil { // e.g. Linux without xclip/xsel/wl-clipboard
+		if err != nil { // e.g. Linux/Termux without xclip/xsel/wl-clipboard
+			if m.localClip != "" {
+				edited = replace(func() bool { return m.insertText(m.localClip) })
+				break
+			}
 			m.status = "clipboard: " + err.Error() + " (asking the terminal instead)"
 			m.awaitingPaste = true
 			cmd = tea.ReadClipboard // OSC 52; the answer arrives as tea.ClipboardMsg
