@@ -27,6 +27,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
+	if m.quick != nil { // Quick Open is modal: it takes every key
+		m.handleQuickOpenKey(stroke, k.Text)
+		return m, nil
+	}
 	if m.find != nil { // the find/replace bar is modal: it takes every key
 		if m.handleFindKey(stroke, k.Text) && m.buf != nil {
 			return m, scheduleHighlight(m.buf, m.buf.Version)
@@ -165,6 +169,11 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.focus = focusTree
 		}
+		return m, nil
+	case "ctrl+p":
+		return m, m.openQuickOpen()
+	case "ctrl+g": // Go to Line in active file
+		m.openGoToLine()
 		return m, nil
 	}
 	if m.focus == focusTree {

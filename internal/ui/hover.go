@@ -167,7 +167,7 @@ func (m *Model) focusedHoverKey(stroke string) {
 // globalKeys win over an armed chord and an open hover box. Keep it in sync
 // with the global switch in handleKeyPress (keys.go).
 var globalKeys = map[string]bool{
-	"ctrl+q": true, "ctrl+s": true, "ctrl+w": true, "ctrl+b": true,
+	"ctrl+q": true, "ctrl+s": true, "ctrl+w": true, "ctrl+b": true, "ctrl+p": true, "ctrl+g": true,
 	"ctrl+tab": true, "ctrl+shift+tab": true, "ctrl+pgdown": true, "ctrl+pgup": true,
 	"alt+left": true, "alt+right": true, "alt+b": true, "alt+f": true, "f12": true, "shift+f12": true,
 }
@@ -179,12 +179,6 @@ func isGlobalKey(stroke string) bool { return globalKeys[stroke] }
 func (m *Model) chordKey(stroke string) (cmd tea.Cmd, handled bool) {
 	m.chordArmed = false
 	switch {
-	case isGlobalKey(stroke):
-		m.hover = nil
-		if m.status == chordWaiting {
-			m.status = ""
-		}
-		return nil, false
 	case stroke == "ctrl+i" || stroke == "tab":
 		if m.hover != nil { // an open box takes the focus; no new request
 			m.hover.focused = true
@@ -204,6 +198,12 @@ func (m *Model) chordKey(stroke string) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case stroke == "esc":
 		m.status = ""
+	case isGlobalKey(stroke):
+		m.hover = nil
+		if m.status == chordWaiting {
+			m.status = ""
+		}
+		return nil, false
 	default:
 		m.status = fmt.Sprintf("Ctrl+K %s is not a command", stroke)
 	}

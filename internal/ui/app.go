@@ -66,6 +66,8 @@ type Model struct {
 	find          *findBar        // open in-file find/replace bar; nil when closed
 	lastFindQuery string          // remembered across find sessions
 	lastFindCase  bool
+	quickSeq      int        // number of the newest quick-open scan
+	quick         *quickOpen // open Ctrl+P fuzzy file finder; nil when closed
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
@@ -149,6 +151,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case codeActionDoneMsg:
 		return m, m.applyCodeActionDone(msg)
+	case quickOpenFilesMsg:
+		m.applyQuickOpenFiles(msg)
+		return m, nil
 	case applyEditMsg:
 		_, _, cmd, err := m.applyWorkspaceEdit(msg.edit)
 		if err != nil {
@@ -163,6 +168,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
+		if m.quick != nil {
+			m.quick.insert(msg.Content)
+			return m, nil
+		}
 		if m.find != nil {
 			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
 				m.refreshFind(true)
@@ -191,6 +200,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // never insert clipboard content nobody asked for
 		}
 		m.awaitingPaste = false
+		if m.quick != nil {
+			m.quick.insert(msg.Content)
+			return m, nil
+		}
 		if m.find != nil {
 			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
 				m.refreshFind(true)
@@ -353,6 +366,7 @@ func (m Model) render() string {
 	editorLines = m.overlayActions(editorLines, m.editorWidth())
 	editorLines = m.overlayRename(editorLines, m.editorWidth())
 	editorLines = m.overlayFind(editorLines, m.editorWidth())
+	editorLines = m.overlayQuickOpen(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
 		editorLines[i] = padRight(l, m.editorWidth())
 	}
