@@ -105,6 +105,10 @@ var leaderCommands = []leaderCmd{
 			IsRetrigger: m.sig != nil,
 		})
 	}},
+	{key: "c", group: "Code / LSP", label: "Toggle line comment", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.focus = focusEditor
+		return m.toggleLineComment()
+	}},
 
 	// Help
 	{key: "?", group: "Help", label: "All shortcuts", run: func(m *Model) tea.Cmd {
@@ -248,6 +252,7 @@ func (m Model) overlayHelp(lines []string, w int) []string {
 		{"Ctrl+Z / Ctrl+Y", "Undo / Redo"},
 		{"Ctrl+C / X / V / A", "Copy / Cut / Paste / Select all"},
 		{"Ctrl+Space", "Completion"},
+		{"Tab / Shift+Tab", "Indent / Dedent"},
 		{"Ctrl+PgUp / PgDn", "Previous / Next tab (or Ctrl+Tab)"},
 		{"Alt+← / Alt+→", "Navigate back / forward"},
 		{"Ctrl+K", "Open Which-Key leader menu"},

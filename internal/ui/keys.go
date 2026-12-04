@@ -314,9 +314,17 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		m.clearSelection()
 		m.move(stroke)
 	case "enter":
-		edited = replace(func() bool { m.cur = b.InsertNewline(m.cur); return true })
+		edited = replace(func() bool { return m.insertAutoIndentNewline() })
 	case "tab":
-		edited = replace(func() bool { m.cur = b.Insert(m.cur, '\t'); return true })
+		if hasSel && start.Line != end.Line {
+			first, last := m.selectedLineRange()
+			edited = m.indentLines(first, last)
+		} else {
+			edited = replace(func() bool { m.cur = b.Insert(m.cur, '\t'); return true })
+		}
+	case "shift+tab":
+		first, last := m.selectedLineRange()
+		edited = m.dedentLines(first, last)
 	case "backspace", "delete", "ctrl+backspace", "ctrl+h", "ctrl+delete":
 		if hasSel {
 			b.Atomic(func() { edited = m.deleteSelection() })
