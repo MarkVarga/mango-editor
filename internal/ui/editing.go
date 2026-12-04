@@ -478,3 +478,40 @@ func (m *Model) toggleLineComment() tea.Cmd {
 	m.scrollToCursor()
 	return scheduleHighlight(b, b.Version)
 }
+
+// cutLine deletes the current line (and copies it with a trailing newline to
+// the clipboard) when Ctrl+X is pressed without a selection.
+func (m *Model) cutLine() (tea.Cmd, bool) {
+	b := m.buf
+	l := m.cur.Line
+	col := m.cur.Col
+	n := b.LineCount()
+	if n == 1 && len(b.Line(0)) == 0 {
+		return nil, false
+	}
+
+	lineText := string(b.Line(l)) + "\n"
+	cmd := m.copyText(lineText)
+
+	var a, e buffer.Pos
+	targetLine := l
+	switch {
+	case l+1 < n:
+		a = buffer.Pos{Line: l, Col: 0}
+		e = buffer.Pos{Line: l + 1, Col: 0}
+	case n > 1:
+		a = buffer.Pos{Line: l - 1, Col: len(b.Line(l - 1))}
+		e = buffer.Pos{Line: l, Col: len(b.Line(l))}
+		targetLine = l - 1
+	default:
+		a = buffer.Pos{Line: 0, Col: 0}
+		e = buffer.Pos{Line: 0, Col: len(b.Line(0))}
+		col = 0
+	}
+
+	b.Atomic(func() {
+		b.DeleteRange(a, e)
+	})
+	m.cur = b.Clamp(buffer.Pos{Line: targetLine, Col: col})
+	return cmd, true
+}

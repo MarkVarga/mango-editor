@@ -280,6 +280,8 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		if hasSel {
 			cmd = m.copySelection()
 			b.Atomic(func() { edited = m.deleteSelection() })
+		} else {
+			cmd, edited = m.cutLine()
 		}
 	case "ctrl+v":
 		s, err := m.clip.Read()

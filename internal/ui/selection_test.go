@@ -136,7 +136,7 @@ func TestCopyCutPaste(t *testing.T) {
 func TestCopyWithoutSelectionDoesNothing(t *testing.T) {
 	m, clip := newSelModel(t, "abc")
 	clip.text = "keep"
-	m = press(t, m, "ctrl+c", "ctrl+x")
+	m = press(t, m, "ctrl+c")
 	if clip.text != "keep" || m.buf.Text() != "abc" {
 		t.Fatalf("clip=%q text=%q", clip.text, m.buf.Text())
 	}

@@ -68,7 +68,10 @@ func shiftMovement(stroke string) (string, bool) {
 // copySelection puts the selection on the clipboard. When the OS clipboard
 // fails it falls back to the terminal's (OSC 52), which also works over SSH.
 func (m *Model) copySelection() tea.Cmd {
-	text := m.selectedText()
+	return m.copyText(m.selectedText())
+}
+
+func (m *Model) copyText(text string) tea.Cmd {
 	if text == "" {
 		return nil
 	}

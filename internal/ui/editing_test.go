@@ -294,3 +294,54 @@ func TestWhichKeyListsToggleComment(t *testing.T) {
 		t.Fatalf("Which-Key popup missing Toggle line comment:\n%s", view)
 	}
 }
+
+func TestCtrlXDeletesLineWithoutSelection(t *testing.T) {
+	m, clip := newSelModel(t, "first\nsecond\nthird")
+	m.cur = buffer.Pos{Line: 1, Col: 3}
+
+	// Middle line: deletes line + newline, copies to clipboard, clamps col.
+	m = press(t, m, "ctrl+x")
+	if got, want := m.buf.Text(), "first\nthird"; got != want {
+		t.Fatalf("after middle cut: got %q, want %q", got, want)
+	}
+	if clip.text != "second\n" {
+		t.Fatalf("clip = %q, want %q", clip.text, "second\n")
+	}
+	if m.cur != (buffer.Pos{Line: 1, Col: 3}) {
+		t.Fatalf("cursor = %+v, want {1 3}", m.cur)
+	}
+
+	// Last line: deletes preceding newline + line content.
+	m = press(t, m, "ctrl+x")
+	if got, want := m.buf.Text(), "first"; got != want {
+		t.Fatalf("after last-line cut: got %q, want %q", got, want)
+	}
+	if clip.text != "third\n" {
+		t.Fatalf("clip = %q, want %q", clip.text, "third\n")
+	}
+	if m.cur != (buffer.Pos{Line: 0, Col: 3}) {
+		t.Fatalf("cursor = %+v, want {0 3}", m.cur)
+	}
+
+	// Single remaining line: clears content to empty line.
+	m = press(t, m, "ctrl+x")
+	if got := m.buf.Text(); got != "" {
+		t.Fatalf("after only-line cut: got %q, want empty", got)
+	}
+	if m.cur != (buffer.Pos{Line: 0, Col: 0}) {
+		t.Fatalf("cursor = %+v, want {0 0}", m.cur)
+	}
+
+	// Undo restores each deleted line in one step.
+	m = press(t, m, "ctrl+z", "ctrl+z", "ctrl+z")
+	if got, want := m.buf.Text(), "first\nsecond\nthird"; got != want {
+		t.Fatalf("after 3 undos: got %q, want %q", got, want)
+	}
+
+	// Empty single-line buffer: no-op and does not dirty buffer.
+	m2, _ := newSelModel(t, "")
+	m2 = press(t, m2, "ctrl+x")
+	if m2.buf.Dirty {
+		t.Fatal("ctrl+x on empty buffer should not mark dirty")
+	}
+}

@@ -250,7 +250,7 @@ func (m Model) overlayHelp(lines []string, w int) []string {
 		{"Ctrl+S", "Save file"},
 		{"Ctrl+Q", "Quit"},
 		{"Ctrl+Z / Ctrl+Y", "Undo / Redo"},
-		{"Ctrl+C / X / V / A", "Copy / Cut / Paste / Select all"},
+		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
 		{"Ctrl+Space", "Completion"},
 		{"Tab / Shift+Tab", "Indent / Dedent"},
 		{"Ctrl+PgUp / PgDn", "Previous / Next tab (or Ctrl+Tab)"},
