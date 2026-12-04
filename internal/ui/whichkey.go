@@ -73,7 +73,7 @@ var leaderCommands = []leaderCmd{
 	}},
 
 	// Code / LSP
-	{key: "i", group: "Code / LSP", label: "Hover info", needsFile: true, run: func(m *Model) tea.Cmd {
+	{key: "i", group: "Code / LSP", label: "Hover info (2× focus)", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		if m.hover != nil {
 			m.hover.focused = true
@@ -191,7 +191,7 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 	}
 
 	// Render into columns that fit inner width.
-	colW := 24
+	colW := 26
 	numCols := max(1, inner/colW)
 	if numCols > 3 {
 		numCols = 3
