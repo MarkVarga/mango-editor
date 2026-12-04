@@ -297,15 +297,16 @@ func TestWhichKeyListsToggleComment(t *testing.T) {
 
 func TestCtrlXDeletesLineWithoutSelection(t *testing.T) {
 	m, clip := newSelModel(t, "first\nsecond\nthird")
+	clip.text = "keep"
 	m.cur = buffer.Pos{Line: 1, Col: 3}
 
-	// Middle line: deletes line + newline, copies to clipboard, clamps col.
+	// Middle line: deletes line + newline without overwriting clipboard, clamps col.
 	m = press(t, m, "ctrl+x")
 	if got, want := m.buf.Text(), "first\nthird"; got != want {
-		t.Fatalf("after middle cut: got %q, want %q", got, want)
+		t.Fatalf("after middle delete: got %q, want %q", got, want)
 	}
-	if clip.text != "second\n" {
-		t.Fatalf("clip = %q, want %q", clip.text, "second\n")
+	if clip.text != "keep" {
+		t.Fatalf("clip = %q, want %q (unchanged)", clip.text, "keep")
 	}
 	if m.cur != (buffer.Pos{Line: 1, Col: 3}) {
 		t.Fatalf("cursor = %+v, want {1 3}", m.cur)
@@ -314,10 +315,10 @@ func TestCtrlXDeletesLineWithoutSelection(t *testing.T) {
 	// Last line: deletes preceding newline + line content.
 	m = press(t, m, "ctrl+x")
 	if got, want := m.buf.Text(), "first"; got != want {
-		t.Fatalf("after last-line cut: got %q, want %q", got, want)
+		t.Fatalf("after last-line delete: got %q, want %q", got, want)
 	}
-	if clip.text != "third\n" {
-		t.Fatalf("clip = %q, want %q", clip.text, "third\n")
+	if clip.text != "keep" {
+		t.Fatalf("clip = %q, want %q (unchanged)", clip.text, "keep")
 	}
 	if m.cur != (buffer.Pos{Line: 0, Col: 3}) {
 		t.Fatalf("cursor = %+v, want {0 3}", m.cur)
@@ -326,7 +327,7 @@ func TestCtrlXDeletesLineWithoutSelection(t *testing.T) {
 	// Single remaining line: clears content to empty line.
 	m = press(t, m, "ctrl+x")
 	if got := m.buf.Text(); got != "" {
-		t.Fatalf("after only-line cut: got %q, want empty", got)
+		t.Fatalf("after only-line delete: got %q, want empty", got)
 	}
 	if m.cur != (buffer.Pos{Line: 0, Col: 0}) {
 		t.Fatalf("cursor = %+v, want {0 0}", m.cur)
