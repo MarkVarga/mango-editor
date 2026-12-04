@@ -60,6 +60,7 @@ var leaderCommands = []leaderCmd{
 			m.hoverSeq++
 			m.renameSeq++
 			m.actionSeq++
+			m.formatSeq++
 		}
 		return nil
 	}},
@@ -108,6 +109,10 @@ var leaderCommands = []leaderCmd{
 	{key: "c", group: "Code / LSP", label: "Toggle line comment", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		return m.toggleLineComment()
+	}},
+	{key: "=", group: "Code / LSP", label: "Format document", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.focus = focusEditor
+		return m.requestFormat()
 	}},
 
 	// Help

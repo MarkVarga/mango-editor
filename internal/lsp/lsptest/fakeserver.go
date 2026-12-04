@@ -81,6 +81,12 @@ const SigEnvVar = "MANGO_FAKE_SIG"
 // (default), "none" (no codeActionProvider), "error".
 const CodeActionEnvVar = "MANGO_FAKE_CODE_ACTION"
 
+// FormatEnvVar selects how textDocument/formatting behaves:
+// "edits" (returns a TextEdit replacing line 0 with "formatted\n"),
+// "empty" (returns null), "none" (no documentFormattingProvider),
+// "error", "slow" (never answers).
+const FormatEnvVar = "MANGO_FAKE_FORMAT"
+
 // CompletionCountFile, when set, names a file the fake server appends one line
 // per completion request ("completion <line>:<char> <triggerKind> [<triggerChar>]") and per
 // didChange ("change <version>") to, in arrival order.
@@ -157,6 +163,9 @@ func run(mode string) {
 			}
 			if os.Getenv(CodeActionEnvVar) != "none" {
 				caps["codeActionProvider"] = map[string]any{"resolveProvider": true}
+			}
+			if os.Getenv(FormatEnvVar) != "none" {
+				caps["documentFormattingProvider"] = true
 			}
 			if mode == "pulldiag" {
 				caps["diagnosticProvider"] = map[string]any{"identifier": "fake-pull"}
@@ -254,6 +263,8 @@ func run(mode string) {
 			answerCodeActionResolve(send, m)
 		case m.Method == "workspace/executeCommand":
 			answerExecuteCommand(send, m)
+		case m.Method == "textDocument/formatting":
+			answerFormatting(send, m)
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
@@ -805,4 +816,26 @@ func answerExecuteCommand(send func(any), m msg) {
 		})
 	}
 	send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
+}
+
+func answerFormatting(send func(any), m msg) {
+	switch os.Getenv(FormatEnvVar) {
+	case "slow":
+		return
+	case "error":
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "format failed"}})
+	case "edits":
+		send(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      m.ID,
+			"result": []lsp.TextEdit{
+				{
+					Range:   lsp.Range{Start: lsp.Position{Line: 0, Character: 0}, End: lsp.Position{Line: 0, Character: 3}},
+					NewText: "formatted",
+				},
+			},
+		})
+	default:
+		send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
+	}
 }

@@ -61,7 +61,10 @@ type Model struct {
 	actionTimeout time.Duration // how long codeAction waits for the server
 	actionSeq     int           // number of the newest codeAction request
 	actionWant    defRequest    // where the editor was when it was sent
-	actions       *actionMenu     // open code actions menu; nil when closed
+	actions       *actionMenu   // open code actions menu; nil when closed
+	formatTimeout time.Duration // how long formatting waits for the server
+	formatSeq     int           // number of the newest formatting request
+	formatWant    defRequest    // tab + version when formatting was requested
 	comp          *completion     // completion session; nil when none
 	snip          *snippetSession // active snippet tabstop session; nil when none
 	find          *findBar        // open in-file find/replace bar; nil when closed
@@ -96,7 +99,7 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -162,6 +165,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case codeActionDoneMsg:
 		return m, m.applyCodeActionDone(msg)
+	case formatMsg:
+		return m, m.applyFormat(msg)
 	case quickOpenFilesMsg:
 		m.applyQuickOpenFiles(msg)
 		return m, nil

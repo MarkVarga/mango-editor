@@ -46,6 +46,7 @@ func (m *Model) activate(i int) {
 		m.rename = nil
 		m.actionSeq++
 		m.actions = nil
+		m.formatSeq++
 		m.snip = nil
 		m.find = nil
 		m.endSignature()

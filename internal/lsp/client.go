@@ -44,6 +44,7 @@ type Client struct {
 	renameProv     renameProvider        // the renameProvider capability, parsed at initialize
 	sigProv        signatureHelpProvider // the signatureHelpProvider capability, parsed at initialize
 	codeActionProv codeActionProvider    // the codeActionProvider capability, parsed at initialize
+	formatProv     bool                  // server advertises documentFormattingProvider
 	pullDiag       bool                  // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
 	rootURI        string
 	rootName       string
@@ -152,6 +153,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 					},
 				},
 				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
+				"formatting":         map[string]any{},
 				"synchronization":    map[string]any{"didSave": true},
 				"completion": map[string]any{
 					"contextSupport": true,
@@ -178,6 +180,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	c.renameProv = parseRenameProvider(initResult)
 	c.sigProv = parseSignatureHelpProvider(initResult)
 	c.codeActionProv = parseCodeActionProvider(initResult)
+	c.formatProv = parseDocumentFormattingProvider(initResult)
 	c.pullDiag = parseDiagnosticProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.
