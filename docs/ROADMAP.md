@@ -20,12 +20,19 @@
 - [ ] **External file change detection & atomic save**: detect files modified on disk outside `mg` (reload clean buffers, warn before overwriting dirty ones); write via temp file + rename so crashes never corrupt files.
 - [ ] **LSP Formatting (`textDocument/formatting`)**: format document (`Ctrl+K =`) and optional format-on-save.
 - [ ] **Diagnostics navigation**: jump to next/previous diagnostic and open a workspace/file diagnostics list.
-- [ ] **Config file** (`~/.config/mango/config.json` or `.toml`): tab width, format-on-save, theme, custom LSP server overrides, hidden files.
-- [ ] **CLI ergonomics**: `mg file.go`, `mg file.go:42` (open a file directly without requiring a directory), and `mg --version`.
+- [ ] **Config & State persistence** (`os.UserConfigDir()/mango/`):
+  - `config.json` (or `.toml`): tab width, format-on-save, theme, custom LSP server overrides, hidden files.
+  - `state.json`: MRU list of recently opened projects (folders) and files, automatically pruning missing paths.
+- [ ] **CLI ergonomics**: `mg` (no args → Welcome Screen), `mg <dir>` (open folder), `mg <file>[:line]` (open file directly), and `mg --version`.
+- [ ] **Welcome Screen (Home Dashboard)**: shown when launching `mg` with no arguments:
+  - Mango header & version.
+  - Recent Projects & Recent Files lists (navigate with `Up`/`Down`/`Enter` or quick `1`–`9` hotkeys).
+  - Quick actions: Open current directory (`.`), Shortcuts (`Ctrl+K ?`), Quit (`Ctrl+Q`).
 
 ---
 
 ## `v0.4.0` — Workspace Power & Ergonomics
+- [ ] **In-app Project / Workspace Switcher (`Ctrl+K o`)**: jump between recent projects without restarting `mg` (guards unsaved tabs, restarts LSPs cleanly, reloads tree).
 - [ ] **Split panes**: vertical/horizontal splits for side-by-side editing.
 - [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
 - [ ] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''`.
