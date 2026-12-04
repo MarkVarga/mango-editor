@@ -76,6 +76,9 @@ type Model struct {
 	search          *projectSearch // open Ctrl+K / project search palette; nil when closed
 	lastSearchQuery string
 	lastSearchCase  bool
+	diagMode        bool         // Ctrl+K e Spacemacs-style File Errors transient state
+	diagPop         *diagPopup   // hover-style diagnostic detail popup
+	diagList        *diagPalette // Ctrl+K E project-wide diagnostics modal with preview
 	treeOp          *treeOpModal // file tree create/rename/delete modal
 	helpOpen        bool         // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
@@ -222,6 +225,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pick = nil
 			return m, nil
 		}
+		if m.diagList != nil {
+			m.diagList = nil
+			return m, nil
+		}
+		m.diagMode = false
+		m.diagPop = nil
 		if m.hover != nil && m.hover.focused { // so is the focused hover box
 			m.hover = nil
 			return m, nil
@@ -423,6 +432,7 @@ func (m Model) render() string {
 	}
 	editorLines = m.overlayPick(editorLines, m.editorWidth())
 	editorLines = m.overlayHover(editorLines, m.editorWidth())
+	editorLines = m.overlayDiagPopup(editorLines, m.editorWidth())
 	editorLines = m.overlaySignature(editorLines, m.editorWidth())
 	editorLines = m.overlayCompletion(editorLines, m.editorWidth())
 	editorLines = m.overlayActions(editorLines, m.editorWidth())
@@ -430,7 +440,9 @@ func (m Model) render() string {
 	editorLines = m.overlayFind(editorLines, m.editorWidth())
 	editorLines = m.overlayQuickOpen(editorLines, m.editorWidth())
 	editorLines = m.overlaySearch(editorLines, m.editorWidth())
+	editorLines = m.overlayDiagPalette(editorLines, m.editorWidth())
 	editorLines = m.overlayTreeOp(editorLines, m.editorWidth())
+	editorLines = m.overlayDiagTransient(editorLines, m.editorWidth())
 	editorLines = m.overlayWhichKey(editorLines, m.editorWidth())
 	editorLines = m.overlayHelp(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider

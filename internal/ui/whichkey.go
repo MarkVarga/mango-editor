@@ -114,6 +114,14 @@ var leaderCommands = []leaderCmd{
 		m.focus = focusEditor
 		return m.requestFormat()
 	}},
+	{key: "e", group: "Code / LSP", label: "File errors (n/p)", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.enterDiagTransient()
+		return nil
+	}},
+	{key: "E", group: "Code / LSP", label: "Project diagnostics", run: func(m *Model) tea.Cmd {
+		m.openDiagPalette()
+		return nil
+	}},
 
 	// Help
 	{key: "?", group: "Help", label: "All shortcuts", run: func(m *Model) tea.Cmd {
@@ -124,7 +132,7 @@ var leaderCommands = []leaderCmd{
 
 // chordKey dispatches the key that follows Ctrl+K using leaderCommands.
 // handled is false only when a global key (like Ctrl+Q or Ctrl+S) must run as usual.
-func (m *Model) chordKey(stroke string) (cmd tea.Cmd, handled bool) {
+func (m *Model) chordKey(stroke, text string) (cmd tea.Cmd, handled bool) {
 	if stroke == "ctrl+k" {
 		m.chordArmed = true
 		m.status = chordWaiting
@@ -135,8 +143,12 @@ func (m *Model) chordKey(stroke string) (cmd tea.Cmd, handled bool) {
 		m.status = ""
 		return nil, true
 	}
+	matchKey := stroke
+	if len(text) == 1 && stroke == "shift+"+strings.ToLower(text) {
+		matchKey = text
+	}
 	for _, lc := range leaderCommands {
-		if lc.key == stroke {
+		if lc.key == matchKey || (len(text) == 1 && lc.key == text) {
 			m.status = ""
 			if lc.key != "i" {
 				m.hover = nil

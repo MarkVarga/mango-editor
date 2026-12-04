@@ -18,6 +18,8 @@ type Range struct {
 const (
 	SeverityError   = 1
 	SeverityWarning = 2
+	SeverityInfo    = 3
+	SeverityHint    = 4
 )
 
 // Diagnostic is one problem reported by a server.

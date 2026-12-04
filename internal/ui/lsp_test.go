@@ -97,8 +97,13 @@ func TestDiagnosticsShowInGutter(t *testing.T) {
 	if !strings.Contains(v, "●") {
 		t.Fatalf("no gutter marker:\n%s", v)
 	}
-	if !strings.Contains(v, lsptest.DiagnosticMessage) {
-		t.Fatalf("cursor-line diagnostic not in status:\n%s", v)
+	// Diagnostics are shown in the floating popup (Ctrl+K e), not dumped into the status bar.
+	if strings.Contains(v, lsptest.DiagnosticMessage) {
+		t.Fatalf("diagnostic should not crowd status bar before Ctrl+K e:\n%s", v)
+	}
+	m = press(t, m, "ctrl+k", "e")
+	if !strings.Contains(viewText(m), lsptest.DiagnosticMessage) {
+		t.Fatalf("diagnostic popup missing message:\n%s", viewText(m))
 	}
 }
 
@@ -161,12 +166,13 @@ func TestMultilineDiagnosticKeepsLayout(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "x"})
 	m = openFile(t, m, dir, "a.go")
 	m.lsp.diags[m.bufKey] = []lsp.Diagnostic{{Message: "not enough arguments in call to f\n\thave ()\n\twant (int)", Severity: 1}}
+	m = press(t, m, "ctrl+k", "e")
 	v := viewText(m)
 	if n := len(strings.Split(v, "\n")); n != 24 {
 		t.Fatalf("view has %d lines, want 24", n)
 	}
-	if !strings.Contains(v, "not enough arguments in call to f") {
-		t.Fatal("first line of the message missing")
+	if !strings.Contains(v, "not enough arguments in call to f") || !strings.Contains(v, "want (int)") {
+		t.Fatalf("multiline diagnostic popup missing content:\n%s", v)
 	}
 }
 

@@ -34,6 +34,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.treeOp != nil { // File tree create/rename/delete modal: takes every key
 		return m, m.handleTreeOpKey(stroke, k.Text)
 	}
+	if m.diagList != nil { // Project diagnostics palette is modal: takes every key
+		m.handleDiagPaletteKey(stroke)
+		return m, nil
+	}
 	if m.search != nil { // Project Search is modal: it takes every key
 		return m, m.handleProjectSearchKey(stroke, k.Text)
 	}
@@ -93,13 +97,25 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.hover = nil
 		}
 	}
+	if m.diagMode && !m.chordArmed {
+		if m.handleDiagTransientKey(stroke, k.Text) {
+			return m, nil
+		}
+	}
+	if m.diagPop != nil && !m.diagMode && !m.chordArmed {
+		if stroke == "esc" {
+			m.diagPop = nil
+			return m, nil
+		}
+		m.diagPop = nil
+	}
 	if !m.chordArmed && m.focus == focusEditor {
 		if handled, cmd := m.completionKey(stroke, k.Text); handled {
 			return m, cmd
 		}
 	}
 	if m.chordArmed {
-		if cmd, handled := m.chordKey(stroke); handled {
+		if cmd, handled := m.chordKey(stroke, k.Text); handled {
 			return m, cmd
 		}
 	}
