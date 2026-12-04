@@ -223,7 +223,28 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if stroke == "ctrl+." { // code actions / quick fixes
 		return m.requestCodeActions()
 	}
+	if m.snip != nil && m.snip.tab == m.tab {
+		switch stroke {
+		case "tab":
+			if m.snippetNext() {
+				return nil
+			}
+		case "shift+tab":
+			if m.snippetPrev() {
+				return nil
+			}
+		case "esc":
+			m.snip = nil
+			m.clearSelection()
+			return nil
+		}
+	}
 	b := m.buf
+	oldLines, oldEndLen := 0, 0
+	if m.snip != nil && m.snip.tab == m.tab {
+		oldLines = b.LineCount()
+		oldEndLen = len(b.Line(m.snip.stops[m.snip.cur].end.Line))
+	}
 	if base, ok := shiftMovement(stroke); ok { // Shift+movement extends the selection
 		if !m.selecting {
 			m.anchor, m.selecting = m.cur, true
@@ -341,6 +362,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if !edited && m.cur != before {
 		b.BreakUndoGroup() // typing after a cursor move is a new undo step
 	}
+	m.snippetAdjust(oldLines, oldEndLen, edited)
 	m.scrollToCursor()
 	cmd = tea.Batch(cmd, m.completionAfterKey(typed, stroke == "backspace", hasSel, edited))
 	cmd = tea.Batch(cmd, m.signatureAfterKey(typed, edited))

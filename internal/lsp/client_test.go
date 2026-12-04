@@ -707,7 +707,7 @@ func TestInitializeAdvertisesCompletion(t *testing.T) {
 	}
 	var got, want any
 	json.Unmarshal(p.Capabilities.TextDocument.Completion, &got)
-	json.Unmarshal([]byte(`{"contextSupport":true,"completionItem":{"snippetSupport":false,"insertReplaceSupport":false,"documentationFormat":["plaintext"],"resolveSupport":{"properties":["additionalTextEdits"]}}}`), &want)
+	json.Unmarshal([]byte(`{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":false,"documentationFormat":["plaintext"],"resolveSupport":{"properties":["additionalTextEdits"]}}}`), &want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("completion capability: %s", p.Capabilities.TextDocument.Completion)
 	}

@@ -13,70 +13,7 @@ import (
 // their text (nested ones recursively), choices keep the first option, bare
 // tab stops vanish, and \$ \} \\ are unescaped.
 func plainSnippet(s string) string {
-	r := []rune(s)
-	out, _ := snippetRun(r, 0, false)
-	return string(out)
-}
-
-// snippetRun converts r from i until the closing } (when inBrace) or the end.
-// It returns the text and the index after the consumed input.
-func snippetRun(r []rune, i int, inBrace bool) ([]rune, int) {
-	var out []rune
-	for i < len(r) {
-		c := r[i]
-		switch {
-		case c == '\\' && i+1 < len(r) && (r[i+1] == '$' || r[i+1] == '}' || r[i+1] == '\\'):
-			out = append(out, r[i+1])
-			i += 2
-		case c == '}' && inBrace:
-			return out, i + 1
-		case c == '$' && i+1 < len(r) && r[i+1] >= '0' && r[i+1] <= '9':
-			i++
-			for i < len(r) && r[i] >= '0' && r[i] <= '9' {
-				i++
-			}
-		case c == '$' && i+1 < len(r) && r[i+1] == '{':
-			j := i + 2
-			for j < len(r) && r[j] >= '0' && r[j] <= '9' {
-				j++
-			}
-			if j == i+2 {
-				out = append(out, c)
-				i++
-				continue
-			}
-			switch {
-			case j < len(r) && r[j] == ':':
-				var inner []rune
-				inner, i = snippetRun(r, j+1, true)
-				out = append(out, inner...)
-			case j < len(r) && r[j] == '|':
-				k := j + 1
-				var first []rune
-				for k < len(r) && r[k] != ',' && r[k] != '|' {
-					if r[k] == '\\' && k+1 < len(r) {
-						k++
-					}
-					first = append(first, r[k])
-					k++
-				}
-				for k < len(r) && r[k] != '}' {
-					k++
-				}
-				out = append(out, first...)
-				i = min(k+1, len(r))
-			default: // ${1} or ${0}
-				for j < len(r) && r[j] != '}' {
-					j++
-				}
-				i = min(j+1, len(r))
-			}
-		default:
-			out = append(out, c)
-			i++
-		}
-	}
-	return out, i
+	return parseSnippet(s).text
 }
 
 // redit is a text edit in buffer coordinates (rune columns).
@@ -134,9 +71,9 @@ func replaceRange(b *buffer.Buffer, start, end buffer.Pos, text []rune) buffer.P
 }
 
 // applyAll applies edits bottom-up inside one Atomic. When track >= 0 it
-// returns where the end of edits[track]'s inserted text ends up after the
-// edits above it have shifted it.
-func applyAll(b *buffer.Buffer, edits []redit, track int) buffer.Pos {
+// returns where the start and end of edits[track]'s inserted text end up after
+// the edits above it have shifted them.
+func applyAll(b *buffer.Buffer, edits []redit, track int) (start, end buffer.Pos) {
 	idx := make([]int, len(edits))
 	for i := range idx {
 		idx[i] = i
@@ -150,26 +87,30 @@ func applyAll(b *buffer.Buffer, edits []redit, track int) buffer.Pos {
 		}
 		return idx[y] == track && idx[x] != track
 	})
-	var cur buffer.Pos
+	var origin, cur buffer.Pos
 	b.Atomic(func() {
 		for k := len(idx) - 1; k >= 0; k-- {
 			e := edits[idx[k]]
 			rs := cleanInsert(e.text)
-			end := replaceRange(b, e.start, e.end, rs)
+			insEnd := replaceRange(b, e.start, e.end, rs)
 			if idx[k] == track {
-				cur = end
+				origin = e.start
+				cur = insEnd
 				continue
 			}
 			// Applied after the tracked edit, so it sits above it (earlier start, or
-			// the same start and earlier in the array): shift the cursor. Edits applied
-			// before it only touch cur, which the tracked edit then overwrites.
-			if cur.Line == e.end.Line {
-				cur.Col += end.Col - e.end.Col
+			// the same start and earlier in the array): shift both origin and cur.
+			if origin.Line == e.end.Line {
+				origin.Col += insEnd.Col - e.end.Col
 			}
-			cur.Line += end.Line - e.end.Line
+			origin.Line += insEnd.Line - e.end.Line
+			if cur.Line == e.end.Line {
+				cur.Col += insEnd.Col - e.end.Col
+			}
+			cur.Line += insEnd.Line - e.end.Line
 		}
 	})
-	return cur
+	return origin, cur
 }
 
 // applyEdits applies server edits (all ranges in the current text) bottom-up
@@ -188,6 +129,11 @@ func applyEdits(b *buffer.Buffer, edits []lsp.TextEdit) {
 // ends at the current cursor instead (the word was typed on or erased since),
 // one reaching past it keeps that overshoot.
 func applyCompletion(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer.Pos, reqCol int) buffer.Pos {
+	_, end, _ := applyCompletionResult(b, it, anchor, cur, reqCol)
+	return end
+}
+
+func applyCompletionResult(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer.Pos, reqCol int) (origin, end buffer.Pos, parsed parsedSnippet) {
 	anchor, cur = b.Clamp(anchor), b.Clamp(cur)
 	text := it.InsertText
 	if it.Edit != nil {
@@ -197,7 +143,9 @@ func applyCompletion(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer
 		text = it.Label
 	}
 	if it.Snippet {
-		text = plainSnippet(text)
+		parsed = parseSnippet(text)
+		parsed = indentSnippet(parsed, leadingIndent(b.Line(anchor.Line)))
+		text = parsed.text
 	}
 	main := redit{start: anchor, end: cur, text: text}
 	if it.Edit != nil {
@@ -219,5 +167,6 @@ func applyCompletion(b *buffer.Buffer, it lsp.CompletionItem, anchor, cur buffer
 			edits = append(edits, e)
 		}
 	}
-	return applyAll(b, edits, 0)
+	origin, end = applyAll(b, edits, 0)
+	return origin, end, parsed
 }

@@ -156,7 +156,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"completion": map[string]any{
 					"contextSupport": true,
 					"completionItem": map[string]any{
-						"snippetSupport":       false,
+						"snippetSupport":       true,
 						"insertReplaceSupport": false,
 						"documentationFormat":  []string{"plaintext"},
 						"resolveSupport":       map[string]any{"properties": []string{"additionalTextEdits"}},

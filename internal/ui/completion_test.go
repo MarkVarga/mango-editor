@@ -995,8 +995,13 @@ func TestAcceptSnippetPlain(t *testing.T) {
 	if got := string(m.buf.Line(1)); got != "x = Println(a)" {
 		t.Fatalf("line = %q", got)
 	}
-	if m.cur != (buffer.Pos{Line: 1, Col: 14}) {
-		t.Fatalf("cursor = %+v", m.cur)
+	// Placeholder ${1:a} is selected on accept; Tab jumps to $0 at end.
+	if !m.selecting || m.anchor != (buffer.Pos{Line: 1, Col: 12}) || m.cur != (buffer.Pos{Line: 1, Col: 13}) {
+		t.Fatalf("after accept: sel=%v anchor=%+v cur=%+v", m.selecting, m.anchor, m.cur)
+	}
+	m = pressNoRun(m, "tab")
+	if m.snip != nil || m.cur != (buffer.Pos{Line: 1, Col: 14}) {
+		t.Fatalf("after tab: snip=%v cursor=%+v", m.snip, m.cur)
 	}
 }
 

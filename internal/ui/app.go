@@ -60,8 +60,9 @@ type Model struct {
 	actionTimeout time.Duration // how long codeAction waits for the server
 	actionSeq     int           // number of the newest codeAction request
 	actionWant    defRequest    // where the editor was when it was sent
-	actions       *actionMenu   // open code actions menu; nil when closed
-	comp          *completion   // completion session; nil when none
+	actions       *actionMenu     // open code actions menu; nil when closed
+	comp          *completion     // completion session; nil when none
+	snip          *snippetSession // active snippet tabstop session; nil when none
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
@@ -219,11 +220,17 @@ func (m *Model) paste(text string) tea.Cmd {
 	if m.focus != focusEditor || m.buf == nil {
 		return nil
 	}
+	oldLines, oldEndLen := 0, 0
+	if m.snip != nil && m.snip.tab == m.tab {
+		oldLines = m.buf.LineCount()
+		oldEndLen = len(m.buf.Line(m.snip.stops[m.snip.cur].end.Line))
+	}
 	edited := false
 	m.buf.Atomic(func() {
 		m.deleteSelection()
 		edited = m.insertText(text)
 	})
+	m.snippetAdjust(oldLines, oldEndLen, edited)
 	m.scrollToCursor()
 	if edited {
 		return scheduleHighlight(m.buf, m.buf.Version)

@@ -31,8 +31,21 @@ func (m *Model) acceptCompletion() tea.Cmd {
 	cl, _ := m.completionServer()
 	m.endCompletion()
 	m.clearSelection()
-	m.cur = applyCompletion(m.buf, it, c.anchor, m.cur, c.reqCol)
-	m.scrollToCursor()
+	origin, end, parsed := applyCompletionResult(m.buf, it, c.anchor, m.cur, c.reqCol)
+	m.snip = nil
+	if it.Snippet && len(parsed.stops) > 0 {
+		sess, initialCur := buildSnippetSession(m.tab, origin, parsed)
+		if sess != nil {
+			m.snip = sess
+			m.selectStop()
+		} else {
+			m.cur = m.buf.Clamp(initialCur)
+			m.scrollToCursor()
+		}
+	} else {
+		m.cur = end
+		m.scrollToCursor()
+	}
 	// Version is bumped per op: read it after the whole accept.
 	version := m.buf.Version
 	cmd := scheduleHighlight(m.buf, version)
@@ -65,6 +78,9 @@ func (m *Model) applyResolve(msg resolveMsg) tea.Cmd {
 		return nil
 	}
 	m.cur = shiftCursor(m.buf, msg.edits, m.cur)
+	if m.snip != nil && m.snip.tab == m.tab {
+		m.snip.shiftByEdits(m.buf, msg.edits)
+	}
 	applyEdits(m.buf, msg.edits)
 	m.scrollToCursor()
 	return scheduleHighlight(m.buf, m.buf.Version)
