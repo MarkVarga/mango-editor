@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"mango-editor/internal/config"
 	"mango-editor/internal/ui"
 )
 
@@ -20,6 +21,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
 	}
+	_ = config.RecordProject(root)
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)

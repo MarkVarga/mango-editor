@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"mango-editor/internal/buffer"
+	"mango-editor/internal/config"
 	"mango-editor/internal/lsp"
 )
 
@@ -31,10 +32,13 @@ func newTestModel(t *testing.T, files map[string]string) (Model, string) {
 			t.Fatal(err)
 		}
 	}
+	t.Setenv("MANGO_CONFIG_DIR", t.TempDir())
 	m, err := NewModel(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.cfg = config.Default()
+	m.recordState = false
 	m.clip = &fakeClipboard{} // never touch the real clipboard in tests
 	m.lsp.installer = nil     // never install anything for real in tests
 	// Hermetic by default: never start a real language server in tests.

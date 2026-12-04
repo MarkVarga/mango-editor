@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +93,40 @@ func TestFormatDropsStaleReplyAfterEdit(t *testing.T) {
 	m = next.(Model)
 	if got := m.buf.Text(); got != want {
 		t.Fatalf("stale format reply applied: got %q, want %q", got, want)
+	}
+}
+
+func TestFormatOnSaveFormatsAndSaves(t *testing.T) {
+	m, dir, cmd := formatModel(t, "edits")
+	m.cfg.FormatOnSave = true
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: pressAct("ctrl+s")},
+		step{when: func(m Model) bool { return strings.HasPrefix(m.status, "saved ") }},
+	)
+	if got := m.buf.Text(); got != "formatted()\n" {
+		t.Fatalf("buf after format-on-save = %q, want %q", got, "formatted()\n")
+	}
+	if m.buf.Dirty {
+		t.Fatal("expected clean buffer after format-on-save")
+	}
+	disk, err := os.ReadFile(filepath.Join(dir, "a.go"))
+	if err != nil || string(disk) != "formatted()\n" {
+		t.Fatalf("disk = %q err=%v, want %q", string(disk), err, "formatted()\n")
+	}
+}
+
+func TestFormatOnSaveStillSavesWhenFormatterErrors(t *testing.T) {
+	m, dir, cmd := formatModel(t, "error")
+	m.cfg.FormatOnSave = true
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: pressAct("X", "ctrl+s")},
+		step{when: func(m Model) bool { return strings.HasPrefix(m.status, "saved ") }},
+	)
+	if m.buf.Dirty {
+		t.Fatal("expected save to succeed even when formatter errors")
+	}
+	disk, err := os.ReadFile(filepath.Join(dir, "a.go"))
+	if err != nil || string(disk) != "Xfoo()\n" {
+		t.Fatalf("disk = %q err=%v, want %q", string(disk), err, "Xfoo()\n")
 	}
 }

@@ -170,8 +170,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.nextTab(-1)
 		return m, nil
 	case "ctrl+s":
-		m.save()
-		return m, nil
+		return m, m.saveCmd()
 	case "ctrl+r", "esc": // answers to the install prompt (keys that work in every terminal)
 		if spec, ok := m.pendingInstall(); ok {
 			if stroke == "esc" {

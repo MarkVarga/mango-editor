@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"mango-editor/internal/buffer"
 	"mango-editor/internal/lsp"
 )
 
@@ -17,16 +18,24 @@ const (
 
 // formatMsg is a server's answer to textDocument/formatting.
 type formatMsg struct {
-	seq   int
-	edits []lsp.TextEdit
-	err   error
+	seq       int
+	edits     []lsp.TextEdit
+	err       error
+	saveAfter bool
+}
+
+func (m Model) tabWidth() int {
+	if m.cfg.TabWidth > 0 {
+		return m.cfg.TabWidth
+	}
+	return tabWidth
 }
 
 // formatOptions derives LSP FormattingOptions from the buffer's indentation style.
 func formatOptions(m *Model) lsp.FormattingOptions {
 	unit := detectIndentUnit(m.buf)
 	if unit == "\t" {
-		return lsp.FormattingOptions{TabSize: 4, InsertSpaces: false}
+		return lsp.FormattingOptions{TabSize: m.tabWidth(), InsertSpaces: false}
 	}
 	return lsp.FormattingOptions{TabSize: len([]rune(unit)), InsertSpaces: true}
 }
@@ -34,12 +43,44 @@ func formatOptions(m *Model) lsp.FormattingOptions {
 // requestFormat asks the first ready language server for the active file that
 // advertises documentFormattingProvider to format the document (Ctrl+K =).
 func (m *Model) requestFormat() tea.Cmd {
+	return m.requestFormatInternal(false)
+}
+
+// saveCmd saves the active file, running LSP formatting first when
+// config.FormatOnSave is enabled and a ready formatter is available.
+func (m *Model) saveCmd() tea.Cmd {
+	if m.buf == nil {
+		return nil
+	}
+	if !m.cfg.FormatOnSave {
+		m.save()
+		return nil
+	}
+	// External-modification guard always runs before formatting/saving.
+	if !m.overwriteArmed {
+		if st, err := m.buf.CheckDisk(); err == nil && st == buffer.DiskModified {
+			m.overwriteArmed = true
+			m.tab.diskWarned = true
+			m.status = overwritePrompt
+			return nil
+		}
+	}
+	if cmd := m.requestFormatInternal(true); cmd != nil {
+		return cmd
+	}
+	m.saveForce()
+	return nil
+}
+
+func (m *Model) requestFormatInternal(saveAfter bool) tea.Cmd {
 	if m.buf == nil {
 		return nil
 	}
 	specs := lsp.ServersForFile(m.buf.Path)
 	if len(specs) == 0 {
-		m.status = "no language server for this file"
+		if !saveAfter {
+			m.status = "no language server for this file"
+		}
 		return nil
 	}
 
@@ -63,11 +104,15 @@ func (m *Model) requestFormat() tea.Cmd {
 		}
 	}
 	if !anyReady {
-		m.status = "language server not ready"
+		if !saveAfter {
+			m.status = "language server not ready"
+		}
 		return nil
 	}
 	if client == nil {
-		m.status = "language server does not support formatting"
+		if !saveAfter {
+			m.status = "language server does not support formatting"
+		}
 		return nil
 	}
 
@@ -86,7 +131,7 @@ func (m *Model) requestFormat() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		edits, err := client.Format(ctx, path, opts)
-		return formatMsg{seq: seq, edits: edits, err: err}
+		return formatMsg{seq: seq, edits: edits, err: err, saveAfter: saveAfter}
 	}
 }
 
@@ -99,6 +144,10 @@ func (m *Model) applyFormat(msg formatMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
+		if msg.saveAfter {
+			m.saveForce()
+			return nil
+		}
 		if errors.Is(msg.err, context.DeadlineExceeded) {
 			m.status = "format timed out"
 		} else {
@@ -107,6 +156,10 @@ func (m *Model) applyFormat(msg formatMsg) tea.Cmd {
 		return nil
 	}
 	if len(msg.edits) == 0 {
+		if msg.saveAfter {
+			m.saveForce()
+			return nil
+		}
 		m.status = "already formatted"
 		return nil
 	}
@@ -122,6 +175,10 @@ func (m *Model) applyFormat(msg formatMsg) tea.Cmd {
 	applyAll(m.buf, redits, -1)
 	m.cur = m.buf.Clamp(m.cur)
 	m.scrollToCursor()
-	m.status = "formatted"
+	if msg.saveAfter {
+		m.saveForce()
+	} else {
+		m.status = "formatted"
+	}
 	return scheduleHighlight(m.buf, m.buf.Version)
 }
