@@ -63,6 +63,9 @@ type Model struct {
 	actions       *actionMenu     // open code actions menu; nil when closed
 	comp          *completion     // completion session; nil when none
 	snip          *snippetSession // active snippet tabstop session; nil when none
+	find          *findBar        // open in-file find/replace bar; nil when closed
+	lastFindQuery string          // remembered across find sessions
+	lastFindCase  bool
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
@@ -160,6 +163,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
+		if m.find != nil {
+			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
+				m.refreshFind(true)
+			}
+			return m, nil
+		}
 		if m.rename != nil {
 			m.rename.insert(msg.Content)
 			return m, nil
@@ -182,6 +191,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // never insert clipboard content nobody asked for
 		}
 		m.awaitingPaste = false
+		if m.find != nil {
+			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
+				m.refreshFind(true)
+			}
+			return m, nil
+		}
 		if m.rename != nil {
 			m.rename.insert(msg.Content)
 			return m, nil
@@ -337,6 +352,7 @@ func (m Model) render() string {
 	editorLines = m.overlayCompletion(editorLines, m.editorWidth())
 	editorLines = m.overlayActions(editorLines, m.editorWidth())
 	editorLines = m.overlayRename(editorLines, m.editorWidth())
+	editorLines = m.overlayFind(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
 		editorLines[i] = padRight(l, m.editorWidth())
 	}

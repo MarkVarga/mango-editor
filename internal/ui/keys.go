@@ -27,6 +27,12 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
+	if m.find != nil { // the find/replace bar is modal: it takes every key
+		if m.handleFindKey(stroke, k.Text) && m.buf != nil {
+			return m, scheduleHighlight(m.buf, m.buf.Version)
+		}
+		return m, nil
+	}
 	if m.rename != nil { // the rename input box is modal: it takes every key
 		submit, cancel := m.rename.key(stroke, k.Text)
 		if cancel {
@@ -222,6 +228,14 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	}
 	if stroke == "ctrl+." { // code actions / quick fixes
 		return m.requestCodeActions()
+	}
+	if stroke == "ctrl+f" { // in-file find
+		m.openFind(false)
+		return nil
+	}
+	if stroke == "alt+h" { // in-file find & replace
+		m.openFind(true)
+		return nil
 	}
 	if m.snip != nil && m.snip.tab == m.tab {
 		switch stroke {

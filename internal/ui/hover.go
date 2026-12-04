@@ -198,6 +198,10 @@ func (m *Model) chordKey(stroke string) (cmd tea.Cmd, handled bool) {
 	case stroke == "." || stroke == "a" || stroke == "ctrl+a":
 		m.status = ""
 		return m.requestCodeActions(), true
+	case stroke == "r" || stroke == "ctrl+r":
+		m.status = ""
+		m.openFind(true)
+		return nil, true
 	case stroke == "esc":
 		m.status = ""
 	default:

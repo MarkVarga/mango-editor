@@ -82,10 +82,11 @@ func (m *Model) scrollToCursor() {
 // cell is one screen column of a line.
 type cell struct {
 	r      rune
-	span   int  // index into the line's spans, -1 for unstyled
-	cursor bool // the cursor is on this cell
-	cont   bool // right half of a wide rune
-	sel    bool // inside the selection
+	span   int   // index into the line's spans, -1 for unstyled
+	cursor bool  // the cursor is on this cell
+	cont   bool  // right half of a wide rune
+	sel    bool  // inside the selection
+	match  uint8 // 0=none, 1=find match, 2=current find match
 }
 
 // lineCells lays a line out in screen cells. Runes [selFrom, selTo) are
@@ -153,7 +154,10 @@ func (m Model) renderEditor(h int) []string {
 			cursorCol = m.cur.Col
 		}
 		selFrom, selTo := m.selectionOnLine(ln)
-		out[i] = gutter + m.renderCells(lineCells(m.buf.Line(ln), spans, cursorCol, selFrom, selTo), spans, tw)
+		line := m.buf.Line(ln)
+		cells := lineCells(line, spans, cursorCol, selFrom, selTo)
+		m.applyFindMatchCells(cells, line, ln)
+		out[i] = gutter + m.renderCells(cells, spans, tw)
 	}
 	return out
 }
@@ -162,7 +166,7 @@ func (m Model) renderEditor(h int) []string {
 func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 	var sb strings.Builder
 	var run strings.Builder
-	runSpan, runCursor, runSel := -2, false, false
+	runSpan, runCursor, runSel, runMatch := -2, false, false, uint8(0)
 	flush := func() {
 		if run.Len() == 0 {
 			return
@@ -170,6 +174,11 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 		st := lipgloss.NewStyle()
 		if runSpan >= 0 {
 			st = spans[runSpan].Style
+		}
+		if runMatch == 1 {
+			st = st.Background(findMatchBg)
+		} else if runMatch == 2 {
+			st = st.Background(findCurMatchBg)
 		}
 		if runSel {
 			st = st.Background(selectionBg)
@@ -190,9 +199,9 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 				continue
 			}
 		}
-		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel {
+		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel || c.match != runMatch {
 			flush()
-			runSpan, runCursor, runSel = c.span, c.cursor, c.sel
+			runSpan, runCursor, runSel, runMatch = c.span, c.cursor, c.sel, c.match
 		}
 		cw := 1
 		if c.r != ' ' {
