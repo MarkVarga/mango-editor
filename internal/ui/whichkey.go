@@ -50,11 +50,16 @@ var leaderCommands = []leaderCmd{
 		m.openGoToLine()
 		return nil
 	}},
-	{key: "b", group: "Files & Search", label: "Toggle file tree", run: func(m *Model) tea.Cmd {
-		if m.focus == focusTree {
+	{key: "b", group: "Files & Search", label: "Focus file tree", run: func(m *Model) tea.Cmd {
+		if !m.treeVisible {
+			m.treeVisible = true
+			m.focus = focusTree
+		} else if m.focus == focusTree {
 			m.focus = focusEditor
 		} else {
 			m.focus = focusTree
+		}
+		if m.focus == focusTree {
 			m.defSeq++
 			m.refSeq++
 			m.hoverSeq++
@@ -62,6 +67,15 @@ var leaderCommands = []leaderCmd{
 			m.actionSeq++
 			m.formatSeq++
 		}
+		m.scrollToCursor()
+		return nil
+	}},
+	{key: "B", group: "Files & Search", label: "Show/Hide file tree", run: func(m *Model) tea.Cmd {
+		m.treeVisible = !m.treeVisible
+		if !m.treeVisible && m.focus == focusTree {
+			m.focus = focusEditor
+		}
+		m.scrollToCursor()
 		return nil
 	}},
 	{key: "w", group: "Files & Search", label: "Close tab", needsFile: true, run: func(m *Model) tea.Cmd {

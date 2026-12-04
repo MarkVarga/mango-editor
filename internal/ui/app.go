@@ -34,6 +34,7 @@ type Model struct {
 	recordState bool // true in production CLI; false in hermetic tests
 
 	treeSel, treeTop int
+	treeVisible      bool // whether the left file tree sidebar is visible (Ctrl+K B)
 
 	tabs   []*tab
 	active int // index into tabs; -1 when none is open
@@ -110,8 +111,12 @@ func NewModel(root string) (Model, error) {
 	}
 	cfg, _ := config.Load()
 	p, _ := theme.ByName(cfg.Theme)
-	applyTheme(p)
-	m := Model{root: tree.Root.Path, tree: tree, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
+	applyTheme(p.WithOverrides(cfg.CustomColors))
+	initFocus := focusTree
+	if !cfg.ShowFileTree {
+		initFocus = focusEditor
+	}
+	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, focus: initFocus, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -427,13 +432,25 @@ func (m Model) relPath(p string) string {
 const maxTreeWidth = 30
 
 func (m Model) treeWidth() int {
-	if m.width >= 4*maxTreeWidth {
-		return maxTreeWidth
+	if !m.treeVisible {
+		return 0
 	}
-	return max(15, m.width/4)
+	limit := m.cfg.FileTreeWidth
+	if limit < 15 || limit > 50 {
+		limit = maxTreeWidth
+	}
+	if m.width >= 4*limit {
+		return limit
+	}
+	return min(limit, max(15, m.width/4))
 }
 
-func (m Model) editorWidth() int { return max(1, m.width-m.treeWidth()-1) } // 1 = separator
+func (m Model) editorWidth() int {
+	if !m.treeVisible {
+		return max(1, m.width)
+	}
+	return max(1, m.width-m.treeWidth()-1) // 1 = separator
+}
 func (m Model) bodyHeight() int  { return max(1, m.height-1) }              // 1 = status bar
 
 var separatorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
@@ -452,7 +469,10 @@ func (m Model) View() tea.View {
 
 func (m Model) render() string {
 	h := m.bodyHeight()
-	treeLines := m.renderTree(h)
+	var treeLines []string
+	if m.treeVisible {
+		treeLines = m.renderTree(h)
+	}
 	editorLines := m.renderEditor(m.editorHeight())
 	if len(m.tabs) > 0 {
 		editorLines = append([]string{m.renderTabBar(m.editorWidth())}, editorLines...)
@@ -479,8 +499,10 @@ func (m Model) render() string {
 	sep := separatorStyle.Render("│")
 	var sb strings.Builder
 	for i := 0; i < h; i++ {
-		sb.WriteString(treeLines[i])
-		sb.WriteString(sep)
+		if m.treeVisible {
+			sb.WriteString(treeLines[i])
+			sb.WriteString(sep)
+		}
 		sb.WriteString(editorLines[i])
 		sb.WriteByte('\n')
 	}

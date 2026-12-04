@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
@@ -14,20 +15,70 @@ const (
 	stateFileName  = "state.json"
 )
 
-// Config holds user-configurable editor settings.
+// Config holds safe, validated user-configurable editor settings.
+// Every field is normalized/clamped on load so invalid or extreme values
+// (whether hand-edited or written by an AI agent) can never break the UI.
 type Config struct {
-	Theme        string `json:"theme,omitempty"`
-	TabWidth     int    `json:"tabWidth"`
-	FormatOnSave bool   `json:"formatOnSave"`
+	Theme               string            `json:"theme,omitempty"`
+	TabWidth            int               `json:"tabWidth"`
+	FormatOnSave        bool              `json:"formatOnSave"`
+	ShowFileTree        bool              `json:"showFileTree"`
+	FileTreeWidth       int               `json:"fileTreeWidth"`
+	ShowLineNumbers     bool              `json:"showLineNumbers"`
+	HighlightActiveLine bool              `json:"highlightActiveLine"`
+	ShowWelcomeLogo     bool              `json:"showWelcomeLogo"`
+	CustomColors        map[string]string `json:"customColors,omitempty"`
 }
 
 // Default returns the built-in default configuration.
 func Default() Config {
 	return Config{
-		Theme:        "mango-midnight-dusk",
-		TabWidth:     4,
-		FormatOnSave: false,
+		Theme:               "mango-midnight-dusk",
+		TabWidth:            4,
+		FormatOnSave:        false,
+		ShowFileTree:        true,
+		FileTreeWidth:       30,
+		ShowLineNumbers:     true,
+		HighlightActiveLine: true,
+		ShowWelcomeLogo:     true,
 	}
+}
+
+// allowedColorTokens is the strict allowlist of semantic color tokens that
+// CustomColors may override (values must be strict #RRGGBB hex).
+var allowedColorTokens = map[string]bool{
+	"background":  true,
+	"foreground":  true,
+	"subtle":      true,
+	"activeLine":  true,
+	"statusBG":    true,
+	"statusFG":    true,
+	"popupBG":     true,
+	"selectionBG": true,
+	"accent":      true,
+	"accentFG":    true,
+	"keyword":     true,
+	"type":        true,
+	"function":    true,
+	"string":      true,
+	"number":      true,
+	"comment":     true,
+	"error":       true,
+	"warning":     true,
+}
+
+// IsValidHex reports whether s is a strict 7-character "#RRGGBB" hex color.
+func IsValidHex(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 // Dir returns the directory where Mango stores config.json and state.json.
@@ -43,6 +94,15 @@ func Dir() (string, error) {
 	return filepath.Join(base, "mango"), nil
 }
 
+// ConfigPath returns the full path to config.json.
+func ConfigPath() (string, error) {
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, configFileName), nil
+}
+
 // Load reads config.json from Dir(), returning Default() if it does not exist.
 func Load() (Config, error) {
 	dir, err := Dir()
@@ -52,7 +112,8 @@ func Load() (Config, error) {
 	return LoadFrom(dir)
 }
 
-// LoadFrom reads config.json from dir, overlaying onto Default().
+// LoadFrom reads config.json from dir, overlaying onto Default() and enforcing
+// all safety bounds.
 func LoadFrom(dir string) (Config, error) {
 	cfg := Default()
 	data, err := os.ReadFile(filepath.Join(dir, configFileName))
@@ -70,13 +131,37 @@ func LoadFrom(dir string) (Config, error) {
 }
 
 func (c *Config) normalize() {
-	if c.Theme == "" {
+	switch strings.ToLower(strings.TrimSpace(c.Theme)) {
+	case "mango-midnight-dusk", "dark", "dusk", "midnight":
+		c.Theme = "mango-midnight-dusk"
+	case "mango-sunlit-parchment", "light", "parchment", "sunlit":
+		c.Theme = "mango-sunlit-parchment"
+	default:
 		c.Theme = Default().Theme
 	}
-	if c.TabWidth <= 0 {
+	if c.TabWidth < 1 {
 		c.TabWidth = 4
 	} else if c.TabWidth > 16 {
 		c.TabWidth = 16
+	}
+	if c.FileTreeWidth < 15 {
+		c.FileTreeWidth = 15
+	} else if c.FileTreeWidth > 50 {
+		c.FileTreeWidth = 50
+	}
+	if len(c.CustomColors) > 0 {
+		clean := make(map[string]string, len(c.CustomColors))
+		for k, v := range c.CustomColors {
+			v = strings.TrimSpace(v)
+			if allowedColorTokens[k] && IsValidHex(v) {
+				clean[k] = strings.ToUpper(v)
+			}
+		}
+		if len(clean) == 0 {
+			c.CustomColors = nil
+		} else {
+			c.CustomColors = clean
+		}
 	}
 }
 
@@ -98,6 +183,97 @@ func SaveTo(dir string, cfg Config) error {
 	}
 	data = append(data, '\n')
 	return writeFileAtomic(filepath.Join(dir, configFileName), data)
+}
+
+// SchemaJSON returns a machine-readable JSON Schema for config.json so AI
+// agents and users can safely inspect valid options, bounds, and blocked settings.
+func SchemaJSON() string {
+	return `{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mango Editor (mg) Configuration",
+  "description": "Safe user & AI-agent configurable settings for Mango Editor. Out-of-range values are clamped and invalid color strings are ignored so the TUI cannot break.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "theme": {
+      "type": "string",
+      "enum": ["mango-midnight-dusk", "mango-sunlit-parchment", "dark", "light"],
+      "default": "mango-midnight-dusk",
+      "description": "Color theme for editor, syntax highlighting, and UI chrome."
+    },
+    "tabWidth": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "default": 4,
+      "description": "Tab stop width for indentation and LSP formatting."
+    },
+    "formatOnSave": {
+      "type": "boolean",
+      "default": false,
+      "description": "Run LSP document formatting automatically on Ctrl+S when a formatter is ready."
+    },
+    "showFileTree": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether the left file tree sidebar starts visible (toggle anytime with Ctrl+K B)."
+    },
+    "fileTreeWidth": {
+      "type": "integer",
+      "minimum": 15,
+      "maximum": 50,
+      "default": 30,
+      "description": "Maximum width in terminal columns of the file tree sidebar."
+    },
+    "showLineNumbers": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show line numbers in the editor gutter."
+    },
+    "highlightActiveLine": {
+      "type": "boolean",
+      "default": true,
+      "description": "Highlight the current cursor line background in the editor."
+    },
+    "showWelcomeLogo": {
+      "type": "boolean",
+      "default": true,
+      "description": "Display the TrueColor Unicode half-block Mango logo on the Welcome Screen."
+    },
+    "customColors": {
+      "type": "object",
+      "description": "Optional #RRGGBB hex overrides on top of the selected theme. Only listed semantic tokens with valid #RRGGBB hex are accepted.",
+      "additionalProperties": false,
+      "properties": {
+        "background":  { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "foreground":  { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "subtle":      { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "activeLine":  { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "statusBG":    { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "statusFG":    { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "popupBG":     { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "selectionBG": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "accent":      { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "accentFG":    { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "keyword":     { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "type":        { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "function":    { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "string":      { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "number":      { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "comment":     { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "error":       { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "warning":     { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+      }
+    }
+  },
+  "x-blocked": {
+    "terminalOwned": ["fontFamily", "fontSize", "lineHeight", "windowOpacity", "cursorBlink"],
+    "terminalOwnedNote": "Mango is a terminal UI (TUI) editor. Font family, font size, and window chrome are controlled by the user's terminal emulator (e.g. Ghostty, Kitty, WezTerm, Alacritty, Windows Terminal, Termux), not by config.json.",
+    "safetyLocked": ["atomicSave", "externalChangeGuard", "unsavedQuitPrompt", "keybindings"],
+    "safetyLockedNote": "Core data-safety guards and built-in keybindings cannot be disabled via config.json to prevent data loss or broken navigation."
+  }
+}
+`
 }
 
 // writeFileAtomic creates dir if needed and writes data via a temp file in the

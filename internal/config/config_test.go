@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -15,12 +17,19 @@ func TestConfigDefaultLoadSaveAndNormalize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg != Default() {
+	if !reflect.DeepEqual(cfg, Default()) {
 		t.Fatalf("got %+v, want %+v", cfg, Default())
 	}
 
 	// Save custom config and reload.
-	want := Config{Theme: "mango-sunlit-parchment", TabWidth: 2, FormatOnSave: true}
+	want := Default()
+	want.Theme = "mango-sunlit-parchment"
+	want.TabWidth = 2
+	want.FormatOnSave = true
+	want.ShowFileTree = false
+	want.FileTreeWidth = 22
+	want.ShowLineNumbers = false
+	want.CustomColors = map[string]string{"accent": "#FF8800"}
 	if err := SaveTo(dir, want); err != nil {
 		t.Fatal(err)
 	}
@@ -28,20 +37,33 @@ func TestConfigDefaultLoadSaveAndNormalize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 
-	// Out-of-range TabWidth clamped/normalized on load.
-	if err := os.WriteFile(filepath.Join(dir, configFileName), []byte(`{"tabWidth": 99}`), 0o644); err != nil {
+	// Guardrails: out-of-range ints clamped, invalid colors/tokens dropped, partial JSON keeps defaults.
+	raw := `{"tabWidth": 99, "fileTreeWidth": 500, "customColors": {"accent": "#aabbcc", "badToken": "#112233", "keyword": "\u001b[31m"}}`
+	if err := os.WriteFile(filepath.Join(dir, configFileName), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got, err = LoadFrom(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.TabWidth != 16 {
-		t.Fatalf("TabWidth = %d, want 16", got.TabWidth)
+	if got.TabWidth != 16 || got.FileTreeWidth != 50 {
+		t.Fatalf("bounds not clamped: tabWidth=%d treeWidth=%d", got.TabWidth, got.FileTreeWidth)
+	}
+	if !got.ShowFileTree || !got.ShowLineNumbers || !got.HighlightActiveLine || !got.ShowWelcomeLogo {
+		t.Fatalf("partial JSON clobbered boolean defaults: %+v", got)
+	}
+	if !reflect.DeepEqual(got.CustomColors, map[string]string{"accent": "#AABBCC"}) {
+		t.Fatalf("customColors not sanitized: %+v", got.CustomColors)
+	}
+
+	// SchemaJSON must be valid JSON.
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(SchemaJSON()), &schema); err != nil {
+		t.Fatalf("SchemaJSON invalid JSON: %v", err)
 	}
 
 	// No temp files left behind.
