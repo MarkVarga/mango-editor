@@ -107,3 +107,27 @@ func TestOpenFileAtLine(t *testing.T) {
 		t.Fatalf("cur = %+v, want {2 0}", m.cur)
 	}
 }
+
+func TestWelcomeScreenHalfBlockLogoAndThemeToggle(t *testing.T) {
+	m, _, _, _ := setupWelcomeTest(t)
+	raw := m.View().Content
+	// Half-block logo should render with Unicode half blocks and TrueColor escapes.
+	if !strings.Contains(raw, "▀") || !strings.Contains(raw, "\x1b[38;2;") {
+		t.Fatalf("expected TrueColor Unicode half-block logo on welcome screen")
+	}
+
+	// Pressing 't' opens the Theme Selector directly on the Welcome Screen.
+	m = press(t, m, "t")
+	if m.themePick == nil {
+		t.Fatal("expected theme picker to open from welcome screen")
+	}
+	m = press(t, m, "down", "enter")
+	if m.themePick != nil {
+		t.Fatal("theme picker should close on enter")
+	}
+	if m.welcome == nil {
+		t.Fatal("should remain on welcome screen after picking theme")
+	}
+	// Restore default theme for subsequent tests.
+	m = press(t, m, "t", "up", "enter")
+}

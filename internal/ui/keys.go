@@ -31,15 +31,15 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.helpOpen = false
 		return m, nil
 	}
+	if m.themePick != nil { // Theme selector modal: works on Welcome Screen and in editor
+		m.handleThemePickerKey(stroke)
+		return m, nil
+	}
 	if m.welcome != nil { // Welcome Screen takes all keys until a workspace is opened
 		return m, m.handleWelcomeKey(stroke, k.Text)
 	}
 	if m.treeOp != nil { // File tree create/rename/delete modal: takes every key
 		return m, m.handleTreeOpKey(stroke, k.Text)
-	}
-	if m.themePick != nil { // Theme selector modal: takes every key
-		m.handleThemePickerKey(stroke)
-		return m, nil
 	}
 	if m.diagList != nil { // Project diagnostics palette is modal: takes every key
 		m.handleDiagPaletteKey(stroke)
