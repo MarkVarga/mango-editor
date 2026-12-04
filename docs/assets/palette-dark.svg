@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="220" viewBox="0 0 840 220" role="img" aria-label="Mango Midnight Dusk Dark Theme">
+  <rect width="840" height="220" rx="14" fill="#19161D" stroke="#4A4352" stroke-width="1.5"/>
+  <!-- Window chrome -->
+  <circle cx="24" cy="22" r="5" fill="#F2645A"/>
+  <circle cx="42" cy="22" r="5" fill="#F2A65A"/>
+  <circle cx="60" cy="22" r="5" fill="#8AB17D"/>
+  <text x="82" y="26" fill="#D6CFC7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Mango Midnight Dusk — Dark (#19161D)</text>
+  <!-- Code preview -->
+  <rect x="20" y="42" width="520" height="128" rx="8" fill="#231E29" stroke="#4A4352" stroke-width="1"/>
+  <rect x="21" y="74" width="518" height="22" fill="#26202D"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+    <text x="34" y="64" fill="#4A4352">1</text>
+    <text x="58" y="64"><tspan fill="#E07A5F" font-weight="bold">package</tspan><tspan fill="#EDE6DC"> main</tspan><tspan fill="#8AB17D" font-style="italic">  // low-glare plum charcoal</tspan></text>
+    <text x="34" y="89" fill="#F2A65A" font-weight="bold">2</text>
+    <text x="58" y="89"><tspan fill="#E07A5F" font-weight="bold">func</tspan><tspan fill="#E8B885"> Greet</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#EDE6DC">name </tspan><tspan fill="#72C1D6">string</tspan><tspan fill="#D6CFC7">) </tspan><tspan fill="#72C1D6">error</tspan><tspan fill="#D6CFC7"> {</tspan></text>
+    <text x="34" y="114" fill="#4A4352">3</text>
+    <text x="58" y="114"><tspan fill="#EDE6DC">    fmt.</tspan><tspan fill="#E8B885">Printf</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#F2A65A">"hello %s\n"</tspan><tspan fill="#D6CFC7">, </tspan><tspan fill="#EDE6DC">name</tspan><tspan fill="#D6CFC7">)</tspan></text>
+    <text x="34" y="139" fill="#4A4352">4</text>
+    <text x="58" y="139"><tspan fill="#E07A5F" font-weight="bold">    return</tspan><tspan fill="#D49A6A"> nil</tspan></text>
+    <text x="34" y="160" fill="#4A4352">5</text>
+    <text x="58" y="160" fill="#D6CFC7">}</text>
+  </g>
+  <!-- Swatches -->
+  <g transform="translate(560, 44)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">
+    <rect x="0" y="0" width="24" height="20" rx="4" fill="#F2A65A"/><text x="32" y="14" fill="#EDE6DC">Accent   #F2A65A</text>
+    <rect x="0" y="26" width="24" height="20" rx="4" fill="#E07A5F"/><text x="32" y="40" fill="#EDE6DC">Keyword  #E07A5F</text>
+    <rect x="0" y="52" width="24" height="20" rx="4" fill="#72C1D6"/><text x="32" y="66" fill="#EDE6DC">Type     #72C1D6</text>
+    <rect x="0" y="78" width="24" height="20" rx="4" fill="#E8B885"/><text x="32" y="92" fill="#EDE6DC">Function #E8B885</text>
+    <rect x="0" y="104" width="24" height="20" rx="4" fill="#8AB17D"/><text x="32" y="118" fill="#EDE6DC">Comment  #8AB17D</text>
+  </g>
+  <!-- Status bar -->
+  <rect x="20" y="182" width="800" height="24" rx="6" fill="#282330"/>
+  <rect x="26" y="186" width="44" height="16" rx="3" fill="#F2A65A"/>
+  <text x="38" y="198" fill="#19161D" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="bold">mg</text>
+  <text x="80" y="198" fill="#D6CFC7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">main.go  Ln 2, Col 12</text>
+  <text x="720" y="198" fill="#8AB17D" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">gopls: ready</text>
+</svg>

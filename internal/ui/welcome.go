@@ -240,15 +240,15 @@ func (m Model) renderWelcome() string {
 	sideBySide := width >= 76 && height >= 16
 	stacked := !sideBySide && height >= 28 && width >= 34
 	if sideBySide {
-		maxLogoCols := min(56, max(24, (width-42)))
-		maxLogoRows := min(28, max(12, height-4))
+		maxLogoCols := min(68, max(28, width-42))
+		maxLogoRows := min(34, max(14, height-3))
 		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
 		if len(logoLines) == 0 {
 			sideBySide = false
 		}
 	} else if stacked {
-		maxLogoCols := min(48, width-6)
-		maxLogoRows := min(20, max(10, height-18))
+		maxLogoCols := min(56, width-4)
+		maxLogoRows := min(24, max(12, height-16))
 		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
 		if len(logoLines) == 0 {
 			stacked = false
