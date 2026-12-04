@@ -31,6 +31,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.helpOpen = false
 		return m, nil
 	}
+	if m.treeOp != nil { // File tree create/rename/delete modal: takes every key
+		return m, m.handleTreeOpKey(stroke, k.Text)
+	}
 	if m.search != nil { // Project Search is modal: it takes every key
 		return m, m.handleProjectSearchKey(stroke, k.Text)
 	}
@@ -160,13 +163,21 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.focus == focusTree {
-		m.treeKey(stroke)
+		m.treeKey(stroke, k.Text)
 		return m, nil
 	}
 	return m, m.editorKey(stroke, k.Text)
 }
 
-func (m *Model) treeKey(stroke string) {
+func (m *Model) treeKey(stroke, text string) {
+	switch {
+	case stroke == "a" || text == "a":
+		m.openTreeNew(false)
+		return
+	case stroke == "A" || stroke == "shift+a" || text == "A":
+		m.openTreeNew(true)
+		return
+	}
 	nodes := m.tree.Visible()
 	if len(nodes) == 0 {
 		return
@@ -174,6 +185,12 @@ func (m *Model) treeKey(stroke string) {
 	m.treeSel = min(m.treeSel, len(nodes)-1)
 	n := nodes[m.treeSel]
 	switch stroke {
+	case "r", "f2":
+		m.openTreeRename()
+		return
+	case "d", "delete":
+		m.openTreeDelete()
+		return
 	case "up":
 		m.treeSel = max(0, m.treeSel-1)
 	case "down":

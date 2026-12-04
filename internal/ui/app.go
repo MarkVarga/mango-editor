@@ -73,7 +73,8 @@ type Model struct {
 	search          *projectSearch // open Ctrl+K / project search palette; nil when closed
 	lastSearchQuery string
 	lastSearchCase  bool
-	helpOpen        bool // Ctrl+K ? full shortcuts cheatsheet modal
+	treeOp          *treeOpModal // file tree create/rename/delete modal
+	helpOpen        bool         // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
 	compTimeout  time.Duration // how long a completion request waits for the server
 	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
@@ -177,6 +178,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
+		if m.treeOp != nil {
+			if m.treeOp.input != nil {
+				m.treeOp.errMsg = ""
+				m.treeOp.input.insert(msg.Content)
+			}
+			return m, nil
+		}
 		if m.search != nil {
 			if m.search.insert(msg.Content) {
 				return m, m.triggerProjectSearch()
@@ -215,6 +223,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // never insert clipboard content nobody asked for
 		}
 		m.awaitingPaste = false
+		if m.treeOp != nil {
+			if m.treeOp.input != nil {
+				m.treeOp.errMsg = ""
+				m.treeOp.input.insert(msg.Content)
+			}
+			return m, nil
+		}
 		if m.search != nil {
 			if m.search.insert(msg.Content) {
 				return m, m.triggerProjectSearch()
@@ -389,6 +404,7 @@ func (m Model) render() string {
 	editorLines = m.overlayFind(editorLines, m.editorWidth())
 	editorLines = m.overlayQuickOpen(editorLines, m.editorWidth())
 	editorLines = m.overlaySearch(editorLines, m.editorWidth())
+	editorLines = m.overlayTreeOp(editorLines, m.editorWidth())
 	editorLines = m.overlayWhichKey(editorLines, m.editorWidth())
 	editorLines = m.overlayHelp(editorLines, m.editorWidth())
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
