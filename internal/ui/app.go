@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"mango-editor/internal/buffer"
+	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
 	"mango-editor/internal/lsp"
 )
@@ -26,8 +27,10 @@ const (
 // embedded active tab) are shared between copies, which is fine: Bubble Tea
 // only keeps the latest copy.
 type Model struct {
-	root string
-	tree *filetree.Tree
+	root        string
+	tree        *filetree.Tree
+	cfg         config.Config
+	recordState bool // true in production CLI; false in hermetic tests
 
 	treeSel, treeTop int
 
@@ -102,7 +105,8 @@ func NewModel(root string) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{root: tree.Root.Path, tree: tree, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
+	cfg, _ := config.Load()
+	m := Model{root: tree.Root.Path, tree: tree, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -347,6 +351,9 @@ func (m *Model) OpenFile(path string) error {
 	m.activate(at)
 	m.focus = focusEditor
 	m.status = ""
+	if m.recordState {
+		_ = config.RecordFile(path)
+	}
 	return nil
 }
 

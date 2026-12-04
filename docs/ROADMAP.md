@@ -20,8 +20,8 @@
 - [x] **External file change detection & atomic save**: detect files modified on disk outside `mg` (reload clean buffers, warn before overwriting dirty ones); write via temp file + rename so crashes never corrupt files.
 - [x] **LSP Formatting (`textDocument/formatting`)**: format document (`Ctrl+K =`) — optional format-on-save will hook into the config file.
 - [x] **Diagnostics navigation**: File Errors transient mode (`Ctrl+K e` with `n`/`p` & floating hover-style popup) and Project Diagnostics preview modal (`Ctrl+K E`).
-- [ ] **Config & State persistence** (`os.UserConfigDir()/mango/`):
-  - `config.json` (or `.toml`): tab width, format-on-save, theme, custom LSP server overrides, hidden files.
+- [x] **Config & State persistence** (`os.UserConfigDir()/mango/`):
+  - `config.json`: `tabWidth`, `formatOnSave` (atomic save, `MANGO_CONFIG_DIR` override).
   - `state.json`: MRU list of recently opened projects (folders) and files, automatically pruning missing paths.
 - [ ] **CLI ergonomics**: `mg` (no args → Welcome Screen), `mg <dir>` (open folder), `mg <file>[:line]` (open file directly), and `mg --version`.
 - [ ] **Welcome Screen (Home Dashboard)**: shown when launching `mg` with no arguments:
