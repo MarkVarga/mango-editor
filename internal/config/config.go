@@ -16,13 +16,15 @@ const (
 
 // Config holds user-configurable editor settings.
 type Config struct {
-	TabWidth     int  `json:"tabWidth"`
-	FormatOnSave bool `json:"formatOnSave"`
+	Theme        string `json:"theme,omitempty"`
+	TabWidth     int    `json:"tabWidth"`
+	FormatOnSave bool   `json:"formatOnSave"`
 }
 
 // Default returns the built-in default configuration.
 func Default() Config {
 	return Config{
+		Theme:        "mango-midnight-dusk",
 		TabWidth:     4,
 		FormatOnSave: false,
 	}
@@ -68,6 +70,9 @@ func LoadFrom(dir string) (Config, error) {
 }
 
 func (c *Config) normalize() {
+	if c.Theme == "" {
+		c.Theme = Default().Theme
+	}
 	if c.TabWidth <= 0 {
 		c.TabWidth = 4
 	} else if c.TabWidth > 16 {

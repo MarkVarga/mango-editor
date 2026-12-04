@@ -37,6 +37,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.treeOp != nil { // File tree create/rename/delete modal: takes every key
 		return m, m.handleTreeOpKey(stroke, k.Text)
 	}
+	if m.themePick != nil { // Theme selector modal: takes every key
+		m.handleThemePickerKey(stroke)
+		return m, nil
+	}
 	if m.diagList != nil { // Project diagnostics palette is modal: takes every key
 		m.handleDiagPaletteKey(stroke)
 		return m, nil

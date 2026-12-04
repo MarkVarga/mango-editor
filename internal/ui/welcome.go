@@ -12,6 +12,7 @@ import (
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
+	"mango-editor/internal/theme"
 )
 
 type welcomeItemKind int
@@ -51,6 +52,8 @@ func NewWelcomeModel(cwd, version string) (Model, error) {
 		absCwd = cwd
 	}
 	cfg, _ := config.Load()
+	p, _ := theme.ByName(cfg.Theme)
+	applyTheme(p)
 	st, _ := config.LoadState()
 
 	m := Model{
@@ -298,18 +301,19 @@ func (m Model) renderWelcome() string {
 		wkKeyStyle.Render("q") + " quit"
 	rows = append(rows, ansi.Truncate(hints, cardW, ""))
 
-	// Center vertically and horizontally inside the terminal.
+	// Center vertically and horizontally inside the terminal with full background fill.
+	blank := editorBgStyle.Render(strings.Repeat(" ", width))
 	screen := make([]string, height)
 	for i := range screen {
-		screen[i] = strings.Repeat(" ", width)
+		screen[i] = blank
 	}
 	startRow := max(0, (height-len(rows))/2)
 	leftPad := max(0, (width-cardW)/2)
-	padStr := strings.Repeat(" ", leftPad)
+	padStr := editorBgStyle.Render(strings.Repeat(" ", leftPad))
 	for i, r := range rows {
 		y := startRow + i
 		if y >= 0 && y < height {
-			screen[y] = padRight(padStr+r, width)
+			screen[y] = padRightBg(padStr+r, width, editorBgStyle)
 		}
 	}
 	if m.helpOpen {
