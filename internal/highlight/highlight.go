@@ -68,6 +68,7 @@ const MaxBytes = 1 << 20
 var (
 	styleMu         sync.RWMutex
 	activeStyleName = theme.MangoMidnightDusk.Name
+	activeCustom    *chroma.Style
 )
 
 func init() {
@@ -205,6 +206,17 @@ func SetStyle(name string) {
 	p, _ := theme.ByName(name)
 	styleMu.Lock()
 	activeStyleName = p.Name
+	activeCustom = nil
+	styleMu.Unlock()
+}
+
+// SetPalette compiles and activates a Chroma style directly from p (including
+// any user customColors overrides).
+func SetPalette(p theme.Palette) {
+	st := buildChromaStyle(p)
+	styleMu.Lock()
+	activeStyleName = p.Name
+	activeCustom = st
 	styleMu.Unlock()
 }
 
@@ -213,6 +225,17 @@ func StyleName() string {
 	styleMu.RLock()
 	defer styleMu.RUnlock()
 	return activeStyleName
+}
+
+func activeChromaStyle() *chroma.Style {
+	styleMu.RLock()
+	st := activeCustom
+	name := activeStyleName
+	styleMu.RUnlock()
+	if st != nil {
+		return st
+	}
+	return styles.Get(name)
 }
 
 // Highlight tokenizes the whole text (so multi-line constructs work) and
@@ -226,7 +249,7 @@ func Highlight(filename, text string) [][]Span {
 		lexer = lexers.Fallback
 	}
 	lexer = chroma.Coalesce(lexer)
-	style := styles.Get(StyleName())
+	style := activeChromaStyle()
 
 	out := make([][]Span, strings.Count(text, "\n")+1)
 	it, err := lexer.Tokenise(nil, text)

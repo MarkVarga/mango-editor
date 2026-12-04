@@ -88,7 +88,7 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K /`** | Project-wide Search with live context preview |
 | **`Ctrl+K f` / `h`** | Find / Find & Replace in file |
 | **`Ctrl+K g`** | Go to Line |
-| **`Ctrl+K b`** | Toggle focus between File Tree & Editor |
+| **`Ctrl+K b` / `B`** | Focus file tree / Show or hide file tree sidebar |
 | **`Ctrl+K w`** | Close tab |
 | **`Ctrl+K i`** | Hover info (press twice to focus & scroll) |
 | **`Ctrl+K d` / `r`** | Go to Definition / Find References |
@@ -107,15 +107,20 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 
 ---
 
-## Configuration
+## Configuration (Human & AI-Agent Friendly)
 
-Stored at `os.UserConfigDir()/mango/config.json` (e.g. `~/.config/mango/config.json` on Linux, `~/Library/Application Support/mango/config.json` on macOS, `%AppData%\mango\config.json` on Windows; override with `MANGO_CONFIG_DIR`):
+Stored at `os.UserConfigDir()/mango/config.json` (inspect with `mg --config-path` and `mg --config-schema`; see [docs/AI_CONFIG.md](docs/AI_CONFIG.md) for the full AI-agent configuration guide & guardrails):
 
 ```json
 {
   "theme": "mango-midnight-dusk",
   "tabWidth": 4,
-  "formatOnSave": false
+  "formatOnSave": false,
+  "showFileTree": true,
+  "fileTreeWidth": 30,
+  "showLineNumbers": true,
+  "highlightActiveLine": true,
+  "showWelcomeLogo": true
 }
 ```
 

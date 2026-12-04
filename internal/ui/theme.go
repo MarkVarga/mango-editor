@@ -29,7 +29,7 @@ func init() {
 func applyTheme(p theme.Palette) {
 	activeTheme = p
 	activeStyles = theme.NewStyles(p)
-	highlight.SetStyle(p.Name)
+	highlight.SetPalette(p)
 
 	bg := theme.Color(p.Background)
 	fg := theme.Color(p.Foreground)
@@ -102,9 +102,10 @@ func applyTheme(p theme.Palette) {
 	welcomeSecStyle = lipgloss.NewStyle().Background(bg).Bold(true).Foreground(typeCol)
 }
 
-// setTheme applies p immediately and re-highlights every open tab.
+// setTheme applies p (plus any customColors in m.cfg) immediately and
+// re-highlights every open tab.
 func (m *Model) setTheme(p theme.Palette) {
-	applyTheme(p)
+	applyTheme(p.WithOverrides(m.cfg.CustomColors))
 	m.cfg.Theme = p.Name
 	for _, t := range m.tabs {
 		t.rehighlight()

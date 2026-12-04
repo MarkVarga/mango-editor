@@ -53,7 +53,7 @@ func NewWelcomeModel(cwd, version string) (Model, error) {
 	}
 	cfg, _ := config.Load()
 	p, _ := theme.ByName(cfg.Theme)
-	applyTheme(p)
+	applyTheme(p.WithOverrides(cfg.CustomColors))
 	st, _ := config.LoadState()
 
 	m := Model{
@@ -139,8 +139,12 @@ func (m *Model) enterWorkspace(root, filePath string, line int) error {
 	}
 	m.root = tree.Root.Path
 	m.tree = tree
+	m.treeVisible = m.cfg.ShowFileTree
 	m.treeSel = 0
 	m.treeTop = 0
+	if !m.treeVisible {
+		m.focus = focusEditor
+	}
 	m.lsp = newLSPManager(m.root)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -237,8 +241,8 @@ func (m Model) renderWelcome() string {
 	// for maximum detail!), or stacked on tall narrow terminals.
 	var logoLines []string
 	var logoW int
-	sideBySide := width >= 76 && height >= 16
-	stacked := !sideBySide && height >= 28 && width >= 34
+	sideBySide := m.cfg.ShowWelcomeLogo && width >= 76 && height >= 16
+	stacked := m.cfg.ShowWelcomeLogo && !sideBySide && height >= 28 && width >= 34
 	if sideBySide {
 		maxLogoCols := min(68, max(28, width-42))
 		maxLogoRows := min(34, max(14, height-3))

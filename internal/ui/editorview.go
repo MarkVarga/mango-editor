@@ -53,6 +53,9 @@ func (m Model) gutterWidth() int {
 	if m.buf == nil {
 		return 0
 	}
+	if !m.cfg.ShowLineNumbers {
+		return 2 // diagnostic marker + space
+	}
 	return 1 + len(fmt.Sprint(m.buf.LineCount())) + 1 // marker + number + space
 }
 
@@ -148,13 +151,19 @@ func (m Model) renderEditor(h int) []string {
 			continue
 		}
 		isCurLine := ln == m.cur.Line && m.focus == focusEditor
+		hlLine := isCurLine && m.cfg.HighlightActiveLine
 		gStyle := gutterStyle
 		baseStyle := editorBgStyle
-		if isCurLine {
+		if hlLine {
 			gStyle = gutterActiveStyle
 			baseStyle = activeLineStyle
 		}
-		gutter := m.lineMarker(ln, isCurLine) + gStyle.Render(fmt.Sprintf("%*d ", numW, ln+1))
+		var gutter string
+		if m.cfg.ShowLineNumbers {
+			gutter = m.lineMarker(ln, hlLine) + gStyle.Render(fmt.Sprintf("%*d ", numW, ln+1))
+		} else {
+			gutter = m.lineMarker(ln, hlLine) + baseStyle.Render(" ")
+		}
 		var spans []highlight.Span
 		if ln < len(m.spans) {
 			spans = m.spans[ln]

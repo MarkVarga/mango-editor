@@ -28,6 +28,8 @@ Usage:
   mg                  Open the Welcome Screen (recent projects & files)
   mg <dir>            Open a workspace folder
   mg <file>[:line]    Open a file directly (optionally at 1-based line)
+  mg --config-path    Print path to config.json and exit
+  mg --config-schema  Print JSON Schema of safe configurable options and exit
   mg --version, -v    Print version and exit
   mg --help, -h       Show this help
 `
@@ -61,6 +63,17 @@ func main() {
 			return
 		case "--help", "-h":
 			fmt.Print(usageText)
+			return
+		case "--config-path":
+			p, err := config.ConfigPath()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "mg:", err)
+				os.Exit(1)
+			}
+			fmt.Println(p)
+			return
+		case "--config-schema":
+			fmt.Print(config.SchemaJSON())
 			return
 		}
 	}

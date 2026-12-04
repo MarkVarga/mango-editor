@@ -110,6 +110,58 @@ func ByName(name string) (Palette, bool) {
 // automatic ANSI 256/16 downsampling by Lip Gloss v2).
 func Color(hex string) color.Color { return lipgloss.Color(hex) }
 
+// WithOverrides returns a copy of p with any valid semantic color overrides
+// applied from overrides (keys match config.json customColors).
+func (p Palette) WithOverrides(overrides map[string]string) Palette {
+	if len(overrides) == 0 {
+		return p
+	}
+	for k, v := range overrides {
+		if len(v) != 7 || v[0] != '#' {
+			continue
+		}
+		switch k {
+		case "background":
+			p.Background = v
+		case "foreground":
+			p.Foreground = v
+		case "subtle":
+			p.Subtle = v
+		case "activeLine":
+			p.ActiveLine = v
+		case "statusBG":
+			p.StatusBG = v
+		case "statusFG":
+			p.StatusFG = v
+		case "popupBG":
+			p.PopupBG = v
+		case "selectionBG":
+			p.SelectionBG = v
+		case "accent":
+			p.Accent = v
+		case "accentFG":
+			p.AccentFG = v
+		case "keyword":
+			p.Keyword = v
+		case "type":
+			p.Type = v
+		case "function":
+			p.Function = v
+		case "string":
+			p.String = v
+		case "number":
+			p.Number = v
+		case "comment":
+			p.Comment = v
+		case "error":
+			p.Error = v
+		case "warning":
+			p.Warning = v
+		}
+	}
+	return p
+}
+
 // Styles holds pre-compiled Lip Gloss styles for a Palette.
 type Styles struct {
 	Palette        Palette

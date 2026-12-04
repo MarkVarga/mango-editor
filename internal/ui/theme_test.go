@@ -70,3 +70,35 @@ func TestWhichKeyListsSelectTheme(t *testing.T) {
 		t.Fatalf("Which-Key popup missing Select theme:\n%s", viewText(m))
 	}
 }
+
+func TestToggleFileTreeVisibilityAndConfigOptions(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"main.go": "package main\n"})
+	m = openFile(t, m, dir, "main.go")
+	if !m.treeVisible || m.treeWidth() == 0 {
+		t.Fatalf("expected file tree visible initially")
+	}
+
+	// Ctrl+K B hides the file tree so editor gets full terminal width.
+	m = press(t, m, "ctrl+k", "B")
+	if m.treeVisible || m.treeWidth() != 0 || m.editorWidth() != m.width {
+		t.Fatalf("expected tree hidden: visible=%v treeW=%d editorW=%d width=%d", m.treeVisible, m.treeWidth(), m.editorWidth(), m.width)
+	}
+
+	// Ctrl+K b while hidden automatically reveals and focuses the tree.
+	m = press(t, m, "ctrl+k", "b")
+	if !m.treeVisible || m.focus != focusTree {
+		t.Fatalf("expected Ctrl+K b to reveal & focus tree: visible=%v focus=%v", m.treeVisible, m.focus)
+	}
+
+	// Ctrl+K B while focused on tree hides it and moves focus to editor.
+	m = press(t, m, "ctrl+k", "B")
+	if m.treeVisible || m.focus != focusEditor {
+		t.Fatalf("expected hide to move focus to editor: visible=%v focus=%v", m.treeVisible, m.focus)
+	}
+
+	// ShowLineNumbers=false shrinks gutter to 2 cells.
+	m.cfg.ShowLineNumbers = false
+	if m.gutterWidth() != 2 {
+		t.Fatalf("gutterWidth = %d, want 2 when ShowLineNumbers=false", m.gutterWidth())
+	}
+}
