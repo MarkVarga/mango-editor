@@ -27,10 +27,11 @@ func (m Model) renderTree(h int) []string {
 	w := m.treeWidth()
 	nodes := m.tree.Visible()
 	out := make([]string, h)
+	blank := treeItemStyle.Render(strings.Repeat(" ", w))
 	for i := range out {
 		idx := m.treeTop + i
 		if idx >= len(nodes) {
-			out[i] = strings.Repeat(" ", w)
+			out[i] = blank
 			continue
 		}
 		n := nodes[idx]
@@ -49,6 +50,8 @@ func (m Model) renderTree(h int) []string {
 			text = treeSelBlurred.Render(text)
 		case n.IsDir:
 			text = treeDirStyle.Render(text)
+		default:
+			text = treeItemStyle.Render(text)
 		}
 		out[i] = text
 	}

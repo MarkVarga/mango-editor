@@ -130,40 +130,61 @@ func (m Model) renderEditor(h int) []string {
 	w := m.editorWidth()
 	out := make([]string, h)
 	if m.buf == nil {
+		blank := editorBgStyle.Render(strings.Repeat(" ", w))
 		for i := range out {
-			out[i] = strings.Repeat(" ", w)
+			out[i] = blank
 		}
-		out[0] = padRight(hintStyle.Render(" Open a file from the tree (Enter). Ctrl+K for shortcuts."), w)
+		hint := hintStyle.Render(" Open a file from the tree (Enter). Ctrl+K for shortcuts.")
+		out[0] = padRightBg(hint, w, editorBgStyle)
 		return out
 	}
 	numW := m.gutterWidth() - 2
 	tw := m.textWidth()
+	blank := editorBgStyle.Render(strings.Repeat(" ", w))
 	for i := range out {
 		ln := m.top + i
 		if ln >= m.buf.LineCount() {
-			out[i] = strings.Repeat(" ", w)
+			out[i] = blank
 			continue
 		}
-		gutter := m.lineMarker(ln) + gutterStyle.Render(fmt.Sprintf("%*d", numW, ln+1)) + " "
+		isCurLine := ln == m.cur.Line && m.focus == focusEditor
+		gStyle := gutterStyle
+		baseStyle := editorBgStyle
+		if isCurLine {
+			gStyle = gutterActiveStyle
+			baseStyle = activeLineStyle
+		}
+		gutter := m.lineMarker(ln, isCurLine) + gStyle.Render(fmt.Sprintf("%*d ", numW, ln+1))
 		var spans []highlight.Span
 		if ln < len(m.spans) {
 			spans = m.spans[ln]
 		}
 		cursorCol := -1
-		if ln == m.cur.Line && m.focus == focusEditor {
+		if isCurLine {
 			cursorCol = m.cur.Col
 		}
 		selFrom, selTo := m.selectionOnLine(ln)
 		line := m.buf.Line(ln)
 		cells := lineCells(line, spans, cursorCol, selFrom, selTo)
 		m.applyFindMatchCells(cells, line, ln)
-		out[i] = gutter + m.renderCells(cells, spans, tw)
+		out[i] = gutter + m.renderCells(cells, spans, tw, baseStyle)
 	}
 	return out
 }
 
+func padRightBg(s string, w int, bg lipgloss.Style) string {
+	n := lipgloss.Width(s)
+	if n > w {
+		return truncate(s, w)
+	}
+	if n == w {
+		return s
+	}
+	return s + bg.Render(strings.Repeat(" ", w-n))
+}
+
 // renderCells draws cells [lft, lft+w) and pads to w, grouping runs of equal style.
-func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
+func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lipgloss.Style) string {
 	var sb strings.Builder
 	var run strings.Builder
 	runSpan, runCursor, runSel, runMatch := -2, false, false, uint8(0)
@@ -171,9 +192,9 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 		if run.Len() == 0 {
 			return
 		}
-		st := lipgloss.NewStyle()
+		st := base
 		if runSpan >= 0 {
-			st = spans[runSpan].Style
+			st = spans[runSpan].Style.Background(base.GetBackground())
 		}
 		if runMatch == 1 {
 			st = st.Background(findMatchBg)
@@ -214,22 +235,37 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int) string {
 		drawn += cw
 	}
 	flush()
-	return sb.String() + strings.Repeat(" ", w-drawn)
+	if drawn < w {
+		sb.WriteString(base.Render(strings.Repeat(" ", w-drawn)))
+	}
+	return sb.String()
 }
 
 // lineMarker is the gutter's first cell: the worst diagnostic on the line.
-func (m Model) lineMarker(line int) string {
+func (m Model) lineMarker(line int, isCurLine bool) string {
 	ds := m.diagnosticsAt(line)
 	if len(ds) == 0 {
-		return " "
+		if isCurLine {
+			return activeLineStyle.Render(" ")
+		}
+		return editorBgStyle.Render(" ")
 	}
 	if ds[0].severity <= lsp.SeverityError {
+		if isCurLine {
+			return lipgloss.NewStyle().Background(activeLineStyle.GetBackground()).Foreground(tabErrorFg).Render("●")
+		}
 		return errorMark
 	}
 	if ds[0].severity == lsp.SeverityWarning {
+		if isCurLine {
+			return lipgloss.NewStyle().Background(activeLineStyle.GetBackground()).Foreground(tabWarnFg).Render("●")
+		}
 		return warnMark
 	}
-	return " "
+	if isCurLine {
+		return activeLineStyle.Render(" ")
+	}
+	return editorBgStyle.Render(" ")
 }
 
 // selectionOnLine returns the selected rune range on line ln, [-1, -1) when

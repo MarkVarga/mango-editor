@@ -124,6 +124,10 @@ var leaderCommands = []leaderCmd{
 	}},
 
 	// Help
+	{key: "t", group: "Help", label: "Select theme", run: func(m *Model) tea.Cmd {
+		m.openThemePicker()
+		return nil
+	}},
 	{key: "?", group: "Help", label: "All shortcuts", run: func(m *Model) tea.Cmd {
 		m.helpOpen = true
 		return nil

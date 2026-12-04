@@ -20,7 +20,7 @@ func TestConfigDefaultLoadSaveAndNormalize(t *testing.T) {
 	}
 
 	// Save custom config and reload.
-	want := Config{TabWidth: 2, FormatOnSave: true}
+	want := Config{Theme: "mango-sunlit-parchment", TabWidth: 2, FormatOnSave: true}
 	if err := SaveTo(dir, want); err != nil {
 		t.Fatal(err)
 	}

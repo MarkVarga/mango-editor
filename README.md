@@ -1,0 +1,150 @@
+<div align="center">
+  <img src="docs/assets/logo.png" alt="Mango Editor Logo" width="180" />
+  <h1>Mango Editor (<code>mg</code>)</h1>
+  <p>
+    <strong>A fast, zero-cgo terminal code editor in Go</strong><br/>
+    Multi-server LSP · Declarative <code>Ctrl+K</code> Which-Key · Crash-safe atomic saves · Custom Dark &amp; Light themes
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
+    <img src="https://img.shields.io/badge/CGO-0%20(Pure%20Go)-8AB17D?style=flat-square" alt="Pure Go" />
+    <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux-F2A65A?style=flat-square" alt="Platforms" />
+    <img src="https://img.shields.io/badge/License-MIT-E07A5F?style=flat-square" alt="MIT License" />
+  </p>
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/palette-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/palette-light.svg" />
+    <img src="docs/assets/palette-dark.svg" alt="Mango Editor Theme Preview" width="760" />
+  </picture>
+</div>
+
+---
+
+## Why Mango?
+
+**Mango (`mg`)** brings modern IDE ergonomics — multi-server LSP intelligence, fuzzy search with live previews, and a discoverable `Ctrl+K` Which-Key command menu — into a single, dependency-free Go binary that launches instantaneously on Linux, macOS, Windows, and even Android/Termux.
+
+---
+
+## Highlights
+
+- **Multi-Server LSP Intelligence**: Run multiple language servers per file (e.g. `typescript-language-server` + `vscode-eslint-language-server` with LSP 3.17 pull diagnostics), automatic Mason server installation, completion + snippet tabstops, hover (`Ctrl+K i`, press twice to focus/scroll), go-to-definition (`Ctrl+K d`) + history (`Alt+←/→`), find references (`Ctrl+K r`), multi-file rename (`Ctrl+K n`), code actions (`Ctrl+K a` + `workspace/applyEdit`), signature help (`Ctrl+K s`), and document formatting (`Ctrl+K =` + optional format-on-save).
+- **Diagnostics Workflow**: Spacemacs-style File Errors transient mode (`Ctrl+K e` → `n`/`p` with a floating hover-style error popup) and a Project Diagnostics palette (`Ctrl+K E`) with live ±2-line code previews.
+- **Editing & Safety**: Custom UTF-8/CRLF text buffer with smart undo/redo & atomic multi-edit groups, auto-indent & pair splitting, multi-line `Tab`/`Shift+Tab`, toggle line comments (`Ctrl+K c`), `Ctrl+X` delete line / cut selection, crash-safe atomic saves (temp file + `Sync` + `Rename`), and external file change detection with overwrite protection.
+- **Navigation & Workspace**: Welcome Screen dashboard with TrueColor Unicode half-block logo and MRU Recent Projects/Files, Quick Open (`Ctrl+K p`, supports `:line`), Project-wide Search (`Ctrl+K /`) with live preview, In-file Find & Replace (`Ctrl+K f` / `Ctrl+K h`), and File Tree operations (`a` new file, `A` new folder, `r`/`F2` rename, `d`/`Del` delete).
+- **Handcrafted Themes (`Ctrl+K t`)**: Instant live-preview switching between **Mango Midnight Dusk (Dark)** (`#19161D`) and **Mango Sunlit Parchment (Light)** (`#F5F2EA`), persisted in `config.json`.
+
+---
+
+## Themes
+
+Press **`Ctrl+K t`** (or **`t`** on the Welcome Screen) to preview and switch themes live:
+
+<details>
+<summary><strong>Mango Midnight Dusk (Dark)</strong> — Low-glare plum charcoal for late-night coding</summary>
+<br/>
+<img src="docs/assets/palette-dark.svg" alt="Mango Midnight Dusk" width="760" />
+</details>
+
+<details>
+<summary><strong>Mango Sunlit Parchment (Light)</strong> — Warm high-contrast paper for daylight coding</summary>
+<br/>
+<img src="docs/assets/palette-light.svg" alt="Mango Sunlit Parchment" width="760" />
+</details>
+
+---
+
+## Installation & Usage
+
+### Build from source
+
+```bash
+git clone https://github.com/MarkVarga/mango-editor.git
+cd mango-editor
+go build -o mg ./cmd/mg
+```
+
+### CLI
+
+```bash
+mg                  # Open the Welcome Screen (Recent Projects & Recent Files)
+mg .                # Open the current directory
+mg path/to/project  # Open a workspace folder
+mg main.go:42       # Open a file directly at line 42
+mg --version        # Print version
+```
+
+---
+
+## Keybindings
+
+All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu (press **`Ctrl+K ?`** anytime for the full cheatsheet):
+
+| Shortcut | Action |
+| :--- | :--- |
+| **`Ctrl+K p`** | Quick Open file (supports `file:line` & `:line`) |
+| **`Ctrl+K /`** | Project-wide Search with live context preview |
+| **`Ctrl+K f` / `h`** | Find / Find & Replace in file |
+| **`Ctrl+K g`** | Go to Line |
+| **`Ctrl+K b`** | Toggle focus between File Tree & Editor |
+| **`Ctrl+K w`** | Close tab |
+| **`Ctrl+K i`** | Hover info (press twice to focus & scroll) |
+| **`Ctrl+K d` / `r`** | Go to Definition / Find References |
+| **`Ctrl+K n` / `a`** | Rename Symbol / Code Actions |
+| **`Ctrl+K s` / `=`** | Signature Help / Format Document |
+| **`Ctrl+K c`** | Toggle Line Comment |
+| **`Ctrl+K e` / `E`** | File Errors transient (`n`/`p`) / Project Diagnostics preview |
+| **`Ctrl+K t`** | Theme Selector (live preview) |
+| **`Ctrl+S` / `Ctrl+Q`** | Save / Quit |
+| **`Ctrl+Z` / `Ctrl+Y`** | Undo / Redo |
+| **`Ctrl+X`** | Cut selection (or delete line when nothing selected) |
+| **`Ctrl+Space`** | Code Completion |
+| **`Alt+←` / `Alt+→`** | Navigate jump history back / forward |
+
+**File Tree (when focused):** `a` New file · `A` New folder · `r` / `F2` Rename · `d` / `Del` Delete
+
+---
+
+## Configuration
+
+Stored at `os.UserConfigDir()/mango/config.json` (e.g. `~/.config/mango/config.json` on Linux, `~/Library/Application Support/mango/config.json` on macOS, `%AppData%\mango\config.json` on Windows; override with `MANGO_CONFIG_DIR`):
+
+```json
+{
+  "theme": "mango-midnight-dusk",
+  "tabWidth": 4,
+  "formatOnSave": false
+}
+```
+
+---
+
+## Architecture
+
+```text
+cmd/mg/                 CLI entrypoint (Welcome Screen, file[:line], --version)
+internal/
+  buffer/               UTF-8/CRLF text buffer, atomic undo/redo, atomic save & disk watcher
+  config/               Cross-platform config.json & MRU state.json persistence
+  filetree/             Lazy directory tree with state-preserving refresh
+  fuzzy/                Fuzzy matcher for Quick Open
+  highlight/            Chroma syntax highlighter with Mango themes & token enrichment
+  install/              Automatic language server installer (Mason registry)
+  lsp/                  JSON-RPC 2.0 stdio LSP client (multi-server, pull diagnostics, applyEdit)
+  mdlite/               Lightweight Markdown renderer for hover popups
+  proc/                 Cross-platform process-tree termination
+  theme/                Mango Midnight Dusk & Sunlit Parchment palettes
+  ui/                   Bubble Tea v2 Elm-architecture TUI
+```
+
+---
+
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the release roadmap toward `v1.0.0`.
+
+## License
+
+[MIT](LICENSE)

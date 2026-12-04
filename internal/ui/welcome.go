@@ -12,6 +12,7 @@ import (
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
+	"mango-editor/internal/theme"
 )
 
 type welcomeItemKind int
@@ -51,6 +52,8 @@ func NewWelcomeModel(cwd, version string) (Model, error) {
 		absCwd = cwd
 	}
 	cfg, _ := config.Load()
+	p, _ := theme.ByName(cfg.Theme)
+	applyTheme(p)
 	st, _ := config.LoadState()
 
 	m := Model{
@@ -167,6 +170,9 @@ func (m *Model) handleWelcomeKey(stroke, text string) tea.Cmd {
 	case stroke == "?" || text == "?":
 		m.helpOpen = true
 		return nil
+	case stroke == "t" || text == "t":
+		m.openThemePicker()
+		return nil
 	case stroke == "up" || stroke == "k" || text == "k":
 		if w.sel > 0 {
 			w.sel--
@@ -220,15 +226,41 @@ func (m *Model) activateWelcomeItem(it welcomeItem) {
 	}
 }
 
-// renderWelcome draws the centered Welcome Screen dashboard.
+// renderWelcome draws the centered Welcome Screen dashboard with the TrueColor
+// Unicode half-block Mango logo.
 func (m Model) renderWelcome() string {
 	w := m.welcome
 	width := max(1, m.width)
 	height := max(1, m.height)
 
-	cardW := min(72, max(20, width-4))
-	var rows []string
+	// Choose side-by-side when wide enough (gives the logo full terminal height
+	// for maximum detail!), or stacked on tall narrow terminals.
+	var logoLines []string
+	var logoW int
+	sideBySide := width >= 76 && height >= 16
+	stacked := !sideBySide && height >= 28 && width >= 34
+	if sideBySide {
+		maxLogoCols := min(68, max(28, width-42))
+		maxLogoRows := min(34, max(14, height-3))
+		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
+		if len(logoLines) == 0 {
+			sideBySide = false
+		}
+	} else if stacked {
+		maxLogoCols := min(56, width-4)
+		maxLogoRows := min(24, max(12, height-16))
+		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
+		if len(logoLines) == 0 {
+			stacked = false
+		}
+	}
 
+	cardW := min(72, max(20, width-4))
+	if sideBySide {
+		cardW = min(56, max(24, width-logoW-8))
+	}
+
+	var rows []string
 	ver := w.version
 	if ver == "" {
 		ver = "dev"
@@ -264,7 +296,6 @@ func (m Model) renderWelcome() string {
 			if sel {
 				hk = "[" + it.hotkey + "]"
 			}
-			// Format: "▶ [1] project-name    ~/projects/project-name"
 			left := prefix + hk + " " + nameCol
 			pathStr := short
 			if !sel {
@@ -276,6 +307,8 @@ func (m Model) renderWelcome() string {
 			line += strings.Repeat(" ", max(0, cardW-ansi.StringWidth(line)))
 			if sel {
 				line = pickSelStyle.Render(line)
+			} else {
+				line = editorBgStyle.Render(line)
 			}
 			rows = append(rows, line)
 		}
@@ -291,26 +324,69 @@ func (m Model) renderWelcome() string {
 		rows = append(rows, "")
 	}
 
-	hints := wkKeyStyle.Render("↑/↓") + " navigate · " +
-		wkKeyStyle.Render("Enter / 1-9") + " open · " +
-		wkKeyStyle.Render(".") + " current folder · " +
-		wkKeyStyle.Render("?") + " shortcuts · " +
+	hints := wkKeyStyle.Render("↑/↓") + " nav · " +
+		wkKeyStyle.Render("1-9") + " open · " +
+		wkKeyStyle.Render(".") + " cwd · " +
+		wkKeyStyle.Render("t") + " theme · " +
+		wkKeyStyle.Render("?") + " help · " +
 		wkKeyStyle.Render("q") + " quit"
 	rows = append(rows, ansi.Truncate(hints, cardW, ""))
 
-	// Center vertically and horizontally inside the terminal.
+	// Combine logo and content rows.
+	var combined []string
+	totalW := cardW
+	switch {
+	case sideBySide:
+		gapStr := editorBgStyle.Render("    ")
+		totalW = logoW + 4 + cardW
+		maxH := max(len(logoLines), len(rows))
+		logoOff := max(0, (maxH-len(logoLines))/2)
+		rowOff := max(0, (maxH-len(rows))/2)
+		emptyLogo := editorBgStyle.Render(strings.Repeat(" ", logoW))
+		emptyCard := editorBgStyle.Render(strings.Repeat(" ", cardW))
+		for i := 0; i < maxH; i++ {
+			left := emptyLogo
+			if li := i - logoOff; li >= 0 && li < len(logoLines) {
+				left = logoLines[li]
+			}
+			right := emptyCard
+			if ri := i - rowOff; ri >= 0 && ri < len(rows) {
+				right = padRightBg(rows[ri], cardW, editorBgStyle)
+			}
+			combined = append(combined, left+gapStr+right)
+		}
+	case stacked:
+		logoPad := editorBgStyle.Render(strings.Repeat(" ", max(0, (cardW-logoW)/2)))
+		for _, l := range logoLines {
+			combined = append(combined, padRightBg(logoPad+l, cardW, editorBgStyle))
+		}
+		combined = append(combined, editorBgStyle.Render(strings.Repeat(" ", cardW)))
+		for _, r := range rows {
+			combined = append(combined, padRightBg(r, cardW, editorBgStyle))
+		}
+	default:
+		for _, r := range rows {
+			combined = append(combined, padRightBg(r, cardW, editorBgStyle))
+		}
+	}
+
+	// Center vertically and horizontally inside the terminal with full background fill.
+	blank := editorBgStyle.Render(strings.Repeat(" ", width))
 	screen := make([]string, height)
 	for i := range screen {
-		screen[i] = strings.Repeat(" ", width)
+		screen[i] = blank
 	}
-	startRow := max(0, (height-len(rows))/2)
-	leftPad := max(0, (width-cardW)/2)
-	padStr := strings.Repeat(" ", leftPad)
-	for i, r := range rows {
+	startRow := max(0, (height-len(combined))/2)
+	leftPad := max(0, (width-totalW)/2)
+	padStr := editorBgStyle.Render(strings.Repeat(" ", leftPad))
+	for i, r := range combined {
 		y := startRow + i
 		if y >= 0 && y < height {
-			screen[y] = padRight(padStr+r, width)
+			screen[y] = padRightBg(padStr+r, width, editorBgStyle)
 		}
+	}
+	if m.themePick != nil {
+		screen = m.overlayThemePicker(screen, width)
 	}
 	if m.helpOpen {
 		screen = m.overlayHelp(screen, width)

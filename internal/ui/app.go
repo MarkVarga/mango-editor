@@ -14,6 +14,7 @@ import (
 	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
 	"mango-editor/internal/lsp"
+	"mango-editor/internal/theme"
 )
 
 type focus int
@@ -83,6 +84,7 @@ type Model struct {
 	diagPop         *diagPopup   // hover-style diagnostic detail popup
 	diagList        *diagPalette // Ctrl+K E project-wide diagnostics modal with preview
 	treeOp          *treeOpModal   // file tree create/rename/delete modal
+	themePick       *themePicker   // Ctrl+K t theme selector modal
 	welcome         *welcomeScreen // home dashboard when launched with no arguments
 	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
@@ -107,6 +109,8 @@ func NewModel(root string) (Model, error) {
 		return Model{}, err
 	}
 	cfg, _ := config.Load()
+	p, _ := theme.ByName(cfg.Theme)
+	applyTheme(p)
 	m := Model{root: tree.Root.Path, tree: tree, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
@@ -237,6 +241,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.diagList != nil {
 			m.diagList = nil
+			return m, nil
+		}
+		if m.themePick != nil {
+			m.setTheme(m.themePick.orig)
+			m.themePick = nil
 			return m, nil
 		}
 		m.diagMode = false
@@ -460,6 +469,7 @@ func (m Model) render() string {
 	editorLines = m.overlaySearch(editorLines, m.editorWidth())
 	editorLines = m.overlayDiagPalette(editorLines, m.editorWidth())
 	editorLines = m.overlayTreeOp(editorLines, m.editorWidth())
+	editorLines = m.overlayThemePicker(editorLines, m.editorWidth())
 	editorLines = m.overlayDiagTransient(editorLines, m.editorWidth())
 	editorLines = m.overlayWhichKey(editorLines, m.editorWidth())
 	editorLines = m.overlayHelp(editorLines, m.editorWidth())

@@ -109,14 +109,16 @@ func TestTabBarDiagnosticColor(t *testing.T) {
 	if len(parts) != 3 {
 		t.Fatalf("bar = %q", bar)
 	}
-	if !strings.Contains(parts[0], "196") || strings.Contains(parts[0], "214") {
-		t.Errorf("error tab not red: %q", parts[0])
+	wantErr := tabStyle.Foreground(tabErrorFg).Render(" a.go ")
+	wantWarn := tabStyle.Foreground(tabWarnFg).Render(" b.go ")
+	if !strings.Contains(parts[0], wantErr) {
+		t.Errorf("error tab not styled with error color: got %q, want substring %q", parts[0], wantErr)
 	}
-	if !strings.Contains(parts[1], "214") || strings.Contains(parts[1], "196") {
-		t.Errorf("warning tab not yellow: %q", parts[1])
+	if !strings.Contains(parts[1], wantWarn) {
+		t.Errorf("warning tab not styled with warning color: got %q, want substring %q", parts[1], wantWarn)
 	}
-	if strings.Contains(parts[2], "196") || strings.Contains(parts[2], "214") {
-		t.Errorf("clean tab colored: %q", parts[2])
+	if strings.Contains(parts[2], "242;100;90") {
+		t.Errorf("clean tab colored with error color: %q", parts[2])
 	}
 }
 

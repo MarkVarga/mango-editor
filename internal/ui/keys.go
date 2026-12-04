@@ -31,6 +31,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.helpOpen = false
 		return m, nil
 	}
+	if m.themePick != nil { // Theme selector modal: works on Welcome Screen and in editor
+		m.handleThemePickerKey(stroke)
+		return m, nil
+	}
 	if m.welcome != nil { // Welcome Screen takes all keys until a workspace is opened
 		return m, m.handleWelcomeKey(stroke, k.Text)
 	}
