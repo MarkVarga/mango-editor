@@ -233,9 +233,27 @@ func (m Model) renderWelcome() string {
 	width := max(1, m.width)
 	height := max(1, m.height)
 
-	logoLines, logoW := renderHalfBlockLogo(activeTheme.Background)
-	sideBySide := len(logoLines) > 0 && width >= 76 && height >= 18 && height < 32
-	stacked := len(logoLines) > 0 && !sideBySide && height >= 28 && width >= logoW+4
+	// Choose side-by-side when wide enough (gives the logo full terminal height
+	// for maximum detail!), or stacked on tall narrow terminals.
+	var logoLines []string
+	var logoW int
+	sideBySide := width >= 76 && height >= 16
+	stacked := !sideBySide && height >= 28 && width >= 34
+	if sideBySide {
+		maxLogoCols := min(56, max(24, (width-42)))
+		maxLogoRows := min(28, max(12, height-4))
+		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
+		if len(logoLines) == 0 {
+			sideBySide = false
+		}
+	} else if stacked {
+		maxLogoCols := min(48, width-6)
+		maxLogoRows := min(20, max(10, height-18))
+		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
+		if len(logoLines) == 0 {
+			stacked = false
+		}
+	}
 
 	cardW := min(72, max(20, width-4))
 	if sideBySide {
