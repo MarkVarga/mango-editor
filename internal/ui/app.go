@@ -474,14 +474,21 @@ func (m Model) bodyHeight() int { return max(1, m.height-1) } // 1 = status bar
 
 func (m Model) editorHeight() int {
 	h := m.bodyHeight()
-	if m.split == splitHorizontal {
-		th, bh := m.splitPaneHeights(h)
-		if bh > 0 {
-			if m.activePane == 0 {
-				return max(1, th-1)
-			}
-			return max(1, bh-1)
+	if m.split != splitNone {
+		paneH := h
+		if len(m.tabs) > 1 && h >= 4 {
+			paneH = h - 1
 		}
+		if m.split == splitHorizontal {
+			th, bh := m.splitPaneHeights(paneH)
+			if bh > 0 {
+				if m.activePane == 0 {
+					return max(1, th-1)
+				}
+				return max(1, bh-1)
+			}
+		}
+		return max(1, paneH-1)
 	}
 	if len(m.tabs) > 0 {
 		return max(1, h-1)

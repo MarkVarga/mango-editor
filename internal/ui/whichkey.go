@@ -86,6 +86,14 @@ var leaderCommands = []leaderCmd{
 		}
 		return m.closeTab(m.active)
 	}},
+	{key: "]", group: "Files & Search", label: "Next tab", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.nextTab(1)
+		return nil
+	}},
+	{key: "[", group: "Files & Search", label: "Previous tab", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.nextTab(-1)
+		return nil
+	}},
 
 	// Code / LSP
 	{key: "i", group: "Code / LSP", label: "Hover info (2× focus)", needsFile: true, run: func(m *Model) tea.Cmd {
@@ -146,7 +154,7 @@ var leaderCommands = []leaderCmd{
 		m.splitOpen(splitHorizontal)
 		return nil
 	}},
-	{key: "o", group: "Splits", label: "Switch split pane", run: func(m *Model) tea.Cmd {
+	{key: "o", group: "Splits", label: "Switch pane (or ←/→/↑/↓)", run: func(m *Model) tea.Cmd {
 		m.switchSplitPane()
 		return nil
 	}},
@@ -177,6 +185,55 @@ func (m *Model) chordKey(stroke, text string) (cmd tea.Cmd, handled bool) {
 	m.chordArmed = false
 	if stroke == "esc" {
 		m.status = ""
+		return nil, true
+	}
+	// Directional split pane navigation & universal tab switching after Ctrl+K.
+	switch stroke {
+	case "left":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitVertical {
+			m.focusSplitPane(0)
+		} else {
+			m.switchSplitPane()
+		}
+		return nil, true
+	case "right":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitVertical {
+			m.focusSplitPane(1)
+		} else {
+			m.switchSplitPane()
+		}
+		return nil, true
+	case "up":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitHorizontal {
+			m.focusSplitPane(0)
+		} else {
+			m.switchSplitPane()
+		}
+		return nil, true
+	case "down":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitHorizontal {
+			m.focusSplitPane(1)
+		} else {
+			m.switchSplitPane()
+		}
+		return nil, true
+	case "tab":
+		m.status = ""
+		m.hover = nil
+		m.nextTab(1)
+		return nil, true
+	case "shift+tab":
+		m.status = ""
+		m.hover = nil
+		m.nextTab(-1)
 		return nil, true
 	}
 	matchKey := stroke

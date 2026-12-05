@@ -65,6 +65,18 @@ func (m *Model) switchSplitPane() {
 	m.focus = focusEditor
 }
 
+// focusSplitPane switches focus to pane target (0 = left/top, 1 = right/bottom)
+// if a split is active and target differs from activePane.
+func (m *Model) focusSplitPane(target int) {
+	if m.split == splitNone {
+		m.status = "no split open"
+		return
+	}
+	if target != m.activePane {
+		m.switchSplitPane()
+	}
+}
+
 func (m *Model) closeSplitPane() {
 	if m.split == splitNone {
 		m.status = "no split open"
@@ -210,29 +222,41 @@ func (m Model) renderActivePane(w, h int) []string {
 // renderEditorArea renders either a single pane (with tab bar) or a vertical /
 // horizontal 2-pane split, always returning h lines each totalW cells wide.
 func (m Model) renderEditorArea(h, totalW int) []string {
+	showTabs := len(m.tabs) > 1 && h >= 4
 	switch m.split {
 	case splitVertical:
 		leftW, rightW := m.splitPaneWidths(totalW)
 		if rightW == 0 {
 			break
 		}
+		paneH := h
+		var out []string
+		if showTabs {
+			out = append(out, m.renderTabBar(totalW))
+			paneH = h - 1
+		}
 		var leftLines, rightLines []string
 		if m.activePane == 0 {
-			leftLines = m.renderActivePane(leftW, h)
-			rightLines = m.renderInactivePane(rightW, h)
+			leftLines = m.renderActivePane(leftW, paneH)
+			rightLines = m.renderInactivePane(rightW, paneH)
 		} else {
-			leftLines = m.renderInactivePane(leftW, h)
-			rightLines = m.renderActivePane(rightW, h)
+			leftLines = m.renderInactivePane(leftW, paneH)
+			rightLines = m.renderActivePane(rightW, paneH)
 		}
 		sep := separatorStyle.Render("│")
-		out := make([]string, h)
-		for i := 0; i < h; i++ {
-			out[i] = padRightBg(leftLines[i], leftW, editorBgStyle) + sep + padRightBg(rightLines[i], rightW, editorBgStyle)
+		for i := 0; i < paneH; i++ {
+			out = append(out, padRightBg(leftLines[i], leftW, editorBgStyle)+sep+padRightBg(rightLines[i], rightW, editorBgStyle))
 		}
 		return out
 
 	case splitHorizontal:
-		topH, botH := m.splitPaneHeights(h)
+		paneH := h
+		var out []string
+		if showTabs {
+			out = append(out, m.renderTabBar(totalW))
+			paneH = h - 1
+		}
+		topH, botH := m.splitPaneHeights(paneH)
 		if botH == 0 {
 			break
 		}
@@ -245,7 +269,6 @@ func (m Model) renderEditorArea(h, totalW int) []string {
 			botLines = m.renderActivePane(totalW, botH)
 		}
 		div := separatorStyle.Render(strings.Repeat("─", totalW))
-		out := make([]string, 0, h)
 		out = append(out, topLines...)
 		out = append(out, div)
 		out = append(out, botLines...)

@@ -101,3 +101,42 @@ func TestFileTreeQuestionMarkIndicatorAndWhichKey(t *testing.T) {
 		t.Fatalf("Which-Key in tree missing tree shortcuts or split commands:\n%s", v)
 	}
 }
+
+func TestSplitDirectionalKeysAndLeaderTabSwitch(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"a.go": "package a\n",
+		"b.go": "package b\n",
+	})
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	m = openFile(t, m, dir, "a.go")
+	m = openFile(t, m, dir, "b.go")
+
+	// Ctrl+K [ and Ctrl+K ] switch tabs reliably in every terminal.
+	m = press(t, m, "ctrl+k", "[")
+	if !strings.HasSuffix(m.buf.Path, "a.go") {
+		t.Fatalf("Ctrl+K [: got %q, want a.go", m.buf.Path)
+	}
+	m = press(t, m, "ctrl+k", "]")
+	if !strings.HasSuffix(m.buf.Path, "b.go") {
+		t.Fatalf("Ctrl+K ]: got %q, want b.go", m.buf.Path)
+	}
+
+	// Vertical split: Ctrl+K left -> pane 0, Ctrl+K right -> pane 1.
+	m = press(t, m, "ctrl+k", "v")
+	if m.activePane != 1 {
+		t.Fatalf("expected pane 1 after split, got %d", m.activePane)
+	}
+	m = press(t, m, "ctrl+k", "left")
+	if m.activePane != 0 {
+		t.Fatalf("Ctrl+K left: pane=%d, want 0", m.activePane)
+	}
+	// Pressing Ctrl+K left again stays on pane 0.
+	m = press(t, m, "ctrl+k", "left")
+	if m.activePane != 0 {
+		t.Fatalf("2nd Ctrl+K left: pane=%d, want 0", m.activePane)
+	}
+	m = press(t, m, "ctrl+k", "right")
+	if m.activePane != 1 {
+		t.Fatalf("Ctrl+K right: pane=%d, want 1", m.activePane)
+	}
+}
