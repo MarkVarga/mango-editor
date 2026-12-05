@@ -52,6 +52,7 @@ func (m *Model) activate(i int) {
 		m.diagMode = false
 		m.diagPop = nil
 		m.diagList = nil
+		m.jump = nil
 		m.endSignature()
 	}
 	m.active, m.tab = i, m.tabs[i]

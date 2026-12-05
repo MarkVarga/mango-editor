@@ -91,6 +91,7 @@ type Model struct {
 	treeHelp        bool           // ? file tree shortcuts Which-Key popup
 	themePick       *themePicker   // Ctrl+K t theme selector modal
 	tabPick         *tabPicker     // Ctrl+K Tab open tabs switcher modal
+	jump            *jumpSession   // Ctrl+K j Jump/Select word mode
 	welcome         *welcomeScreen // home dashboard when launched with no arguments
 	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
@@ -260,6 +261,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.tabPick != nil {
 			m.tabPick = nil
+			return m, nil
+		}
+		if m.jump != nil {
+			m.jump = nil
+			m.status = ""
 			return m, nil
 		}
 		m.diagMode = false

@@ -50,6 +50,10 @@ var leaderCommands = []leaderCmd{
 		m.openGoToLine()
 		return nil
 	}},
+	{key: "j", group: "Files & Search", label: "Jump / Select word", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.startJumpMode()
+		return nil
+	}},
 	{key: "b", group: "Files & Search", label: "Focus file tree", run: func(m *Model) tea.Cmd {
 		if !m.treeVisible {
 			m.treeVisible = true
