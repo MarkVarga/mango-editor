@@ -84,6 +84,7 @@ func (m *Model) closeTab(i int) tea.Cmd {
 	}
 	m.closeLSP(m.tabs[i])
 	m.tabs = append(m.tabs[:i], m.tabs[i+1:]...)
+	m.onTabClosedSplit(i)
 	if len(m.tabs) == 0 {
 		m.activate(-1)
 	} else {

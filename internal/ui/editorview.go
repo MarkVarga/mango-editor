@@ -130,7 +130,10 @@ func lineCells(line []rune, spans []highlight.Span, cursorCol, selFrom, selTo in
 
 // renderEditor returns exactly h lines, each editorWidth() cells wide.
 func (m Model) renderEditor(h int) []string {
-	w := m.editorWidth()
+	return m.renderEditorWithWidth(h, m.editorWidth())
+}
+
+func (m Model) renderEditorWithWidth(h, w int) []string {
 	out := make([]string, h)
 	if m.buf == nil {
 		blank := editorBgStyle.Render(strings.Repeat(" ", w))
@@ -142,7 +145,7 @@ func (m Model) renderEditor(h int) []string {
 		return out
 	}
 	numW := m.gutterWidth() - 2
-	tw := m.textWidth()
+	tw := max(1, w-m.gutterWidth())
 	blank := editorBgStyle.Render(strings.Repeat(" ", w))
 	for i := range out {
 		ln := m.top + i

@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" role="img" aria-label="Mango Editor Full IDE Preview — Mango Midnight Dusk Dark Theme">
+  <defs>
+    <style>
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    </style>
+  </defs>
+  <!-- Outer terminal frame -->
+  <rect width="1120" height="640" rx="14" fill="#19161D" stroke="#4A4352" stroke-width="1.5"/>
+  <!-- Title bar -->
+  <rect x="1" y="1" width="1118" height="34" rx="13" fill="#231E29"/>
+  <rect x="1" y="22" width="1118" height="13" fill="#231E29"/>
+  <line x1="1" y1="35" x2="1119" y2="35" stroke="#4A4352" stroke-width="1"/>
+  <circle cx="22" cy="18" r="5.5" fill="#F2645A"/>
+  <circle cx="40" cy="18" r="5.5" fill="#F2A65A"/>
+  <circle cx="58" cy="18" r="5.5" fill="#8AB17D"/>
+  <text x="560" y="22" text-anchor="middle" fill="#D6CFC7" class="mono" font-size="12" font-weight="600">mg ~/projects/mango-editor — Mango Midnight Dusk</text>
+
+  <!-- Left File Tree Sidebar (x: 1..218) -->
+  <rect x="1" y="36" width="218" height="574" fill="#19161D"/>
+  <line x1="219" y1="36" x2="219" y2="610" stroke="#4A4352" stroke-width="1"/>
+  <g class="mono" font-size="12.5">
+    <text x="14" y="60" fill="#72C1D6">▾ cmd</text>
+    <text x="28" y="82" fill="#72C1D6">▾ mg</text>
+    <text x="42" y="104" fill="#EDE6DC">  main.go</text>
+    <text x="14" y="126" fill="#72C1D6">▾ internal</text>
+    <text x="28" y="148" fill="#72C1D6">▸ buffer</text>
+    <text x="28" y="170" fill="#72C1D6">▸ config</text>
+    <text x="28" y="192" fill="#72C1D6">▸ filetree</text>
+    <text x="28" y="214" fill="#72C1D6">▸ highlight</text>
+    <text x="28" y="236" fill="#72C1D6">▾ lsp</text>
+    <text x="42" y="258" fill="#EDE6DC">  client.go</text>
+    <text x="42" y="280" fill="#EDE6DC">  formatting.go</text>
+    <text x="28" y="302" fill="#72C1D6">▸ theme</text>
+    <text x="28" y="324" fill="#72C1D6">▾ ui</text>
+    <!-- Active file in tree -->
+    <rect x="4" y="332" width="212" height="22" rx="4" fill="#26202D"/>
+    <text x="42" y="347" fill="#EDE6DC" font-weight="bold">  app.go</text>
+    <text x="42" y="369" fill="#EDE6DC">  diagnostics.go</text>
+    <text x="42" y="391" fill="#EDE6DC">  editing.go</text>
+    <text x="42" y="413" fill="#EDE6DC">  split.go</text>
+    <text x="42" y="435" fill="#EDE6DC">  welcome.go</text>
+    <text x="42" y="457" fill="#EDE6DC">  whichkey.go</text>
+    <text x="14" y="479" fill="#EDE6DC">  go.mod</text>
+    <text x="14" y="501" fill="#EDE6DC">  README.md</text>
+    <!-- Tree ? hint -->
+    <text x="14" y="598"><tspan fill="#F2A65A" font-weight="bold">?</tspan><tspan fill="#4A4352"> shortcuts</tspan></text>
+  </g>
+
+  <!-- Split Pane Headers (y: 36..62) -->
+  <!-- Left Active Pane (x: 220..668) -->
+  <rect x="220" y="36" width="448" height="26" fill="#282330"/>
+  <text x="232" y="53" fill="#F2A65A" class="mono" font-size="12" font-weight="bold">▶ internal/ui/app.go</text>
+  <!-- Split Vertical Divider -->
+  <line x1="669" y1="36" x2="669" y2="610" stroke="#4A4352" stroke-width="1"/>
+  <!-- Right Inactive Pane (x: 670..1119) -->
+  <rect x="670" y="36" width="449" height="26" fill="#19161D"/>
+  <text x="682" y="53" fill="#8F8A7E" class="mono" font-size="12">  internal/lsp/formatting.go</text>
+  <line x1="220" y1="62" x2="1119" y2="62" stroke="#4A4352" stroke-width="1"/>
+
+  <!-- Left Pane Code (app.go) -->
+  <g class="mono" font-size="12.5">
+    <!-- Active cursor line highlight on line 39 -->
+    <rect x="220" y="218" width="448" height="22" fill="#26202D"/>
+
+    <text x="236" y="84" fill="#4A4352">33</text>
+    <text x="264" y="84"><tspan fill="#8AB17D" font-style="italic">// Update syncs buffer edits to all LSP servers.</tspan></text>
+
+    <text x="236" y="106" fill="#4A4352">34</text>
+    <text x="264" y="106"><tspan fill="#E07A5F" font-weight="bold">func</tspan><tspan fill="#D6CFC7"> (</tspan><tspan fill="#EDE6DC">m </tspan><tspan fill="#72C1D6">Model</tspan><tspan fill="#D6CFC7">) </tspan><tspan fill="#E8B885">Update</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#EDE6DC">msg tea.</tspan><tspan fill="#72C1D6">Msg</tspan><tspan fill="#D6CFC7">) (</tspan><tspan fill="#EDE6DC">tea.</tspan><tspan fill="#72C1D6">Model</tspan><tspan fill="#D6CFC7">, </tspan><tspan fill="#EDE6DC">tea.</tspan><tspan fill="#72C1D6">Cmd</tspan><tspan fill="#D6CFC7">) {</tspan></text>
+
+    <text x="236" y="128" fill="#4A4352">35</text>
+    <text x="264" y="128"><tspan fill="#EDE6DC">  next, cmd </tspan><tspan fill="#E07A5F">:=</tspan><tspan fill="#EDE6DC"> m.</tspan><tspan fill="#E8B885">update</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#EDE6DC">msg</tspan><tspan fill="#D6CFC7">)</tspan></text>
+
+    <text x="236" y="150" fill="#4A4352">36</text>
+    <text x="264" y="150"><tspan fill="#EDE6DC">  m </tspan><tspan fill="#E07A5F">=</tspan><tspan fill="#EDE6DC"> next.</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#72C1D6">Model</tspan><tspan fill="#D6CFC7">)</tspan></text>
+
+    <text x="236" y="172" fill="#4A4352">37</text>
+    <text x="264" y="172"><tspan fill="#E07A5F" font-weight="bold">  if</tspan><tspan fill="#EDE6DC"> m.</tspan><tspan fill="#E8B885">welcome</tspan><tspan fill="#E07A5F"> !=</tspan><tspan fill="#D49A6A"> nil</tspan><tspan fill="#D6CFC7"> {</tspan></text>
+
+    <text x="236" y="194" fill="#4A4352">38</text>
+    <text x="264" y="194"><tspan fill="#E07A5F" font-weight="bold">    return</tspan><tspan fill="#EDE6DC"> m, cmd</tspan></text>
+
+    <!-- Line 39: active line + diagnostic marker -->
+    <text x="225" y="233" fill="#F2645A">●</text>
+    <text x="236" y="233" fill="#F2A65A" font-weight="bold">39</text>
+    <text x="264" y="233"><tspan fill="#D6CFC7">  }</tspan><tspan fill="#EDE6DC">  m.</tspan><tspan fill="#E8B885">validateCompletion</tspan><tspan fill="#D6CFC7">()</tspan></text>
+    <!-- Cursor block -->
+    <rect x="442" y="220" width="8" height="17" fill="#F2A65A"/>
+
+    <text x="236" y="255" fill="#4A4352">40</text>
+    <text x="264" y="255"><tspan fill="#E07A5F" font-weight="bold">  if</tspan><tspan fill="#EDE6DC"> sync </tspan><tspan fill="#E07A5F">:=</tspan><tspan fill="#EDE6DC"> m.</tspan><tspan fill="#E8B885">syncLSP</tspan><tspan fill="#D6CFC7">(); </tspan><tspan fill="#EDE6DC">sync </tspan><tspan fill="#E07A5F">!=</tspan><tspan fill="#D49A6A"> nil</tspan><tspan fill="#D6CFC7"> {</tspan></text>
+
+    <text x="236" y="277" fill="#4A4352">41</text>
+    <text x="264" y="277"><tspan fill="#EDE6DC">    cmd </tspan><tspan fill="#E07A5F">=</tspan><tspan fill="#EDE6DC"> tea.</tspan><tspan fill="#E8B885">Batch</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#EDE6DC">cmd, sync</tspan><tspan fill="#D6CFC7">)</tspan></text>
+
+    <text x="236" y="299" fill="#4A4352">42</text>
+    <text x="264" y="299"><tspan fill="#D6CFC7">  }</tspan></text>
+
+    <text x="236" y="321" fill="#4A4352">43</text>
+    <text x="264" y="321"><tspan fill="#E07A5F" font-weight="bold">  return</tspan><tspan fill="#EDE6DC"> m, cmd</tspan></text>
+
+    <text x="236" y="343" fill="#4A4352">44</text>
+    <text x="264" y="343" fill="#D6CFC7">}</text>
+  </g>
+
+  <!-- Floating Hover Popup over Left Pane -->
+  <g transform="translate(268, 246)">
+    <rect width="380" height="84" rx="7" fill="#231E29" stroke="#F2A65A" stroke-width="1.2"/>
+    <text x="12" y="20" class="mono" font-size="11.5"><tspan fill="#E07A5F" font-weight="bold">func</tspan><tspan fill="#D6CFC7"> (</tspan><tspan fill="#EDE6DC">m *</tspan><tspan fill="#72C1D6">Model</tspan><tspan fill="#D6CFC7">) </tspan><tspan fill="#E8B885">validateCompletion</tspan><tspan fill="#D6CFC7">()</tspan></text>
+    <line x1="10" y1="30" x2="370" y2="30" stroke="#4A4352" stroke-width="1"/>
+    <text x="12" y="48" fill="#D6CFC7" class="mono" font-size="11.5">Drops stale LSP completion popups whenever the</text>
+    <text x="12" y="65" fill="#D6CFC7" class="mono" font-size="11.5">active tab, version, or cursor moves away.</text>
+    <text x="255" y="79" fill="#4A4352" class="mono" font-size="10">Ctrl+K i to scroll</text>
+  </g>
+
+  <!-- Right Pane Code (formatting.go) -->
+  <g class="mono" font-size="12.5">
+    <text x="684" y="84" fill="#4A4352"> 1</text>
+    <text x="712" y="84"><tspan fill="#E07A5F" font-weight="bold">package</tspan><tspan fill="#EDE6DC"> lsp</tspan></text>
+
+    <text x="684" y="106" fill="#4A4352"> 2</text>
+
+    <text x="684" y="128" fill="#4A4352"> 3</text>
+    <text x="712" y="128"><tspan fill="#E07A5F" font-weight="bold">type</tspan><tspan fill="#72C1D6"> FormattingOptions</tspan><tspan fill="#E07A5F" font-weight="bold"> struct</tspan><tspan fill="#D6CFC7"> {</tspan></text>
+
+    <text x="684" y="150" fill="#4A4352"> 4</text>
+    <text x="712" y="150"><tspan fill="#EDE6DC">  TabSize      </tspan><tspan fill="#72C1D6">int</tspan><tspan fill="#F2A65A">  `json:"tabSize"`</tspan></text>
+
+    <text x="684" y="172" fill="#4A4352"> 5</text>
+    <text x="712" y="172"><tspan fill="#EDE6DC">  InsertSpaces </tspan><tspan fill="#72C1D6">bool</tspan><tspan fill="#F2A65A"> `json:"insertSpaces"`</tspan></text>
+
+    <text x="684" y="194" fill="#4A4352"> 6</text>
+    <text x="712" y="194" fill="#D6CFC7">}</text>
+
+    <text x="684" y="216" fill="#4A4352"> 7</text>
+
+    <text x="684" y="238" fill="#4A4352"> 8</text>
+    <text x="712" y="238"><tspan fill="#8AB17D" font-style="italic">// Format requests whole-document edits.</tspan></text>
+
+    <text x="684" y="260" fill="#4A4352"> 9</text>
+    <text x="712" y="260"><tspan fill="#E07A5F" font-weight="bold">func</tspan><tspan fill="#D6CFC7"> (</tspan><tspan fill="#EDE6DC">c *</tspan><tspan fill="#72C1D6">Client</tspan><tspan fill="#D6CFC7">) </tspan><tspan fill="#E8B885">Format</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#EDE6DC">ctx context.</tspan><tspan fill="#72C1D6">Context</tspan><tspan fill="#D6CFC7">, </tspan><tspan fill="#EDE6DC">path </tspan><tspan fill="#72C1D6">string</tspan><tspan fill="#D6CFC7">) {</tspan></text>
+
+    <text x="684" y="282" fill="#4A4352">10</text>
+    <text x="712" y="282"><tspan fill="#EDE6DC">  raw, err </tspan><tspan fill="#E07A5F">:=</tspan><tspan fill="#EDE6DC"> c.</tspan><tspan fill="#E8B885">request</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#EDE6DC">ctx, </tspan><tspan fill="#F2A65A">"textDocument/formatting"</tspan><tspan fill="#D6CFC7">)</tspan></text>
+
+    <text x="684" y="304" fill="#4A4352">11</text>
+    <text x="712" y="304"><tspan fill="#E07A5F" font-weight="bold">  if</tspan><tspan fill="#EDE6DC"> err </tspan><tspan fill="#E07A5F">!=</tspan><tspan fill="#D49A6A"> nil</tspan><tspan fill="#D6CFC7"> { </tspan><tspan fill="#E07A5F" font-weight="bold">return</tspan><tspan fill="#D49A6A"> nil</tspan><tspan fill="#EDE6DC">, err </tspan><tspan fill="#D6CFC7">}</tspan></text>
+
+    <text x="684" y="326" fill="#4A4352">12</text>
+    <text x="712" y="326"><tspan fill="#E07A5F" font-weight="bold">  return</tspan><tspan fill="#E8B885"> parseFormatEdits</tspan><tspan fill="#D6CFC7">(</tspan><tspan fill="#EDE6DC">raw</tspan><tspan fill="#D6CFC7">)</tspan></text>
+
+    <text x="684" y="348" fill="#4A4352">13</text>
+    <text x="712" y="348" fill="#D6CFC7">}</text>
+  </g>
+
+  <!-- Bottom Which-Key Panel (Ctrl+K) -->
+  <g transform="translate(226, 434)">
+    <rect width="886" height="168" rx="8" fill="#231E29" stroke="#4A4352" stroke-width="1.2"/>
+    <text x="14" y="20" fill="#D6CFC7" class="mono" font-size="11.5" font-weight="bold">Ctrl+K — Which-Key</text>
+    <line x1="1" y1="28" x2="885" y2="28" stroke="#4A4352" stroke-width="1"/>
+    <g class="mono" font-size="12">
+      <!-- Column 1: Files & Search -->
+      <text x="16" y="48" fill="#72C1D6" font-weight="bold">Files &amp; Search</text>
+      <text x="16" y="68"><tspan fill="#F2A65A" font-weight="bold">p</tspan><tspan fill="#EDE6DC">  Quick Open file</tspan></text>
+      <text x="16" y="88"><tspan fill="#F2A65A" font-weight="bold">/</tspan><tspan fill="#EDE6DC">  Search in project</tspan></text>
+      <text x="16" y="108"><tspan fill="#F2A65A" font-weight="bold">f</tspan><tspan fill="#EDE6DC">  Find / </tspan><tspan fill="#F2A65A" font-weight="bold">h</tspan><tspan fill="#EDE6DC"> Replace</tspan></text>
+      <text x="16" y="128"><tspan fill="#F2A65A" font-weight="bold">b</tspan><tspan fill="#EDE6DC">  Focus tree / </tspan><tspan fill="#F2A65A" font-weight="bold">B</tspan><tspan fill="#EDE6DC"> Hide</tspan></text>
+
+      <!-- Column 2: Code / LSP -->
+      <text x="300" y="48" fill="#72C1D6" font-weight="bold">Code / LSP</text>
+      <text x="300" y="68"><tspan fill="#F2A65A" font-weight="bold">i</tspan><tspan fill="#EDE6DC">  Hover info (2× focus)</tspan></text>
+      <text x="300" y="88"><tspan fill="#F2A65A" font-weight="bold">d</tspan><tspan fill="#EDE6DC">  Definition / </tspan><tspan fill="#F2A65A" font-weight="bold">r</tspan><tspan fill="#EDE6DC"> References</tspan></text>
+      <text x="300" y="108"><tspan fill="#F2A65A" font-weight="bold">n</tspan><tspan fill="#EDE6DC">  Rename / </tspan><tspan fill="#F2A65A" font-weight="bold">a</tspan><tspan fill="#EDE6DC"> Code Actions</tspan></text>
+      <text x="300" y="128"><tspan fill="#F2A65A" font-weight="bold">=</tspan><tspan fill="#EDE6DC">  Format / </tspan><tspan fill="#F2A65A" font-weight="bold">e</tspan><tspan fill="#EDE6DC"> Errors / </tspan><tspan fill="#F2A65A" font-weight="bold">E</tspan><tspan fill="#EDE6DC"> Project</tspan></text>
+
+      <!-- Column 3: Splits & Theme -->
+      <text x="626" y="48" fill="#72C1D6" font-weight="bold">Splits &amp; Appearance</text>
+      <text x="626" y="68"><tspan fill="#F2A65A" font-weight="bold">v</tspan><tspan fill="#EDE6DC">  Split vertical</tspan></text>
+      <text x="626" y="88"><tspan fill="#F2A65A" font-weight="bold">-</tspan><tspan fill="#EDE6DC">  Split horizontal</tspan></text>
+      <text x="626" y="108"><tspan fill="#F2A65A" font-weight="bold">o</tspan><tspan fill="#EDE6DC">  Switch pane / </tspan><tspan fill="#F2A65A" font-weight="bold">x</tspan><tspan fill="#EDE6DC"> Close</tspan></text>
+      <text x="626" y="128"><tspan fill="#F2A65A" font-weight="bold">t</tspan><tspan fill="#EDE6DC">  Select theme / </tspan><tspan fill="#F2A65A" font-weight="bold">?</tspan><tspan fill="#EDE6DC"> All keys</tspan></text>
+    </g>
+    <text x="14" y="156" fill="#4A4352" class="mono" font-size="11">Press a key · Esc cancel</text>
+  </g>
+
+  <!-- Bottom Status Bar -->
+  <rect x="1" y="610" width="1118" height="29" rx="12" fill="#282330"/>
+  <rect x="1" y="610" width="1118" height="14" fill="#282330"/>
+  <rect x="10" y="615" width="38" height="18" rx="4" fill="#F2A65A"/>
+  <text x="20" y="628" fill="#19161D" class="mono" font-size="11.5" font-weight="bold">mg</text>
+  <text x="58" y="628" fill="#D6CFC7" class="mono" font-size="12">internal/ui/app.go  Ln 39, Col 24</text>
+  <text x="930" y="628" fill="#8AB17D" class="mono" font-size="12">gopls: ready · eslint: ready</text>
+</svg>

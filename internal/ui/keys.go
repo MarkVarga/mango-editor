@@ -31,6 +31,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.helpOpen = false
 		return m, nil
 	}
+	if m.treeHelp { // file tree shortcuts popup: any key closes it
+		m.treeHelp = false
+		return m, nil
+	}
 	if m.themePick != nil { // Theme selector modal: works on Welcome Screen and in editor
 		m.handleThemePickerKey(stroke)
 		return m, nil
@@ -40,6 +44,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.treeOp != nil { // File tree create/rename/delete modal: takes every key
 		return m, m.handleTreeOpKey(stroke, k.Text)
+	}
+	if m.tabPick != nil { // Open tabs switcher modal: takes every key
+		m.handleTabPickerKey(stroke, k.Text)
+		return m, nil
 	}
 	if m.diagList != nil { // Project diagnostics palette is modal: takes every key
 		m.handleDiagPaletteKey(stroke)
@@ -210,6 +218,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) treeKey(stroke, text string) {
 	switch {
+	case stroke == "?" || text == "?":
+		m.treeHelp = true
+		return
 	case stroke == "a" || text == "a":
 		m.openTreeNew(false)
 		return

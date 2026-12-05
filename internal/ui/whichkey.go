@@ -78,6 +78,10 @@ var leaderCommands = []leaderCmd{
 		m.scrollToCursor()
 		return nil
 	}},
+	{key: "tab", group: "Files & Search", label: "Open tabs list", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.openTabPicker()
+		return nil
+	}},
 	{key: "w", group: "Files & Search", label: "Close tab", needsFile: true, run: func(m *Model) tea.Cmd {
 		if m.buf.Dirty {
 			m.closeArmed = true
@@ -85,6 +89,14 @@ var leaderCommands = []leaderCmd{
 			return nil
 		}
 		return m.closeTab(m.active)
+	}},
+	{key: "]", group: "Files & Search", label: "Next tab", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.nextTab(1)
+		return nil
+	}},
+	{key: "[", group: "Files & Search", label: "Previous tab", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.nextTab(-1)
+		return nil
 	}},
 
 	// Code / LSP
@@ -137,6 +149,24 @@ var leaderCommands = []leaderCmd{
 		return nil
 	}},
 
+	// Splits / Window
+	{key: "v", group: "Splits", label: "Split vertical", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.splitOpen(splitVertical)
+		return nil
+	}},
+	{key: "-", group: "Splits", label: "Split horizontal", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.splitOpen(splitHorizontal)
+		return nil
+	}},
+	{key: "o", group: "Splits", label: "Switch pane (or ←/→/↑/↓)", run: func(m *Model) tea.Cmd {
+		m.switchSplitPane()
+		return nil
+	}},
+	{key: "x", group: "Splits", label: "Close split pane", run: func(m *Model) tea.Cmd {
+		m.closeSplitPane()
+		return nil
+	}},
+
 	// Help
 	{key: "t", group: "Help", label: "Select theme", run: func(m *Model) tea.Cmd {
 		m.openThemePicker()
@@ -159,6 +189,45 @@ func (m *Model) chordKey(stroke, text string) (cmd tea.Cmd, handled bool) {
 	m.chordArmed = false
 	if stroke == "esc" {
 		m.status = ""
+		return nil, true
+	}
+	// Directional split pane navigation & universal tab switching after Ctrl+K.
+	switch stroke {
+	case "left":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitVertical {
+			m.focusSplitPane(0)
+		} else {
+			m.switchSplitPane()
+		}
+		return nil, true
+	case "right":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitVertical {
+			m.focusSplitPane(1)
+		} else {
+			m.switchSplitPane()
+		}
+		return nil, true
+	case "up":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitHorizontal {
+			m.focusSplitPane(0)
+		} else {
+			m.switchSplitPane()
+		}
+		return nil, true
+	case "down":
+		m.status = ""
+		m.hover = nil
+		if m.split == splitHorizontal {
+			m.focusSplitPane(1)
+		} else {
+			m.switchSplitPane()
+		}
 		return nil, true
 	}
 	matchKey := stroke
@@ -255,6 +324,29 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		}
 	}
 
+	// When focused in the File Tree, also display direct tree shortcuts right in Which-Key.
+	if m.focus == focusTree {
+		body = append(body, " "+wkGroupStyle.Render("File Tree (direct keys)"))
+		treeDirect := [][2]string{
+			{"a", "New file"},
+			{"A", "New folder"},
+			{"r", "Rename (or F2)"},
+			{"d", "Delete (or Del)"},
+			{"?", "Tree shortcuts"},
+		}
+		for i := 0; i < len(treeDirect); i += numCols {
+			var row strings.Builder
+			for c := 0; c < numCols && i+c < len(treeDirect); c++ {
+				td := treeDirect[i+c]
+				entry := " " + wkKeyStyle.Render(td[0]) + "  " + td[1]
+				entry = ansi.Truncate(entry, colW-1, "")
+				pad := max(0, colW-ansi.StringWidth(entry))
+				row.WriteString(entry + strings.Repeat(" ", pad))
+			}
+			body = append(body, row.String())
+		}
+	}
+
 	maxBody := max(1, maxH-2)
 	if len(body) > maxBody {
 		body = body[:maxBody]
@@ -267,6 +359,69 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
 	out = append(out, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	return out
+}
+
+// overlayTreeHelp draws the File Tree shortcuts Which-Key popup triggered by '?'
+// while focused in the File Tree.
+func (m Model) overlayTreeHelp(lines []string, w int) []string {
+	if !m.treeHelp || w < 12 || len(lines) < 4 {
+		return lines
+	}
+	inner := max(1, w-2)
+	title := " File Tree Shortcuts "
+	foot := " Press any key or Esc to close "
+
+	entries := [][2]string{
+		{"↑/↓", "Move selection"},
+		{"Enter / →", "Open file / Expand"},
+		{"←", "Collapse / Parent"},
+		{"a", "New file"},
+		{"A", "New folder"},
+		{"r / F2", "Rename"},
+		{"d / Del", "Delete"},
+		{"Ctrl+K b", "Focus editor"},
+		{"Ctrl+K B", "Hide file tree"},
+	}
+
+	colW := 26
+	numCols := max(1, min(3, inner/colW))
+	colW = max(14, inner/numCols)
+
+	var body []string
+	body = append(body, " "+wkGroupStyle.Render("File Tree"))
+	for i := 0; i < len(entries); i += numCols {
+		var row strings.Builder
+		for c := 0; c < numCols && i+c < len(entries); c++ {
+			e := entries[i+c]
+			cell := " " + wkKeyStyle.Render(fmt.Sprintf("%-9s", e[0])) + " " + e[1]
+			cell = ansi.Truncate(cell, colW-1, "")
+			pad := max(0, colW-ansi.StringWidth(cell))
+			row.WriteString(cell + strings.Repeat(" ", pad))
+		}
+		body = append(body, row.String())
+	}
+
+	maxBody := max(1, len(lines)-2)
+	if len(body) > maxBody {
+		body = body[:maxBody]
+	}
+	tTrunc := ansi.Truncate(title, inner, "")
+	box := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	for _, b := range body {
+		box = append(box, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
+	}
+	fTrunc := ansi.Truncate(foot, inner, "")
+	box = append(box, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+
+	out := append([]string(nil), lines...)
+	startRow := max(0, len(out)-len(box))
+	for i, b := range box {
+		r := startRow + i
+		if r >= 0 && r < len(out) {
+			out[r] = padRight(ansi.Truncate(b, w, ""), w)
+		}
+	}
 	return out
 }
 

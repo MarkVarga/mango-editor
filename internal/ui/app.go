@@ -36,9 +36,12 @@ type Model struct {
 	treeSel, treeTop int
 	treeVisible      bool // whether the left file tree sidebar is visible (Ctrl+K B)
 
-	tabs   []*tab
-	active int // index into tabs; -1 when none is open
-	*tab       // the active tab; an empty tab (buf == nil) when none is open
+	tabs       []*tab
+	active     int // index into tabs; -1 when none is open
+	*tab           // the active tab; an empty tab (buf == nil) when none is open
+	split      splitKind
+	activePane int       // 0 = left/top, 1 = right/bottom
+	otherPane  splitPane // view state of the inactive split pane
 
 	awaitingPaste bool // Ctrl+V asked the terminal for its clipboard
 	clip          clipboard
@@ -85,7 +88,9 @@ type Model struct {
 	diagPop         *diagPopup   // hover-style diagnostic detail popup
 	diagList        *diagPalette // Ctrl+K E project-wide diagnostics modal with preview
 	treeOp          *treeOpModal   // file tree create/rename/delete modal
+	treeHelp        bool           // ? file tree shortcuts Which-Key popup
 	themePick       *themePicker   // Ctrl+K t theme selector modal
+	tabPick         *tabPicker     // Ctrl+K Tab open tabs switcher modal
 	welcome         *welcomeScreen // home dashboard when launched with no arguments
 	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
@@ -116,7 +121,7 @@ func NewModel(root string) (Model, error) {
 	if !cfg.ShowFileTree {
 		initFocus = focusEditor
 	}
-	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, focus: initFocus, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -251,6 +256,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.themePick != nil {
 			m.setTheme(m.themePick.orig)
 			m.themePick = nil
+			return m, nil
+		}
+		if m.tabPick != nil {
+			m.tabPick = nil
 			return m, nil
 		}
 		m.diagMode = false
@@ -445,13 +454,52 @@ func (m Model) treeWidth() int {
 	return min(limit, max(15, m.width/4))
 }
 
-func (m Model) editorWidth() int {
+func (m Model) totalEditorWidth() int {
 	if !m.treeVisible {
 		return max(1, m.width)
 	}
 	return max(1, m.width-m.treeWidth()-1) // 1 = separator
 }
-func (m Model) bodyHeight() int  { return max(1, m.height-1) }              // 1 = status bar
+
+func (m Model) editorWidth() int {
+	total := m.totalEditorWidth()
+	if m.split == splitVertical {
+		lw, rw := m.splitPaneWidths(total)
+		if rw > 0 {
+			if m.activePane == 0 {
+				return lw
+			}
+			return rw
+		}
+	}
+	return total
+}
+
+func (m Model) bodyHeight() int { return max(1, m.height-1) } // 1 = status bar
+
+func (m Model) editorHeight() int {
+	h := m.bodyHeight()
+	if m.split != splitNone {
+		paneH := h
+		if len(m.tabs) > 1 && h >= 4 {
+			paneH = h - 1
+		}
+		if m.split == splitHorizontal {
+			th, bh := m.splitPaneHeights(paneH)
+			if bh > 0 {
+				if m.activePane == 0 {
+					return max(1, th-1)
+				}
+				return max(1, bh-1)
+			}
+		}
+		return max(1, paneH-1)
+	}
+	if len(m.tabs) > 0 {
+		return max(1, h-1)
+	}
+	return h
+}
 
 var separatorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 
@@ -473,28 +521,28 @@ func (m Model) render() string {
 	if m.treeVisible {
 		treeLines = m.renderTree(h)
 	}
-	editorLines := m.renderEditor(m.editorHeight())
-	if len(m.tabs) > 0 {
-		editorLines = append([]string{m.renderTabBar(m.editorWidth())}, editorLines...)
-	}
-	editorLines = m.overlayPick(editorLines, m.editorWidth())
-	editorLines = m.overlayHover(editorLines, m.editorWidth())
-	editorLines = m.overlayDiagPopup(editorLines, m.editorWidth())
-	editorLines = m.overlaySignature(editorLines, m.editorWidth())
-	editorLines = m.overlayCompletion(editorLines, m.editorWidth())
-	editorLines = m.overlayActions(editorLines, m.editorWidth())
-	editorLines = m.overlayRename(editorLines, m.editorWidth())
-	editorLines = m.overlayFind(editorLines, m.editorWidth())
-	editorLines = m.overlayQuickOpen(editorLines, m.editorWidth())
-	editorLines = m.overlaySearch(editorLines, m.editorWidth())
-	editorLines = m.overlayDiagPalette(editorLines, m.editorWidth())
-	editorLines = m.overlayTreeOp(editorLines, m.editorWidth())
-	editorLines = m.overlayThemePicker(editorLines, m.editorWidth())
-	editorLines = m.overlayDiagTransient(editorLines, m.editorWidth())
-	editorLines = m.overlayWhichKey(editorLines, m.editorWidth())
-	editorLines = m.overlayHelp(editorLines, m.editorWidth())
+	totalW := m.totalEditorWidth()
+	editorLines := m.renderEditorArea(h, totalW)
+	editorLines = m.overlayPick(editorLines, totalW)
+	editorLines = m.overlayHover(editorLines, totalW)
+	editorLines = m.overlayDiagPopup(editorLines, totalW)
+	editorLines = m.overlaySignature(editorLines, totalW)
+	editorLines = m.overlayCompletion(editorLines, totalW)
+	editorLines = m.overlayActions(editorLines, totalW)
+	editorLines = m.overlayRename(editorLines, totalW)
+	editorLines = m.overlayFind(editorLines, totalW)
+	editorLines = m.overlayQuickOpen(editorLines, totalW)
+	editorLines = m.overlaySearch(editorLines, totalW)
+	editorLines = m.overlayDiagPalette(editorLines, totalW)
+	editorLines = m.overlayTreeOp(editorLines, totalW)
+	editorLines = m.overlayThemePicker(editorLines, totalW)
+	editorLines = m.overlayTabPicker(editorLines, totalW)
+	editorLines = m.overlayDiagTransient(editorLines, totalW)
+	editorLines = m.overlayTreeHelp(editorLines, totalW)
+	editorLines = m.overlayWhichKey(editorLines, totalW)
+	editorLines = m.overlayHelp(editorLines, totalW)
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
-		editorLines[i] = padRight(l, m.editorWidth())
+		editorLines[i] = padRight(l, totalW)
 	}
 	sep := separatorStyle.Render("│")
 	var sb strings.Builder
