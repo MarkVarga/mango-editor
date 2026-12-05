@@ -91,8 +91,8 @@ func TestChordStatus(t *testing.T) {
 func TestChordUnknownKeySwallowed(t *testing.T) {
 	m, _, cmd := hoverModel(t, "slow")
 	m = pumpScript(t, m, cmd, step{when: ready})
-	m = pressNoRun(m, "ctrl+k", "x")
-	if m.status != "Ctrl+K x is not a command" || m.buf.Text() != defSrc || m.chordArmed {
+	m = pressNoRun(m, "ctrl+k", "z")
+	if m.status != "Ctrl+K z is not a command" || m.buf.Text() != defSrc || m.chordArmed {
 		t.Fatalf("status=%q text=%q armed=%v", m.status, m.buf.Text(), m.chordArmed)
 	}
 	next, _ := m.Update(runes("y"))
@@ -603,7 +603,7 @@ func TestGlobalKeysWinOverHover(t *testing.T) {
 }
 
 func TestChordEndedLeavesBoxOpen(t *testing.T) {
-	for _, k := range []string{"x", "esc"} {
+	for _, k := range []string{"z", "esc"} {
 		m, _ := boxModel(t, "markdown", defSrc)
 		m = pressNoRun(m, "ctrl+k", k)
 		if m.hover == nil || m.chordArmed || m.hover.focused || m.buf.Text() != defSrc {

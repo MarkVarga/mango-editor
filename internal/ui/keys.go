@@ -31,6 +31,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.helpOpen = false
 		return m, nil
 	}
+	if m.treeHelp { // file tree shortcuts popup: any key closes it
+		m.treeHelp = false
+		return m, nil
+	}
 	if m.themePick != nil { // Theme selector modal: works on Welcome Screen and in editor
 		m.handleThemePickerKey(stroke)
 		return m, nil
@@ -210,6 +214,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) treeKey(stroke, text string) {
 	switch {
+	case stroke == "?" || text == "?":
+		m.treeHelp = true
+		return
 	case stroke == "a" || text == "a":
 		m.openTreeNew(false)
 		return

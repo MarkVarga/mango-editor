@@ -53,14 +53,6 @@ func tabLabels(paths []string) []string {
 	return out
 }
 
-// editorHeight is the number of text rows: the body minus the tab bar.
-func (m Model) editorHeight() int {
-	if len(m.tabs) > 0 {
-		return max(1, m.bodyHeight()-1)
-	}
-	return m.bodyHeight()
-}
-
 // renderTabBar draws the tabs in exactly w cells, scrolled so the active
 // tab is visible; ‹ and › mark tabs hidden on either side.
 func (m Model) renderTabBar(w int) string {

@@ -14,9 +14,9 @@
   </p>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/palette-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/palette-light.svg" />
-    <img src="docs/assets/palette-dark.svg" alt="Mango Editor Theme Preview" width="760" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/preview-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/preview-light.svg" />
+    <img src="docs/assets/preview-dark.svg" alt="Mango Editor Full IDE Preview" width="960" />
   </picture>
 </div>
 
@@ -96,6 +96,8 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K s` / `=`** | Signature Help / Format Document |
 | **`Ctrl+K c`** | Toggle Line Comment |
 | **`Ctrl+K e` / `E`** | File Errors transient (`n`/`p`) / Project Diagnostics preview |
+| **`Ctrl+K v` / `-`** | Split vertical / horizontal |
+| **`Ctrl+K o` / `x`** | Switch split pane / Close split pane |
 | **`Ctrl+K t`** | Theme Selector (live preview) |
 | **`Ctrl+S` / `Ctrl+Q`** | Save / Quit |
 | **`Ctrl+Z` / `Ctrl+Y`** | Undo / Redo |
@@ -103,7 +105,7 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+Space`** | Code Completion |
 | **`Alt+←` / `Alt+→`** | Navigate jump history back / forward |
 
-**File Tree (when focused):** `a` New file · `A` New folder · `r` / `F2` Rename · `d` / `Del` Delete
+**File Tree (when focused):** `?` Tree shortcuts · `a` New file · `A` New folder · `r` / `F2` Rename · `d` / `Del` Delete
 
 ---
 

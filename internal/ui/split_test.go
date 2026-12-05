@@ -1,0 +1,103 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"mango-editor/internal/buffer"
+)
+
+func TestSplitVerticalSwitchCloseAndTabClose(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"a.go": "package a\nlineA2\n",
+		"b.go": "package b\nlineB2\n",
+	})
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	m = openFile(t, m, dir, "a.go")
+	m.cur = buffer.Pos{Line: 1, Col: 2}
+
+	// Split vertically (Ctrl+K v).
+	m = press(t, m, "ctrl+k", "v")
+	if m.split != splitVertical || m.activePane != 1 {
+		t.Fatalf("expected vertical split pane 1, got split=%v pane=%d", m.split, m.activePane)
+	}
+	// Open b.go in the right pane; left pane still holds a.go.
+	m = openFile(t, m, dir, "b.go")
+	v := viewText(m)
+	if !strings.Contains(v, "package a") || !strings.Contains(v, "package b") {
+		t.Fatalf("both split panes should render side-by-side:\n%s", v)
+	}
+
+	// Switch to left pane (Ctrl+K o) -> restores a.go and its cursor (1,2).
+	m = press(t, m, "ctrl+k", "o")
+	if m.activePane != 0 || !strings.HasSuffix(m.buf.Path, "a.go") || m.cur != (buffer.Pos{Line: 1, Col: 2}) {
+		t.Fatalf("after switch: pane=%d path=%q cur=%+v", m.activePane, m.buf.Path, m.cur)
+	}
+
+	// Switch back to right pane -> b.go.
+	m = press(t, m, "ctrl+k", "o")
+	if m.activePane != 1 || !strings.HasSuffix(m.buf.Path, "b.go") {
+		t.Fatalf("after 2nd switch: pane=%d path=%q", m.activePane, m.buf.Path)
+	}
+
+	// Close split (Ctrl+K x) -> returns to single pane.
+	m = press(t, m, "ctrl+k", "x")
+	if m.split != splitNone {
+		t.Fatalf("expected split closed, got %v", m.split)
+	}
+}
+
+func TestSplitHorizontalAndCloseTabCleansUpSplit(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "hello\n"})
+	m = update(t, m, tea.WindowSizeMsg{Width: 90, Height: 24})
+	m = openFile(t, m, dir, "a.go")
+
+	// Split horizontally (Ctrl+K -).
+	m = press(t, m, "ctrl+k", "-")
+	if m.split != splitHorizontal {
+		t.Fatalf("expected horizontal split, got %v", m.split)
+	}
+	v := viewText(m)
+	if strings.Count(v, "a.go") < 2 {
+		t.Fatalf("expected both horizontal pane headers to show a.go:\n%s", v)
+	}
+
+	// Closing the only tab closes the split cleanly without panicking.
+	m = press(t, m, "ctrl+k", "w")
+	if m.split != splitNone {
+		t.Fatalf("expected split cleared after closing tab, got %v", m.split)
+	}
+}
+
+func TestFileTreeQuestionMarkIndicatorAndWhichKey(t *testing.T) {
+	m, _ := newTestModel(t, map[string]string{"main.go": "package main\n"})
+	// Focus starts in tree -> bottom of tree shows "? shortcuts".
+	v := viewText(m)
+	if !strings.Contains(v, "? shortcuts") {
+		t.Fatalf("file tree missing '? shortcuts' indicator:\n%s", v)
+	}
+
+	// Pressing '?' in tree opens the File Tree Shortcuts popup.
+	m = press(t, m, "?")
+	if !m.treeHelp {
+		t.Fatal("expected treeHelp popup open")
+	}
+	v = viewText(m)
+	if !strings.Contains(v, "File Tree Shortcuts") || !strings.Contains(v, "New file") || !strings.Contains(v, "Hide file tree") {
+		t.Fatalf("treeHelp popup missing content:\n%s", v)
+	}
+	// Any key closes treeHelp.
+	m = press(t, m, "esc")
+	if m.treeHelp {
+		t.Fatal("esc should close treeHelp")
+	}
+
+	// Ctrl+K while focused in tree also shows File Tree direct keys in Which-Key.
+	m = press(t, m, "ctrl+k")
+	v = viewText(m)
+	if !strings.Contains(v, "File Tree (direct keys)") || !strings.Contains(v, "Split vertical") {
+		t.Fatalf("Which-Key in tree missing tree shortcuts or split commands:\n%s", v)
+	}
+}

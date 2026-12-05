@@ -12,8 +12,16 @@ var (
 	treeDirStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("75"))
 )
 
-func (m *Model) scrollTree() {
+func (m Model) treeListHeight() int {
 	h := m.bodyHeight()
+	if m.focus == focusTree && h >= 3 {
+		return h - 1 // reserve bottom row for "? shortcuts" hint
+	}
+	return h
+}
+
+func (m *Model) scrollTree() {
+	h := m.treeListHeight()
 	if m.treeSel < m.treeTop {
 		m.treeTop = m.treeSel
 	}
@@ -28,7 +36,12 @@ func (m Model) renderTree(h int) []string {
 	nodes := m.tree.Visible()
 	out := make([]string, h)
 	blank := treeItemStyle.Render(strings.Repeat(" ", w))
-	for i := range out {
+	listH := h
+	showHint := m.focus == focusTree && h >= 3
+	if showHint {
+		listH = h - 1
+	}
+	for i := 0; i < listH; i++ {
 		idx := m.treeTop + i
 		if idx >= len(nodes) {
 			out[i] = blank
@@ -54,6 +67,10 @@ func (m Model) renderTree(h int) []string {
 			text = treeItemStyle.Render(text)
 		}
 		out[i] = text
+	}
+	if showHint {
+		hint := " " + wkKeyStyle.Render("?") + " " + wkDimStyle.Render("shortcuts")
+		out[h-1] = padRightBg(hint, w, treeItemStyle)
 	}
 	return out
 }
