@@ -263,12 +263,17 @@ func (m *Model) chordKey(stroke, text string) (cmd tea.Cmd, handled bool) {
 }
 
 // overlayWhichKey draws the live Which-Key panel at the bottom of the editor
-// column while Ctrl+K is armed.
+// column while Ctrl+K is armed or Jump Mode is active.
 func (m Model) overlayWhichKey(lines []string, w int) []string {
-	if !m.chordArmed || w < 12 || len(lines) < 3 {
+	if w < 12 || len(lines) < 3 {
 		return lines
 	}
-	box := m.whichKeyLines(w, len(lines))
+	var box []string
+	if m.chordArmed {
+		box = m.whichKeyLines(w, len(lines))
+	} else if m.jump != nil && m.jump.tab == m.tab {
+		box = m.jumpWhichKeyLines(w, len(lines))
+	}
 	if len(box) == 0 {
 		return lines
 	}
@@ -280,6 +285,64 @@ func (m Model) overlayWhichKey(lines []string, w int) []string {
 			out[r] = padRight(ansi.Truncate(b, w, ""), w)
 		}
 	}
+	return out
+}
+
+func (m Model) jumpWhichKeyLines(editorW, maxH int) []string {
+	js := m.jump
+	if js == nil {
+		return nil
+	}
+	inner := max(1, editorW-2)
+
+	var title, foot string
+	var body []string
+	if js.matched != nil {
+		title = fmt.Sprintf(" Jump Mode [%c%c] Ln %d — Which-Key ",
+			js.matched.label[0], js.matched.label[1], js.matched.line+1)
+		foot = " Backspace back · Esc cancel "
+		optJ := " " + wkKeyStyle.Render("j / Enter") + "  Jump to word"
+		optS := " " + wkKeyStyle.Render("s") + "  Select through word"
+		if inner >= 52 {
+			pad := max(3, 28-ansi.StringWidth(optJ))
+			body = append(body, optJ+strings.Repeat(" ", pad)+optS)
+		} else {
+			body = append(body, optJ, optS)
+		}
+	} else {
+		var step string
+		if js.first == 0 {
+			title = " Jump Mode — Which-Key "
+			foot = " Type 2-letter label · Esc cancel "
+			step = " " + wkKeyStyle.Render("a-z") + "  Type 2-letter label"
+		} else {
+			title = fmt.Sprintf(" Jump Mode [%c_] — Which-Key ", js.first)
+			foot = " Backspace back · Esc cancel "
+			step = " " + wkKeyStyle.Render("a-z") + "  Type 2nd letter"
+		}
+		optJ := wkDimStyle.Render("j  Jump to word")
+		optS := wkDimStyle.Render("s  Select through word")
+		if inner >= 66 {
+			pad1 := max(3, 28-ansi.StringWidth(step))
+			pad2 := max(3, 19-ansi.StringWidth(optJ))
+			body = append(body, step+strings.Repeat(" ", pad1)+optJ+strings.Repeat(" ", pad2)+optS)
+		} else {
+			body = append(body, step, " "+optJ+"   "+optS)
+		}
+	}
+
+	maxBody := max(1, maxH-2)
+	if len(body) > maxBody {
+		body = body[:maxBody]
+	}
+
+	tTrunc := ansi.Truncate(title, inner, "")
+	out := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
+	for _, b := range body {
+		out = append(out, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
+	}
+	fTrunc := ansi.Truncate(foot, inner, "")
+	out = append(out, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
 	return out
 }
 

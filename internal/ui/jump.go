@@ -2,7 +2,6 @@ package ui
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -60,7 +59,11 @@ func (m *Model) startJumpMode() {
 
 	b := m.buf
 	startLine := max(0, m.top)
-	endLine := min(b.LineCount(), startLine+m.editorHeight())
+	visibleRows := m.editorHeight()
+	if visibleRows > 5 {
+		visibleRows -= 3 // reserve room for the bottom Jump Mode Which-Key panel
+	}
+	endLine := min(b.LineCount(), startLine+visibleRows)
 	minV := m.lft
 	maxV := m.lft + m.textWidth()
 
@@ -136,7 +139,7 @@ func (m *Model) startJumpMode() {
 		targets: targets,
 		byLine:  byLine,
 	}
-	m.status = "Jump Mode: type 2-letter label, then j (jump) or s (select) · Esc cancel"
+	m.status = ""
 }
 
 func (m *Model) handleJumpKey(stroke, text string) {
@@ -152,14 +155,12 @@ func (m *Model) handleJumpKey(stroke, text string) {
 	case "backspace":
 		if js.matched != nil {
 			js.matched = nil
-			m.status = fmt.Sprintf("Jump [%c_] · Backspace back · Esc cancel", js.first)
 		} else if js.first != 0 {
 			js.first = 0
-			m.status = "Jump Mode: type 2-letter label, then j (jump) or s (select) · Esc cancel"
 		} else {
 			m.jump = nil
-			m.status = ""
 		}
+		m.status = ""
 		return
 	}
 
@@ -218,7 +219,6 @@ func (m *Model) handleJumpKey(stroke, text string) {
 		for _, t := range js.targets {
 			if t.label[0] == b {
 				js.first = b
-				m.status = fmt.Sprintf("Jump [%c_] · Backspace back · Esc cancel", b)
 				return
 			}
 		}
@@ -228,8 +228,6 @@ func (m *Model) handleJumpKey(stroke, text string) {
 	for i := range js.targets {
 		if js.targets[i].label[0] == js.first && js.targets[i].label[1] == b {
 			js.matched = &js.targets[i]
-			m.status = fmt.Sprintf("Jump [%c%c] Ln %d: j jump · s select · Backspace back · Esc cancel",
-				js.first, b, js.matched.line+1)
 			return
 		}
 	}

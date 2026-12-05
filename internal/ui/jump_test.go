@@ -34,6 +34,13 @@ func TestJumpModeJumpAndHistory(t *testing.T) {
 	if m.jump == nil || len(m.jump.targets) != 6 {
 		t.Fatalf("expected 6 jump targets, got %+v", m.jump)
 	}
+	if m.status != "" {
+		t.Fatalf("expected empty status during jump mode, got %q", m.status)
+	}
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "Jump Mode — Which-Key") || !strings.Contains(view, "Jump to word") || !strings.Contains(view, "Select through word") {
+		t.Fatalf("expected Jump Mode Which-Key panel in view, got:\n%s", view)
+	}
 	// Closest word ("alpha" at 0,0) gets the very first home-row label "aa".
 	if m.jump.targets[0].line != 0 || m.jump.targets[0].col != 0 || m.jump.targets[0].label != [2]byte{'a', 'a'} {
 		t.Fatalf("nearest target = %+v", m.jump.targets[0])
@@ -44,6 +51,13 @@ func TestJumpModeJumpAndHistory(t *testing.T) {
 	m = press(t, m, c1, c2)
 	if m.jump == nil || m.jump.matched == nil {
 		t.Fatal("expected target locked after 2nd letter")
+	}
+	if m.status != "" {
+		t.Fatalf("expected empty status when target locked, got %q", m.status)
+	}
+	lockedView := ansi.Strip(m.View().Content)
+	if !strings.Contains(lockedView, "j / Enter") || !strings.Contains(lockedView, "Select through word") {
+		t.Fatalf("expected locked Jump Mode Which-Key options in view, got:\n%s", lockedView)
 	}
 	m = press(t, m, "j")
 	if m.jump != nil {
