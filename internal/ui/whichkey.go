@@ -279,6 +279,20 @@ func (m Model) overlayWhichKey(lines []string, w int) []string {
 	return out
 }
 
+func (m Model) formatLeaderEntry(lc leaderCmd, colW int) string {
+	var entry string
+	keyLabel := lc.key
+	if keyLabel == "tab" {
+		keyLabel = "Tab"
+	}
+	if lc.needsFile && m.buf == nil {
+		entry = " " + wkDimStyle.Render(fmt.Sprintf("%-3s %s", keyLabel, lc.label))
+	} else {
+		entry = " " + wkKeyStyle.Render(fmt.Sprintf("%-3s", keyLabel)) + " " + lc.label
+	}
+	return ansi.Truncate(entry, max(1, colW-1), "")
+}
+
 func (m Model) whichKeyLines(editorW, maxH int) []string {
 	inner := max(1, editorW-2)
 	title := " Ctrl+K — Which-Key "
@@ -294,56 +308,97 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		byGroup[lc.group] = append(byGroup[lc.group], lc)
 	}
 
-	// Render into columns that fit inner width.
-	colW := 26
-	numCols := max(1, inner/colW)
-	if numCols > 3 {
-		numCols = 3
+	treeDirect := [][2]string{
+		{"a", "New file"},
+		{"A", "New folder"},
+		{"r", "Rename (or F2)"},
+		{"d", "Delete (or Del)"},
+		{"?", "Tree shortcuts"},
 	}
-	colW = max(12, inner/numCols)
 
 	var body []string
-	for _, g := range groups {
-		body = append(body, " "+wkGroupStyle.Render(g))
-		cmds := byGroup[g]
-		for i := 0; i < len(cmds); i += numCols {
-			var row strings.Builder
-			for c := 0; c < numCols && i+c < len(cmds); c++ {
-				lc := cmds[i+c]
-				var entry string
-				if lc.needsFile && m.buf == nil {
-					entry = " " + wkDimStyle.Render(lc.key+"  "+lc.label)
-				} else {
-					entry = " " + wkKeyStyle.Render(lc.key) + "  " + lc.label
+	if inner >= 66 {
+		// Side-by-side 3-column layout: Files & Search | Code / LSP | Splits & Help (+ File Tree).
+		colW := inner / 3
+		buildCol := func(groupNames ...string) []string {
+			var lines []string
+			for gi, g := range groupNames {
+				cmds := byGroup[g]
+				if len(cmds) == 0 {
+					continue
 				}
-				entry = ansi.Truncate(entry, colW-1, "")
-				pad := max(0, colW-ansi.StringWidth(entry))
-				row.WriteString(entry + strings.Repeat(" ", pad))
+				if gi > 0 && len(lines) > 0 {
+					lines = append(lines, "")
+				}
+				lines = append(lines, " "+wkGroupStyle.Render(g))
+				for _, lc := range cmds {
+					lines = append(lines, m.formatLeaderEntry(lc, colW))
+				}
 			}
-			body = append(body, row.String())
+			return lines
 		}
-	}
-
-	// When focused in the File Tree, also display direct tree shortcuts right in Which-Key.
-	if m.focus == focusTree {
-		body = append(body, " "+wkGroupStyle.Render("File Tree (direct keys)"))
-		treeDirect := [][2]string{
-			{"a", "New file"},
-			{"A", "New folder"},
-			{"r", "Rename (or F2)"},
-			{"d", "Delete (or Del)"},
-			{"?", "Tree shortcuts"},
+		col1 := buildCol("Files & Search")
+		col2 := buildCol("Code / LSP")
+		col3 := buildCol("Splits", "Help")
+		if m.focus == focusTree {
+			if len(col3) > 0 {
+				col3 = append(col3, "")
+			}
+			col3 = append(col3, " "+wkGroupStyle.Render("File Tree (direct keys)"))
+			for _, td := range treeDirect {
+				entry := " " + wkKeyStyle.Render(fmt.Sprintf("%-3s", td[0])) + " " + td[1]
+				col3 = append(col3, ansi.Truncate(entry, max(1, colW-1), ""))
+			}
 		}
-		for i := 0; i < len(treeDirect); i += numCols {
+		rows := max(len(col1), max(len(col2), len(col3)))
+		cols := [][]string{col1, col2, col3}
+		for r := 0; r < rows; r++ {
 			var row strings.Builder
-			for c := 0; c < numCols && i+c < len(treeDirect); c++ {
-				td := treeDirect[i+c]
-				entry := " " + wkKeyStyle.Render(td[0]) + "  " + td[1]
-				entry = ansi.Truncate(entry, colW-1, "")
-				pad := max(0, colW-ansi.StringWidth(entry))
-				row.WriteString(entry + strings.Repeat(" ", pad))
+			for ci, c := range cols {
+				cell := ""
+				if r < len(c) {
+					cell = c[r]
+				}
+				cw := colW
+				if ci == len(cols)-1 {
+					cw = inner - colW*(len(cols)-1)
+				}
+				pad := max(0, cw-ansi.StringWidth(cell))
+				row.WriteString(cell + strings.Repeat(" ", pad))
 			}
 			body = append(body, row.String())
+		}
+	} else {
+		// Compact stacked fallback for narrow terminals.
+		colW := 26
+		numCols := max(1, min(2, inner/colW))
+		colW = max(12, inner/numCols)
+		for _, g := range groups {
+			body = append(body, " "+wkGroupStyle.Render(g))
+			cmds := byGroup[g]
+			for i := 0; i < len(cmds); i += numCols {
+				var row strings.Builder
+				for c := 0; c < numCols && i+c < len(cmds); c++ {
+					entry := m.formatLeaderEntry(cmds[i+c], colW)
+					pad := max(0, colW-ansi.StringWidth(entry))
+					row.WriteString(entry + strings.Repeat(" ", pad))
+				}
+				body = append(body, row.String())
+			}
+		}
+		if m.focus == focusTree {
+			body = append(body, " "+wkGroupStyle.Render("File Tree (direct keys)"))
+			for i := 0; i < len(treeDirect); i += numCols {
+				var row strings.Builder
+				for c := 0; c < numCols && i+c < len(treeDirect); c++ {
+					td := treeDirect[i+c]
+					entry := " " + wkKeyStyle.Render(fmt.Sprintf("%-3s", td[0])) + " " + td[1]
+					entry = ansi.Truncate(entry, max(1, colW-1), "")
+					pad := max(0, colW-ansi.StringWidth(entry))
+					row.WriteString(entry + strings.Repeat(" ", pad))
+				}
+				body = append(body, row.String())
+			}
 		}
 	}
 

@@ -26,6 +26,15 @@
 
 **Mango (`mg`)** brings modern IDE ergonomics — multi-server LSP intelligence, fuzzy search with live previews, and a discoverable `Ctrl+K` Which-Key command menu — into a single, dependency-free Go binary that launches instantaneously on Linux, macOS, Windows, and even Android/Termux.
 
+### Footprint & Performance
+
+| Metric | Measurement |
+| :--- | :--- |
+| **Binary size** | **14 MB** stripped (`-ldflags="-s -w"`), **18 MB** default — single static binary (`CGO_ENABLED=0`), zero runtime deps |
+| **Memory (RAM)** | **~15–30 MB** RSS for the editor *(LSP servers run as separate OS processes and shut down cleanly on exit)* |
+| **Startup time** | **~10–25 ms** desktop · **~32–48 ms** warm / **~64 ms** cold on Android ARM64 (Termux) |
+| **File open speed** | **< 5 ms** for typical source files including Chroma syntax highlighting *(files > 1 MiB open immediately without highlighting)* |
+
 ---
 
 ## Highlights
