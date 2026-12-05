@@ -408,12 +408,12 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 	}
 
 	tTrunc := ansi.Truncate(title, inner, "")
-	out := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	out := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
 	for _, b := range body {
 		out = append(out, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
-	out = append(out, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	out = append(out, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
 	return out
 }
 
@@ -462,12 +462,12 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 		body = body[:maxBody]
 	}
 	tTrunc := ansi.Truncate(title, inner, "")
-	box := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
 	for _, b := range body {
 		box = append(box, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
-	box = append(box, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
 
 	out := append([]string(nil), lines...)
 	startRow := max(0, len(out)-len(box))
@@ -529,12 +529,12 @@ func (m Model) overlayHelp(lines []string, w int) []string {
 		body = body[:maxBody]
 	}
 	tTrunc := ansi.Truncate(title, inner, "")
-	box := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
 	for _, b := range body {
 		box = append(box, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
-	box = append(box, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
 
 	bw := ansi.StringWidth(box[0])
 	col := max(0, (w-bw)/2)

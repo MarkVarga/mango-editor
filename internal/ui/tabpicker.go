@@ -115,7 +115,7 @@ func (m Model) overlayTabPicker(lines []string, w int) []string {
 	top := max(0, min(tp.top, len(m.tabs)-rows))
 
 	tTrunc := ansi.Truncate(title, inner, "")
-	box := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
 
 	for i := 0; i < rows; i++ {
 		idx := top + i
@@ -191,7 +191,7 @@ func (m Model) overlayTabPicker(lines []string, w int) []string {
 	}
 
 	fTrunc := ansi.Truncate(foot, inner, "")
-	box = append(box, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
 
 	bw := ansi.StringWidth(box[0])
 	col := max(0, (w-bw)/2)
