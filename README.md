@@ -13,11 +13,15 @@
     <img src="https://img.shields.io/badge/License-MIT-E07A5F?style=flat-square" alt="MIT License" />
   </p>
 
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/preview-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/preview-light.svg" />
-    <img src="docs/assets/preview-dark.svg" alt="Mango Editor Full IDE Preview" width="960" />
-  </picture>
+  <img src="docs/assets/preview-themes.png" alt="Mango Editor — Midnight Dusk (Dark) &amp; Sunlit Parchment (Light)" width="960" />
+</div>
+
+---
+
+## Demo
+
+<div align="center">
+  <img src="docs/assets/demo.gif" alt="Mango Editor v0.3.0 Interactive Demo — Welcome Screen, Which-Key, Jump Mode, Split Panes, and Live Themes" width="900" />
 </div>
 
 ---
