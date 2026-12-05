@@ -59,6 +59,8 @@ func applyTheme(p theme.Palette) {
 
 	// Status bar
 	statusStyle = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
+	statusBadgeStyle = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
+	statusLspReadyStyle = lipgloss.NewStyle().Background(statusBG).Foreground(theme.Color(p.Comment))
 
 	// File tree
 	treeItemStyle = lipgloss.NewStyle().Background(bg).Foreground(fg)
@@ -204,7 +206,7 @@ func (m Model) overlayThemePicker(lines []string, w int) []string {
 	foot := " ↑/↓ preview · Enter apply · Esc cancel "
 
 	tTrunc := ansi.Truncate(title, inner, "")
-	box := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
+	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
 
 	for i, p := range tp.themes {
 		sel := i == tp.sel
@@ -230,7 +232,7 @@ func (m Model) overlayThemePicker(lines []string, w int) []string {
 	}
 
 	fTrunc := ansi.Truncate(foot, inner, "")
-	box = append(box, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
+	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
 
 	bw := ansi.StringWidth(box[0])
 	col := max(0, (w-bw)/2)

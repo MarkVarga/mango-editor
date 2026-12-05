@@ -2,16 +2,27 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
 
-var statusStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252"))
+var (
+	statusStyle         = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("252"))
+	statusBadgeStyle    = lipgloss.NewStyle().Background(lipgloss.Color("215")).Foreground(lipgloss.Color("234")).Bold(true)
+	statusLspReadyStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("108"))
+)
 
-// renderStatus draws the one-line status bar: file, position, then messages.
+// renderStatus draws the one-line status bar: mg badge, file, position, messages, LSP state.
 func (m Model) renderStatus() string {
 	if m.closeArmed || m.quitArmed || m.overwriteArmed { // a question about unsaved text: never crowd it out
 		return statusStyle.Render(truncate(" "+m.status, max(0, m.width)))
+	}
+	badge := ""
+	badgeW := 0
+	if m.width >= 24 {
+		badge = statusBadgeStyle.Render(" mg ")
+		badgeW = 4
 	}
 	left := " " + m.relPath(m.root)
 	if m.buf != nil {
@@ -24,10 +35,15 @@ func (m Model) renderStatus() string {
 	if m.status != "" {
 		left += "  │ " + m.status
 	}
-	right := m.serverStatus(max(0, m.width-1))
+	avail := max(0, m.width-badgeW)
+	right := m.serverStatus(max(0, avail-1))
 	if right != "" {
 		right += " "
 	}
-	rw := min(lipgloss.Width(right), max(0, m.width))
-	return statusStyle.Render(truncate(left, max(0, m.width)-rw) + truncate(right, rw))
+	rw := min(lipgloss.Width(right), avail)
+	rightStyled := statusStyle.Render(truncate(right, rw))
+	if strings.Contains(right, "ready") {
+		rightStyled = statusLspReadyStyle.Render(truncate(right, rw))
+	}
+	return badge + statusStyle.Render(truncate(left, max(0, avail-rw))) + rightStyled
 }
