@@ -89,6 +89,7 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K f` / `h`** | Find / Find & Replace in file |
 | **`Ctrl+K g`** | Go to Line |
 | **`Ctrl+K b` / `B`** | Focus file tree / Show or hide file tree sidebar |
+| **`Ctrl+K Tab`** | Open Tabs switcher (`1`–`9`, `↑`/`↓`, `Enter`) |
 | **`Ctrl+K w`** | Close tab |
 | **`Ctrl+K i`** | Hover info (press twice to focus & scroll) |
 | **`Ctrl+K d` / `r`** | Go to Definition / Find References |
@@ -97,7 +98,7 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K c`** | Toggle Line Comment |
 | **`Ctrl+K e` / `E`** | File Errors transient (`n`/`p`) / Project Diagnostics preview |
 | **`Ctrl+K v` / `-`** | Split vertical / horizontal |
-| **`Ctrl+K o` / `x`** | Switch split pane / Close split pane |
+| **`Ctrl+K ←/→/↑/↓` / `o` / `x`** | Switch split pane / Close split pane |
 | **`Ctrl+K t`** | Theme Selector (live preview) |
 | **`Ctrl+S` / `Ctrl+Q`** | Save / Quit |
 | **`Ctrl+Z` / `Ctrl+Y`** | Undo / Redo |
