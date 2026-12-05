@@ -140,3 +140,36 @@ func TestSplitDirectionalKeysAndLeaderTabSwitch(t *testing.T) {
 		t.Fatalf("Ctrl+K right: pane=%d, want 1", m.activePane)
 	}
 }
+
+func TestCtrlKTabOpensTabPickerAndSwitches(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"a.go": "package a\n",
+		"b.go": "package b\n",
+		"c.go": "package c\n",
+	})
+	m = openFile(t, m, dir, "a.go")
+	m = openFile(t, m, dir, "b.go")
+	m = openFile(t, m, dir, "c.go")
+
+	// Ctrl+K Tab opens the Open Tabs modal, preselecting next tab (index 0 = a.go).
+	m = press(t, m, "ctrl+k", "tab")
+	if m.tabPick == nil {
+		t.Fatal("expected tab picker modal open")
+	}
+	v := viewText(m)
+	if !strings.Contains(v, "Open Tabs (3)") || !strings.Contains(v, "a.go") || !strings.Contains(v, "b.go") {
+		t.Fatalf("tab picker view missing tabs:\n%s", v)
+	}
+
+	// Pressing '2' jumps directly to b.go.
+	m = press(t, m, "2")
+	if m.tabPick != nil || !strings.HasSuffix(m.buf.Path, "b.go") {
+		t.Fatalf("hotkey '2': pick=%v path=%q, want b.go", m.tabPick, m.buf.Path)
+	}
+
+	// Open again, press Enter -> switches to preselected next tab (c.go).
+	m = press(t, m, "ctrl+k", "tab", "enter")
+	if !strings.HasSuffix(m.buf.Path, "c.go") {
+		t.Fatalf("Ctrl+K Tab Enter: got %q, want c.go", m.buf.Path)
+	}
+}

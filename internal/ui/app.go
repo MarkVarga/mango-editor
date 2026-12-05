@@ -90,6 +90,7 @@ type Model struct {
 	treeOp          *treeOpModal   // file tree create/rename/delete modal
 	treeHelp        bool           // ? file tree shortcuts Which-Key popup
 	themePick       *themePicker   // Ctrl+K t theme selector modal
+	tabPick         *tabPicker     // Ctrl+K Tab open tabs switcher modal
 	welcome         *welcomeScreen // home dashboard when launched with no arguments
 	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
 	compSeq      int           // number of the newest completion request
@@ -255,6 +256,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.themePick != nil {
 			m.setTheme(m.themePick.orig)
 			m.themePick = nil
+			return m, nil
+		}
+		if m.tabPick != nil {
+			m.tabPick = nil
 			return m, nil
 		}
 		m.diagMode = false
@@ -531,6 +536,7 @@ func (m Model) render() string {
 	editorLines = m.overlayDiagPalette(editorLines, totalW)
 	editorLines = m.overlayTreeOp(editorLines, totalW)
 	editorLines = m.overlayThemePicker(editorLines, totalW)
+	editorLines = m.overlayTabPicker(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)
 	editorLines = m.overlayWhichKey(editorLines, totalW)

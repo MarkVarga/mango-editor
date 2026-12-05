@@ -78,6 +78,10 @@ var leaderCommands = []leaderCmd{
 		m.scrollToCursor()
 		return nil
 	}},
+	{key: "tab", group: "Files & Search", label: "Open tabs list", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.openTabPicker()
+		return nil
+	}},
 	{key: "w", group: "Files & Search", label: "Close tab", needsFile: true, run: func(m *Model) tea.Cmd {
 		if m.buf.Dirty {
 			m.closeArmed = true
@@ -224,16 +228,6 @@ func (m *Model) chordKey(stroke, text string) (cmd tea.Cmd, handled bool) {
 		} else {
 			m.switchSplitPane()
 		}
-		return nil, true
-	case "tab":
-		m.status = ""
-		m.hover = nil
-		m.nextTab(1)
-		return nil, true
-	case "shift+tab":
-		m.status = ""
-		m.hover = nil
-		m.nextTab(-1)
 		return nil, true
 	}
 	matchKey := stroke
