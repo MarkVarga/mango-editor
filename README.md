@@ -97,6 +97,7 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K /`** | Project-wide Search with live context preview |
 | **`Ctrl+K f` / `h`** | Find / Find & Replace in file |
 | **`Ctrl+K g`** | Go to Line |
+| **`Ctrl+K j`** | Jump Mode (2-letter word labels: `j` jump / `s` select inclusive) |
 | **`Ctrl+K b` / `B`** | Focus file tree / Show or hide file tree sidebar |
 | **`Ctrl+K Tab`** | Open Tabs switcher (`1`–`9`, `↑`/`↓`, `Enter`) |
 | **`Ctrl+K w`** | Close tab |

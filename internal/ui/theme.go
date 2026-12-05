@@ -98,6 +98,12 @@ func applyTheme(p theme.Palette) {
 	renameSelStyle = lipgloss.NewStyle().Background(selBG).Foreground(fg)
 	renameCurStyle = lipgloss.NewStyle().Background(accent).Foreground(accentFG)
 
+	// Jump Mode (Ctrl+K j)
+	jumpDimStyle = lipgloss.NewStyle().Background(bg).Foreground(subtle)
+	jumpLabelStyle = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
+	jumpMatchedFirstStyle = lipgloss.NewStyle().Background(activeLine).Foreground(subtle)
+	jumpSecondStyle = lipgloss.NewStyle().Background(errCol).Foreground(accentFG).Bold(true)
+
 	// Welcome screen
 	welcomeTitleStyle = lipgloss.NewStyle().Background(bg).Bold(true).Foreground(accent)
 	welcomeSubStyle = lipgloss.NewStyle().Background(bg).Foreground(subtle)

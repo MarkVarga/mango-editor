@@ -176,10 +176,17 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 			cursorCol = m.cur.Col
 		}
 		selFrom, selTo := m.selectionOnLine(ln)
+		if m.jump != nil && m.jump.tab == m.tab && m.jump.matched != nil {
+			selFrom, selTo = m.jumpPreviewSelection(ln)
+		}
 		line := m.buf.Line(ln)
 		cells := lineCells(line, spans, cursorCol, selFrom, selTo)
 		m.applyFindMatchCells(cells, line, ln)
-		out[i] = gutter + m.renderCells(cells, spans, tw, baseStyle)
+		if m.jump != nil && m.jump.tab == m.tab {
+			out[i] = gutter + m.renderJumpCells(ln, cells, tw, baseStyle)
+		} else {
+			out[i] = gutter + m.renderCells(cells, spans, tw, baseStyle)
+		}
 	}
 	return out
 }
@@ -247,6 +254,57 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lip
 		drawn += cw
 	}
 	flush()
+	if drawn < w {
+		sb.WriteString(base.Render(strings.Repeat(" ", w-drawn)))
+	}
+	return sb.String()
+}
+
+// renderJumpCells renders one editor line while Jump Mode (Ctrl+K j) is active:
+// code is dimmed and 2-letter target labels are overlaid in-place with zero
+// layout shift.
+func (m Model) renderJumpCells(ln int, cells []cell, w int, base lipgloss.Style) string {
+	var sb strings.Builder
+	dim := jumpDimStyle.Background(base.GetBackground())
+	drawn := 0
+	for x := m.lft; drawn < w; x++ {
+		if r, st, ok := m.jumpLabelAt(ln, x); ok {
+			sb.WriteString(st.Render(string(r)))
+			drawn++
+			continue
+		}
+		if x >= len(cells) {
+			break
+		}
+		c := cells[x]
+		if c.cont {
+			// If a label overwrote the left half of a wide rune, fill the right half cleanly.
+			if _, _, prevLbl := m.jumpLabelAt(ln, x-1); prevLbl {
+				sb.WriteString(dim.Render(" "))
+				drawn++
+			} else if x == m.lft {
+				sb.WriteString(dim.Render(" "))
+				drawn++
+			}
+			continue
+		}
+		cw := 1
+		if c.r != ' ' {
+			cw = runeCells(c.r)
+		}
+		if drawn+cw > w {
+			break
+		}
+		st := dim
+		if c.sel {
+			st = base.Background(selectionBg)
+		}
+		if c.cursor {
+			st = cursorStyle
+		}
+		sb.WriteString(st.Render(string(c.r)))
+		drawn += cw
+	}
 	if drawn < w {
 		sb.WriteString(base.Render(strings.Repeat(" ", w-drawn)))
 	}
