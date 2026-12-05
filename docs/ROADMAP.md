@@ -34,6 +34,7 @@
 ## `v0.4.0` — Workspace Power & Ergonomics
 - [ ] **In-app Project / Workspace Switcher (`Ctrl+K o`)**: jump between recent projects without restarting `mg` (guards unsaved tabs, restarts LSPs cleanly, reloads tree).
 - [x] **Split panes**: vertical (`Ctrl+K v`) and horizontal (`Ctrl+K -`) splits, switch pane (`Ctrl+K o`), close split (`Ctrl+K x`).
+- [ ] **Jump Mode (`Ctrl+K j`)**: Leap/Jumpy-style 2-letter word labels over visible text with `j` (jump) and `s` (select inclusively through the end of the target word) suffix actions.
 - [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
 - [ ] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''`.
 - [ ] **Git gutter signs**: added/modified/deleted line indicators against `HEAD`.
