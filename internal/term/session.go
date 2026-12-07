@@ -1,0 +1,398 @@
+package term
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/charmbracelet/x/vt"
+	"github.com/charmbracelet/x/xpty"
+)
+
+// Status represents the live lifecycle state of an embedded terminal or agent.
+type Status int
+
+const (
+	// StatusRunning means the process is alive and has produced output recently
+	// (or just received user input).
+	StatusRunning Status = iota
+	// StatusWaiting means the process is alive but has produced no output for
+	// IdleThreshold, indicating it is likely waiting for user input.
+	StatusWaiting
+	// StatusExited means the process exited cleanly with code 0.
+	StatusExited
+	// StatusFailed means the process exited with a non-zero status or failed to start.
+	StatusFailed
+)
+
+// DefaultIdleThreshold is how long a live session stays silent before switching
+// from StatusRunning to StatusWaiting.
+const DefaultIdleThreshold = 4 * time.Second
+
+// DefaultScrollbackLines is the maximum number of off-screen history lines kept
+// per session.
+const DefaultScrollbackLines = 2000
+
+// SessionConfig configures a new embedded PTY session.
+type SessionConfig struct {
+	ID            int
+	Name          string
+	PresetID      string
+	Command       []string
+	WorkDir       string
+	IsAgent       bool
+	Width         int
+	Height        int
+	IdleThreshold time.Duration
+	OnUpdate      func()
+}
+
+// Session owns one running (or exited) subprocess attached to a cross-platform
+// PTY and backed by a concurrency-safe VT100/ANSI screen emulator.
+type Session struct {
+	ID       int
+	PresetID string
+	Command  []string
+	WorkDir  string
+	IsAgent  bool
+
+	mu            sync.Mutex
+	name          string
+	width         int
+	height        int
+	idleThreshold time.Duration
+	startedAt     time.Time
+	lastOutputAt  time.Time
+	endedAt       time.Time
+	exited        bool
+	exitCode      int
+	startErr      error
+	closed        bool
+
+	pty    xpty.Pty
+	emu    *vt.SafeEmulator
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
+	doneCh chan struct{}
+
+	onUpdate func()
+}
+
+// StartSession launches cfg.Command inside a new PTY + VT emulator.
+func StartSession(cfg SessionConfig) (*Session, error) {
+	if len(cfg.Command) == 0 {
+		return nil, errors.New("empty command")
+	}
+	w := max(10, cfg.Width)
+	h := max(4, cfg.Height)
+	idle := cfg.IdleThreshold
+	if idle <= 0 {
+		idle = DefaultIdleThreshold
+	}
+
+	p, err := xpty.NewPty(w, h)
+	if err != nil {
+		return nil, fmt.Errorf("create pty: %w", err)
+	}
+
+	emu := vt.NewSafeEmulator(w, h)
+	emu.SetScrollbackSize(DefaultScrollbackLines)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
+	if cfg.WorkDir != "" {
+		cmd.Dir = cfg.WorkDir
+	}
+	cmd.Env = buildEnv(os.Environ())
+
+	if err := p.Start(cmd); err != nil {
+		cancel()
+		_ = p.Close()
+		return nil, fmt.Errorf("start %q: %w", cfg.Command[0], err)
+	}
+
+	now := time.Now()
+	s := &Session{
+		ID:            cfg.ID,
+		PresetID:      cfg.PresetID,
+		Command:       append([]string(nil), cfg.Command...),
+		WorkDir:       cfg.WorkDir,
+		IsAgent:       cfg.IsAgent,
+		name:          cfg.Name,
+		width:         w,
+		height:        h,
+		idleThreshold: idle,
+		startedAt:     now,
+		lastOutputAt:  now,
+		pty:           p,
+		emu:           emu,
+		cmd:           cmd,
+		cancel:        cancel,
+		doneCh:        make(chan struct{}),
+		onUpdate:      cfg.OnUpdate,
+	}
+
+	go s.readPTYLoop()
+	go s.readVTResponsesLoop()
+	go s.waitLoop(ctx)
+
+	return s, nil
+}
+
+func buildEnv(base []string) []string {
+	out := make([]string, 0, len(base)+3)
+	hasTerm := false
+	hasColorTerm := false
+	for _, kv := range base {
+		switch {
+		case strings.HasPrefix(kv, "TERM="):
+			out = append(out, "TERM=xterm-256color")
+			hasTerm = true
+		case strings.HasPrefix(kv, "COLORTERM="):
+			out = append(out, "COLORTERM=truecolor")
+			hasColorTerm = true
+		default:
+			out = append(out, kv)
+		}
+	}
+	if !hasTerm {
+		out = append(out, "TERM=xterm-256color")
+	}
+	if !hasColorTerm {
+		out = append(out, "COLORTERM=truecolor")
+	}
+	return out
+}
+
+func (s *Session) readPTYLoop() {
+	buf := make([]byte, 16*1024)
+	for {
+		n, err := s.pty.Read(buf)
+		if n > 0 {
+			_, _ = s.emu.Write(buf[:n])
+			s.mu.Lock()
+			s.lastOutputAt = time.Now()
+			cb := s.onUpdate
+			s.mu.Unlock()
+			if cb != nil {
+				cb()
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// readVTResponsesLoop forwards emulator-generated replies (e.g. DSR cursor
+// position reports) back into the PTY so interactive TUI agents don't stall.
+func (s *Session) readVTResponsesLoop() {
+	buf := make([]byte, 1024)
+	for {
+		n, err := s.emu.Read(buf)
+		if n > 0 {
+			_, _ = s.pty.Write(buf[:n])
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return
+			}
+			return
+		}
+	}
+}
+
+func (s *Session) waitLoop(ctx context.Context) {
+	defer close(s.doneCh)
+	err := xpty.WaitProcess(ctx, s.cmd)
+	code := 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			code = exitErr.ExitCode()
+		} else if !errors.Is(err, context.Canceled) {
+			code = 1
+		}
+	}
+
+	s.mu.Lock()
+	s.exited = true
+	s.exitCode = code
+	s.endedAt = time.Now()
+	cb := s.onUpdate
+	s.mu.Unlock()
+
+	if cb != nil {
+		cb()
+	}
+}
+
+// Name returns the display name of the session.
+func (s *Session) Name() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.name
+}
+
+// SetName renames the session.
+func (s *Session) SetName(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.name = name
+}
+
+// Status computes the current lifecycle status at time now.
+func (s *Session) Status(now time.Time) Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exited {
+		if s.exitCode == 0 {
+			return StatusExited
+		}
+		return StatusFailed
+	}
+	if !s.lastOutputAt.IsZero() && now.Sub(s.lastOutputAt) >= s.idleThreshold {
+		return StatusWaiting
+	}
+	return StatusRunning
+}
+
+// ExitCode returns the process exit code (valid when Exited is true).
+func (s *Session) ExitCode() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.exitCode
+}
+
+// Elapsed returns the runtime duration of the session.
+func (s *Session) Elapsed(now time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exited && !s.endedAt.IsZero() {
+		return max(0, s.endedAt.Sub(s.startedAt))
+	}
+	return max(0, now.Sub(s.startedAt))
+}
+
+// Done returns a channel that closes when the subprocess exits.
+func (s *Session) Done() <-chan struct{} {
+	return s.doneCh
+}
+
+// WriteInput sends user keystrokes/bytes to the PTY and marks the session active.
+func (s *Session) WriteInput(p []byte) error {
+	if len(p) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	if s.exited || s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.lastOutputAt = time.Now()
+	pty := s.pty
+	s.mu.Unlock()
+	_, err := pty.Write(p)
+	return err
+}
+
+// Resize updates both the PTY window size and the VT emulator dimensions.
+func (s *Session) Resize(w, h int) {
+	w = max(10, w)
+	h = max(4, h)
+	s.mu.Lock()
+	if s.width == w && s.height == h {
+		s.mu.Unlock()
+		return
+	}
+	s.width = w
+	s.height = h
+	pty := s.pty
+	emu := s.emu
+	exited := s.exited
+	s.mu.Unlock()
+
+	emu.Resize(w, h)
+	if !exited && pty != nil {
+		_ = pty.Resize(w, h)
+	}
+}
+
+// ScrollbackLen returns how many lines are currently stored in scrollback.
+func (s *Session) ScrollbackLen() int {
+	if s.emu.IsAltScreen() {
+		return 0
+	}
+	return s.emu.ScrollbackLen()
+}
+
+// Render returns the styled ANSI lines for the terminal viewport.
+// scrollOffset == 0 renders the live screen; scrollOffset > 0 scrolls up into
+// the scrollback history (when not in alternate screen mode).
+func (s *Session) Render(scrollOffset int) []string {
+	s.mu.Lock()
+	h := s.height
+	s.mu.Unlock()
+
+	live := strings.Split(s.emu.Render(), "\n")
+	if len(live) > h {
+		live = live[:h]
+	}
+	for len(live) < h {
+		live = append(live, "")
+	}
+
+	if scrollOffset <= 0 || s.emu.IsAltScreen() {
+		return live
+	}
+
+	sb := s.emu.Scrollback()
+	sbLen := sb.Len()
+	if sbLen == 0 {
+		return live
+	}
+	if scrollOffset > sbLen {
+		scrollOffset = sbLen
+	}
+
+	out := make([]string, 0, h)
+	start := sbLen - scrollOffset
+	for i := start; i < sbLen && len(out) < h; i++ {
+		line := sb.Line(i)
+		out = append(out, line.Render())
+	}
+	for i := 0; i < len(live) && len(out) < h; i++ {
+		out = append(out, live[i])
+	}
+	return out
+}
+
+// Stop terminates the subprocess and closes the PTY. Safe to call multiple times.
+func (s *Session) Stop() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	cancel := s.cancel
+	cmd := s.cmd
+	pty := s.pty
+	s.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	if pty != nil {
+		_ = pty.Close()
+	}
+}
