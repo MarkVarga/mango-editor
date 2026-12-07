@@ -25,18 +25,19 @@ const defaultCompTimeout = 10 * time.Second
 // completion is one completion session: one word in one tab. comp == nil on
 // the Model means no session.
 type completion struct {
-	tab     *tab
-	line    int
-	anchor  buffer.Pos // where the word starts
-	manual  bool       // opened with Ctrl+Space: failures and empty replies are shown
-	reqCol  int        // cursor column (runes) of the request whose reply was applied
-	pending bool       // a request for this session is in flight
-	applied bool       // a reply has been applied to this session
-	list    lsp.CompletionList
-	shown   []int   // indexes into list.Items after ranking
-	matched [][]int // matched rune indexes per shown item
-	sel     int
-	top     int
+	tab          *tab
+	line         int
+	anchor       buffer.Pos // where the word starts
+	manual       bool       // opened with Ctrl+Space: failures and empty replies are shown
+	snippetsOnly bool       // local built-in/user snippets without an active LSP server
+	reqCol       int        // cursor column (runes) of the request whose reply was applied
+	pending      bool       // a request for this session is in flight
+	applied      bool       // a reply has been applied to this session
+	list         lsp.CompletionList
+	shown        []int   // indexes into list.Items after ranking
+	matched      [][]int // matched rune indexes per shown item
+	sel          int
+	top          int
 }
 
 // visible reports whether the list is drawn: a reply was applied and at least
@@ -88,10 +89,12 @@ func (m *Model) completionValid() bool {
 			return false
 		}
 	}
-	if spec, ok := lsp.ForFile(m.buf.Path); !ok {
-		return false
-	} else if cl := m.lsp.clients[spec.Name]; cl == nil || cl.Exited() {
-		return false
+	if !c.snippetsOnly {
+		if spec, ok := lsp.ForFile(m.buf.Path); !ok {
+			return false
+		} else if cl := m.lsp.clients[spec.Name]; cl == nil || cl.Exited() {
+			return false
+		}
 	}
 	return true
 }
@@ -219,6 +222,32 @@ func (m *Model) requestCompletion(manual bool, trig lsp.CompletionTrigger) tea.C
 	c, why := m.completionServer()
 	if c == nil {
 		if manual {
+			if snips := m.snippetCompletionItems(m.buf.Path); len(snips) > 0 {
+				line := m.buf.Line(m.cur.Line)
+				anchor := m.cur.Col
+				for anchor > 0 && isIdentRune(line[anchor-1]) {
+					anchor--
+				}
+				word := string(line[anchor:m.cur.Col])
+				merged := mergeSnippetCompletions(nil, snips, word, true)
+				if len(merged) > 0 {
+					m.comp = &completion{
+						tab:          m.tab,
+						line:         m.cur.Line,
+						anchor:       buffer.Pos{Line: m.cur.Line, Col: anchor},
+						manual:       true,
+						snippetsOnly: true,
+						applied:      true,
+						reqCol:       m.cur.Col,
+						list:         lsp.CompletionList{Items: merged},
+					}
+					m.refilterCompletion()
+					if m.comp.visible() {
+						return nil
+					}
+					m.endCompletion()
+				}
+			}
 			m.status = why
 		}
 		return nil
@@ -286,6 +315,15 @@ func (m *Model) applyCompletionReply(msg completionMsg) {
 		}
 		m.endCompletion()
 		return
+	}
+	if m.buf != nil && c.line < m.buf.LineCount() {
+		line := m.buf.Line(c.line)
+		cur := min(m.cur.Col, len(line))
+		word := ""
+		if c.anchor.Col <= cur {
+			word = string(line[c.anchor.Col:cur])
+		}
+		msg.list.Items = mergeSnippetCompletions(msg.list.Items, m.snippetCompletionItems(m.buf.Path), word, false)
 	}
 	c.list, c.applied, c.reqCol = msg.list, true, msg.col
 	m.refilterCompletion()
