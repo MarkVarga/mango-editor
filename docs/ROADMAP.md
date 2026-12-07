@@ -7,7 +7,7 @@
 
 ---
 
-## `v0.2.0` — Core IDE & Editing Fundamentals *(current)*
+## `v0.2.0` — Core IDE & Editing Fundamentals *(released)*
 - [x] **Core editing**: UTF-8 buffer, CRLF/LF preservation, smart undo/redo + atomic edits, selection, word jump/delete, copy/cut/paste (with in-editor + OSC 52 fallback), auto-indent & pair splitting, multi-line `Tab`/`Shift+Tab`, toggle line comment (`Ctrl+K c`), `Ctrl+X` delete line (without clobbering clipboard).
 - [x] **Navigation & Search**: Tabs, Quick Open (`Ctrl+K p`, `:line`), Go to Line (`Ctrl+K g`), in-file Find & Replace (`Ctrl+K f` / `Ctrl+K h`), Project-wide Search (`Ctrl+K /`) with live preview.
 - [x] **File Tree**: lazy expand/collapse, create file (`a`), create folder (`A`), rename (`r`/`F2`, syncs open tabs & LSP), delete (`d`/`Del`, confirmation + dirty-tab warning).
@@ -16,7 +16,7 @@
 
 ---
 
-## `v0.3.0` — Daily-Driver Essentials *(target: reliable daily coding)*
+## `v0.3.0` — Daily-Driver Essentials *(released)*
 - [x] **External file change detection & atomic save**: detect files modified on disk outside `mg` (reload clean buffers, warn before overwriting dirty ones); write via temp file + rename so crashes never corrupt files.
 - [x] **LSP Formatting (`textDocument/formatting`)**: format document (`Ctrl+K =`) — optional format-on-save will hook into the config file.
 - [x] **Diagnostics navigation**: File Errors transient mode (`Ctrl+K e` with `n`/`p` & floating hover-style popup) and Project Diagnostics preview modal (`Ctrl+K E`).
@@ -32,13 +32,21 @@
 
 ---
 
-## `v0.4.0` — Workspace Power & Ergonomics
-- [ ] **In-app Project / Workspace Switcher (`Ctrl+K o`)**: jump between recent projects without restarting `mg` (guards unsaved tabs, restarts LSPs cleanly, reloads tree).
-- [x] **Split panes**: vertical (`Ctrl+K v`) and horizontal (`Ctrl+K -`) splits, switch pane (`Ctrl+K o`), close split (`Ctrl+K x`).
+## `v0.4.0` — Git Workspace & Daily-Driver Power *(next)*
+*Introduces Mango's zero-clutter top-level workspace tab model (**1: Editor** · **2: Git**, with **3: Agents & Terminals** planned for `v0.5.0+`).*
+
+- [x] **Split panes**: vertical (`Ctrl+K v`) and horizontal (`Ctrl+K -`) splits, switch pane (`Ctrl+K o` / `Ctrl+K ←→↑↓`), close split (`Ctrl+K x`).
+- [ ] **Git Awareness (Tier 1, pure Go via `git` CLI)**: status bar branch + ahead/behind, file tree status badges (`M`/`A`/`D`/`?`, dimmed ignored), and live editor gutter diff signs (`│`/`~`/`▾`) against `HEAD`, refreshed asynchronously.
+- [ ] **Magit-Inspired Git Workspace Tab (Tier 2)**: dedicated full-bleed Git tab (`Alt+2` / `Ctrl+K G`) with collapsible Untracked / Unstaged / Staged / Recent Commits sections, `Tab`-expandable inline diffs, and single-key Which-Key actions (`s`/`u` file & hunk stage/unstage, `x` discard, `c` commit, `P`/`F` push/pull, `b` branch switcher, `Enter` jump to editor).
+- [ ] **In-app Project / Workspace Switcher (`Ctrl+K P`)**: jump between recent projects without restarting `mg` (guards unsaved tabs, restarts LSPs cleanly, reloads tree & git state).
 - [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
 - [ ] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''`.
-- [ ] **Git gutter signs**: added/modified/deleted line indicators against `HEAD`.
 - [ ] **Built-in snippets**: TS/TSX/React, Go, and optional VS Code snippet JSON loading merged into completion.
+
+---
+
+## `v0.5.0` — Agents & Terminals Workspace
+- [ ] **Agents & Terminals Tab (`Alt+3`)**: dedicated zero-clutter workspace tab for embedded terminals and agentic coding workflows (inspired by `herdr`).
 
 ---
 
