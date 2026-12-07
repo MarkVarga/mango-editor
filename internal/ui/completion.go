@@ -229,7 +229,7 @@ func (m *Model) requestCompletion(manual bool, trig lsp.CompletionTrigger) tea.C
 					anchor--
 				}
 				word := string(line[anchor:m.cur.Col])
-				merged := mergeSnippetCompletions(nil, snips, word, true)
+				merged := mergeSnippetCompletions(nil, snips, word, false)
 				if len(merged) > 0 {
 					m.comp = &completion{
 						tab:          m.tab,
