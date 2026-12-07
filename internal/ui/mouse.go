@@ -124,7 +124,7 @@ func (m *Model) handleWorkspaceBarClick(x int) tea.Cmd {
 	if m.arkaw != nil && m.arkaw.Holding() {
 		hintW := 0
 		if m.width >= 54 {
-			hintW = lipgloss.Width("Alt+1/2/3 · Ctrl+\\ ")
+			hintW = lipgloss.Width("Alt+1/2/3 · Ctrl+K ")
 		}
 		pillW := lipgloss.Width(" ⚡ ARKAW ")
 		pillEnd := m.width - hintW - 1
