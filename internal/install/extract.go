@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -36,8 +37,16 @@ func safeJoin(dest, name string) (string, error) {
 		return "", fmt.Errorf("archive entry %q has an absolute path", name)
 	}
 	// IsLocal also rejects Windows device names (CON, NUL, COM1...).
-	if clean := strings.TrimSuffix(filepath.FromSlash(name), string(filepath.Separator)); clean != "" && !filepath.IsLocal(clean) {
+	clean := strings.TrimSuffix(filepath.FromSlash(name), string(filepath.Separator))
+	if clean != "" && !filepath.IsLocal(clean) {
 		return "", fmt.Errorf("archive entry %q is not a plain relative path", name)
+	}
+	if runtime.GOOS == "windows" {
+		for _, seg := range strings.Split(filepath.ToSlash(clean), "/") {
+			if isWindowsReservedName(seg) {
+				return "", fmt.Errorf("archive entry %q uses a Windows reserved device name", name)
+			}
+		}
 	}
 	target := filepath.Join(dest, filepath.FromSlash(name))
 	rel, err := filepath.Rel(dest, target)
@@ -45,6 +54,24 @@ func safeJoin(dest, name string) (string, error) {
 		return "", fmt.Errorf("archive entry %q points outside the install folder", name)
 	}
 	return target, nil
+}
+
+func isWindowsReservedName(seg string) bool {
+	if seg == "" {
+		return false
+	}
+	base := seg
+	if dot := strings.IndexByte(base, '.'); dot >= 0 {
+		base = base[:dot]
+	}
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return true
+	}
+	return false
 }
 
 func writeFile(target string, r io.Reader, mode os.FileMode) error {
