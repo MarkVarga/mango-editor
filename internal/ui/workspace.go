@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"mango-editor/internal/config"
 )
 
 // workspaceKind identifies the active full-bleed top-level workspace tab.
@@ -21,6 +23,7 @@ var (
 	wsTabActive     = lipgloss.NewStyle().Background(lipgloss.Color("215")).Foreground(lipgloss.Color("234")).Bold(true)
 	wsTabInactive   = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("250"))
 	wsTabBadgeStyle = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("215")).Bold(true)
+	wsArkawStyle    = lipgloss.NewStyle().Background(lipgloss.Color("215")).Foreground(lipgloss.Color("234")).Bold(true)
 	wsHintStyle     = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("242"))
 )
 
@@ -88,20 +91,60 @@ func (m Model) renderWorkspaceBar() string {
 	leftStr := left.String()
 	leftW := lipgloss.Width(leftStr)
 
+	arkawPill := ""
+	if m.arkaw != nil && m.arkaw.Holding() {
+		arkawPill = wsArkawStyle.Render(" ⚡ ARKAW ") + wsBarStyle.Render(" ")
+	}
+	arkawW := lipgloss.Width(arkawPill)
+
 	hint := ""
 	if m.width >= 48 {
 		hint = "Alt+1/2 · Ctrl+K G "
 	}
 	hintW := lipgloss.Width(hint)
-	if leftW+hintW+2 > w {
+	if leftW+arkawW+hintW+2 > w {
 		hint = ""
 		hintW = 0
 	}
+	if leftW+arkawW+2 > w {
+		arkawPill = ""
+		arkawW = 0
+	}
 
-	gap := max(0, w-leftW-hintW)
-	out := leftStr + wsBarStyle.Render(strings.Repeat(" ", gap))
+	gap := max(0, w-leftW-arkawW-hintW)
+	out := leftStr + wsBarStyle.Render(strings.Repeat(" ", gap)) + arkawPill
 	if hint != "" {
 		out += wsHintStyle.Render(hint)
 	}
 	return padRightBg(out, w, wsBarStyle)
+}
+
+// Close releases background OS resources (ARKAW wake locks, etc.) on exit.
+func (m Model) Close() {
+	if m.arkaw != nil {
+		_ = m.arkaw.Close()
+	}
+}
+
+// cycleArkawMode cycles ARKAW Mode (auto -> on -> off -> auto) and updates status.
+func (m *Model) cycleArkawMode() {
+	if m.arkaw == nil {
+		return
+	}
+	mode, err := m.arkaw.CycleMode()
+	m.cfg.ArkawMode = mode.String()
+	if m.recordState {
+		_ = config.Save(m.cfg)
+	}
+	if err != nil {
+		m.status = fmt.Sprintf("ARKAW: %s (%v)", mode.Label(), err)
+		return
+	}
+	state := "idle"
+	if m.arkaw.Holding() {
+		state = "awake via " + m.arkaw.Backend()
+	} else if mode == "off" {
+		state = "disabled"
+	}
+	m.status = fmt.Sprintf("ARKAW: %s (%s)", mode.Label(), state)
 }
