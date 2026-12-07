@@ -143,6 +143,27 @@ func TestAgentWhichKeyChordInTerminalFocus(t *testing.T) {
 	if m.chordArmed {
 		t.Fatal("expected Ctrl+K Ctrl+K to disarm chord")
 	}
+
+	// Launch a second session and test Ctrl+K Tab session switcher popup.
+	m.launchAgentSession("Agent 2", "custom", testSleepCommand(), true)
+	if m.agentView.sel != 1 {
+		t.Fatalf("expected sel=1 on second session, got %d", m.agentView.sel)
+	}
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m = next.(Model)
+	if m.agentView.picker == nil || m.agentView.picker.sel != 0 {
+		t.Fatalf("expected Ctrl+K Tab picker preselecting next session (0), got %+v", m.agentView.picker)
+	}
+	if !strings.Contains(ansi.Strip(m.render()), "Sessions (2)") {
+		t.Fatalf("expected Sessions (2) popup in rendered view")
+	}
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = next.(Model)
+	if m.agentView.picker != nil || m.agentView.sel != 0 || m.agentView.focus != agentFocusTerminal {
+		t.Fatalf("expected Enter to switch to session 0 and focus terminal")
+	}
 }
 
 func TestAgentWaitingIndicatorInWorkspaceBarAndQuitGuard(t *testing.T) {
