@@ -175,6 +175,10 @@ var leaderCommands = []leaderCmd{
 	{key: "G", group: "Help", label: "Git workspace (Magit)", run: func(m *Model) tea.Cmd {
 		return m.switchWorkspace(wsGit)
 	}},
+	{key: "P", group: "Help", label: "Switch project", run: func(m *Model) tea.Cmd {
+		m.openProjectPicker()
+		return nil
+	}},
 	{key: "t", group: "Help", label: "Select theme", run: func(m *Model) tea.Cmd {
 		m.openThemePicker()
 		return nil
