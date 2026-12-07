@@ -27,6 +27,7 @@ type Config struct {
 	ShowLineNumbers     bool              `json:"showLineNumbers"`
 	HighlightActiveLine bool              `json:"highlightActiveLine"`
 	ShowWelcomeLogo     bool              `json:"showWelcomeLogo"`
+	MouseEnabled        bool              `json:"mouseEnabled"`
 	ArkawMode           string            `json:"arkawMode,omitempty"`
 	CustomColors        map[string]string `json:"customColors,omitempty"`
 }
@@ -42,6 +43,7 @@ func Default() Config {
 		ShowLineNumbers:     true,
 		HighlightActiveLine: true,
 		ShowWelcomeLogo:     true,
+		MouseEnabled:        true,
 		ArkawMode:           "auto",
 	}
 }
@@ -249,6 +251,11 @@ func SchemaJSON() string {
       "type": "boolean",
       "default": true,
       "description": "Display the TrueColor Unicode half-block Mango logo on the Welcome Screen."
+    },
+    "mouseEnabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Enable mouse click, drag selection, and scroll wheel support across all workspaces."
     },
     "arkawMode": {
       "type": "string",

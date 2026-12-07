@@ -117,6 +117,7 @@ type Model struct {
 	quitArmed      bool
 	closeArmed     bool // Ctrl+W on a tab with unsaved changes asked what to do
 	overwriteArmed bool // Ctrl+S on a file modified on disk asked what to do
+	mouseDragging  bool // left mouse button held down in editor for drag selection
 
 	width, height int
 }
@@ -277,6 +278,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyResolve(msg)
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+	case tea.MouseClickMsg:
+		return m.handleMouseClick(msg)
+	case tea.MouseMotionMsg:
+		return m.handleMouseMotion(msg)
+	case tea.MouseReleaseMsg:
+		m.mouseDragging = false
+		return m, nil
+	case tea.MouseWheelMsg:
+		return m.handleMouseWheel(msg)
 	case tea.PasteMsg:
 		if m.treeOp != nil {
 			if m.treeOp.input != nil {
@@ -581,10 +591,16 @@ func (m Model) View() tea.View {
 	if m.welcome != nil {
 		v := tea.NewView(m.renderWelcome())
 		v.AltScreen = true
+		if m.cfg.MouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
 		return v
 	}
 	v := tea.NewView(m.render())
 	v.AltScreen = true
+	if m.cfg.MouseEnabled {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	return v
 }
 
