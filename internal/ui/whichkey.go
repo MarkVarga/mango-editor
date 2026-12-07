@@ -451,8 +451,11 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		}
 	} else {
 		// Compact stacked fallback for narrow terminals.
+		// Use 2 wide columns by default so labels stay untruncated; switch to
+		// 3 columns only when focused in the tree (where the extra File Tree
+		// direct-keys section needs extra vertical room on 80x24 screens).
 		numCols := 1
-		if inner >= 54 {
+		if m.focus == focusTree && inner >= 54 {
 			numCols = 3
 		} else if inner >= 36 {
 			numCols = 2
