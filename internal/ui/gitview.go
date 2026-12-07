@@ -757,11 +757,6 @@ func (m *Model) armDiscardGitRow(rows []gitRow, cur *gitRow) {
 	case gitRowFile:
 		m.gitView.selActive = false
 		m.gitView.discard = &gitDiscardTarget{path: cur.path, untracked: cur.untracked}
-		if cur.untracked {
-			m.status = fmt.Sprintf("Delete untracked file %s? y confirm · Esc cancel", cur.path)
-		} else {
-			m.status = fmt.Sprintf("Discard changes to %s? y confirm · Esc cancel", cur.path)
-		}
 	case gitRowHunk:
 		m.gitView.selActive = false
 		fd, ok := m.gitView.diffs[diffKey(false, cur.path)]
@@ -769,7 +764,6 @@ func (m *Model) armDiscardGitRow(rows []gitRow, cur *gitRow) {
 			return
 		}
 		m.gitView.discard = &gitDiscardTarget{path: cur.path, isHunk: true, hunkIdx: cur.hunkIdx, fd: fd}
-		m.status = fmt.Sprintf("Discard hunk #%d in %s? y confirm · Esc cancel", cur.hunkIdx+1, cur.path)
 	case gitRowDiffLine:
 		fd, ok := m.gitView.diffs[diffKey(false, cur.path)]
 		if !ok {
@@ -782,7 +776,6 @@ func (m *Model) armDiscardGitRow(rows []gitRow, cur *gitRow) {
 			return
 		}
 		m.gitView.discard = &gitDiscardTarget{path: cur.path, isHunk: true, hunkIdx: cur.hunkIdx, selectedLines: picked, fd: fd}
-		m.status = fmt.Sprintf("Discard %d line(s) in %s? y confirm · Esc cancel", len(picked), cur.path)
 	}
 }
 
@@ -1005,6 +998,8 @@ func (m Model) renderGitWorkspace(h, w int) []string {
 		out = m.overlayGitCommitModal(out, w)
 	} else if gv.branch != nil {
 		out = m.overlayGitBranchModal(out, w)
+	} else if gv.discard != nil {
+		out = m.overlayGitDiscardModal(out, w)
 	}
 	return out
 }
@@ -1188,6 +1183,64 @@ func (m Model) overlayGitBranchModal(lines []string, w int) []string {
 	}
 	box := renderModalBox(body, boxW)
 	return placeCenteredModal(lines, box, w)
+}
+
+func (m Model) overlayGitDiscardModal(lines []string, w int) []string {
+	d := m.gitView.discard
+	boxW := min(max(44, w-8), 72)
+	innerW := max(10, boxW-4)
+
+	title := "Confirm Discard"
+	var question string
+	switch {
+	case d.untracked:
+		title = "Confirm Delete Untracked File"
+		question = fmt.Sprintf("Permanently delete untracked file %q?", d.path)
+	case len(d.selectedLines) > 0:
+		question = fmt.Sprintf("Discard %d selected line(s) in %q?", len(d.selectedLines), d.path)
+	case d.isHunk:
+		question = fmt.Sprintf("Discard hunk #%d in %q?", d.hunkIdx+1, d.path)
+	default:
+		question = fmt.Sprintf("Discard all unstaged changes in %q?", d.path)
+	}
+
+	var body []string
+	body = append(body, treeOpWarnStyle.Render(title), "")
+	// Wrap long question text cleanly inside innerW so it never clips.
+	for _, wl := range wrapWords(question, innerW) {
+		body = append(body, wl)
+	}
+	body = append(body,
+		"",
+		wkDimStyle.Render("This action cannot be undone."),
+		"",
+		wkKeyStyle.Render("y")+" Confirm   "+wkKeyStyle.Render("n")+"/"+wkKeyStyle.Render("Esc")+" Cancel",
+	)
+	box := renderModalBox(body, boxW)
+	return placeCenteredModal(lines, box, w)
+}
+
+func wrapWords(s string, maxW int) []string {
+	if maxW <= 0 || len(s) <= maxW {
+		return []string{s}
+	}
+	words := strings.Fields(s)
+	var lines []string
+	cur := ""
+	for _, w := range words {
+		if cur == "" {
+			cur = w
+		} else if len(cur)+1+len(w) <= maxW {
+			cur += " " + w
+		} else {
+			lines = append(lines, cur)
+			cur = w
+		}
+	}
+	if cur != "" {
+		lines = append(lines, cur)
+	}
+	return lines
 }
 
 func renderModalBox(body []string, boxW int) []string {

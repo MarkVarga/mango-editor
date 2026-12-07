@@ -232,4 +232,21 @@ func TestGitVisualLineSelection(t *testing.T) {
 	if m.gitView.selActive || m.workspace != wsGit {
 		t.Fatalf("expected Esc to clear selActive and stay in wsGit, got selActive=%v ws=%v", m.gitView.selActive, m.workspace)
 	}
+
+	// Pressing 'x' on a diff line opens the centered Discard confirmation popup.
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m = next.(Model)
+	if m.gitView.discard == nil {
+		t.Fatalf("expected discard confirmation modal to open on 'x'")
+	}
+	popupView := ansi.Strip(m.render())
+	if !strings.Contains(popupView, "Confirm Discard") || !strings.Contains(popupView, "Confirm") {
+		t.Fatalf("expected Confirm Discard popup in view:\n%s", popupView)
+	}
+	// Esc cancels the discard popup.
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = next.(Model)
+	if m.gitView.discard != nil {
+		t.Fatalf("expected discard modal to close on Esc")
+	}
 }

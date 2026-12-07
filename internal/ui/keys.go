@@ -43,7 +43,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.handleWelcomeKey(stroke, k.Text)
 	}
 	if m.workspace == wsGit {
-		gitModalOpen := m.gitView != nil && (m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.viewer != nil)
+		gitModalOpen := m.gitView != nil && (m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.viewer != nil || m.gitView.discard != nil)
 		if !gitModalOpen {
 			switch stroke {
 			case "alt+1":
