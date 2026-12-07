@@ -58,6 +58,7 @@ type agentWorkspace struct {
 	launcher *agentLauncherModal
 	confirm  *agentConfirmModal
 	rename   *renameBox
+	picker   *tabPicker // Ctrl+K Tab session switcher popup (matches Editor's tabPicker)
 }
 
 var (
@@ -286,6 +287,10 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 	if av.launcher != nil {
 		return m.handleAgentLauncherKey(stroke, k.Text)
 	}
+	if av.picker != nil {
+		m.handleAgentPickerKey(stroke, k.Text)
+		return nil
+	}
 
 	// If Ctrl+K Which-Key is armed in Agents workspace, dispatch the chord key.
 	if m.chordArmed {
@@ -382,6 +387,9 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "n":
 		m.openAgentLauncher()
+		return nil
+	case "tab":
+		m.openAgentPicker()
 		return nil
 	case "b":
 		av.sidebarVisible = !av.sidebarVisible
@@ -647,10 +655,154 @@ func (m Model) renderAgentWorkspace(h, w int) []string {
 	if av.confirm != nil {
 		out = m.overlayAgentConfirm(out, w, av.confirm)
 	}
+	if av.picker != nil {
+		out = m.overlayAgentPicker(out, w, now)
+	}
 	if m.chordArmed {
 		out = m.overlayAgentWhichKey(out, w)
 	}
 	return out
+}
+
+func (m *Model) openAgentPicker() {
+	av := m.ensureAgentWorkspace()
+	if len(av.sessions) == 0 {
+		m.status = "no open sessions (press n to launch)"
+		return
+	}
+	// Preselect the next session so Ctrl+K Tab -> Enter quickly flips sessions.
+	sel := 0
+	if len(av.sessions) > 1 {
+		sel = (av.sel + 1) % len(av.sessions)
+	}
+	top := 0
+	if sel >= tabPickerMaxRows {
+		top = sel - tabPickerMaxRows + 1
+	}
+	av.picker = &tabPicker{sel: sel, top: top}
+}
+
+func (m *Model) handleAgentPickerKey(stroke, text string) {
+	av := m.agentView
+	if av == nil || av.picker == nil {
+		return
+	}
+	tp := av.picker
+	n := len(av.sessions)
+	if n == 0 {
+		av.picker = nil
+		return
+	}
+	switch {
+	case stroke == "esc":
+		av.picker = nil
+		return
+	case stroke == "enter":
+		idx := tp.sel
+		av.picker = nil
+		if idx >= 0 && idx < len(av.sessions) {
+			av.sel = idx
+			av.focus = agentFocusTerminal
+		}
+		return
+	case stroke == "down" || stroke == "j" || stroke == "tab" || stroke == "ctrl+n":
+		tp.sel = (tp.sel + 1) % n
+	case stroke == "up" || stroke == "k" || stroke == "shift+tab" || stroke == "ctrl+p":
+		tp.sel = (tp.sel - 1 + n) % n
+	case stroke == "home":
+		tp.sel = 0
+	case stroke == "end":
+		tp.sel = n - 1
+	default:
+		hk := stroke
+		if len(text) == 1 {
+			hk = text
+		}
+		if len(hk) == 1 && hk[0] >= '1' && hk[0] <= '9' {
+			idx := int(hk[0] - '1')
+			if idx < n {
+				av.picker = nil
+				av.sel = idx
+				av.focus = agentFocusTerminal
+				return
+			}
+		}
+	}
+	if tp.sel < tp.top {
+		tp.top = tp.sel
+	}
+	if tp.sel >= tp.top+tabPickerMaxRows {
+		tp.top = tp.sel - tabPickerMaxRows + 1
+	}
+}
+
+func (m Model) overlayAgentPicker(lines []string, w int, now time.Time) []string {
+	av := m.agentView
+	if av == nil || av.picker == nil || len(av.sessions) == 0 || w < 20 || len(lines) < 5 {
+		return lines
+	}
+	tp := av.picker
+	boxW := min(max(36, w-10), 66)
+	inner := boxW - 2
+	title := fmt.Sprintf(" Sessions (%d) ", len(av.sessions))
+	foot := " ↑/↓ · Tab · 1-9 · Enter switch · Esc cancel "
+
+	rowsCount := min(len(av.sessions), min(tabPickerMaxRows, max(1, len(lines)-2)))
+	top := max(0, min(tp.top, len(av.sessions)-rowsCount))
+
+	body := make([]string, 0, rowsCount)
+	for i := 0; i < rowsCount; i++ {
+		idx := top + i
+		s := av.sessions[idx]
+		st := s.Status(now)
+
+		hk := "  "
+		if idx < 9 {
+			hk = fmt.Sprintf("%d ", idx+1)
+		}
+		var icon, tag string
+		var iconStyle lipgloss.Style
+		switch st {
+		case term.StatusRunning:
+			icon = "●"
+			iconStyle = agentRunningStyle
+			tag = "running " + formatElapsed(s.Elapsed(now))
+		case term.StatusWaiting:
+			icon = "◉"
+			iconStyle = agentWaitingStyle
+			tag = "waiting!"
+		case term.StatusExited:
+			icon = "✓"
+			iconStyle = agentExitedStyle
+			tag = "exited"
+		case term.StatusFailed:
+			icon = "✗"
+			iconStyle = agentFailedStyle
+			tag = fmt.Sprintf("failed (%d)", s.ExitCode())
+		}
+		activeMark := " "
+		if idx == av.sel {
+			activeMark = "*"
+		}
+
+		nameMax := max(6, inner-len(tag)-9)
+		name := ansi.Truncate(s.Name(), nameMax, "…")
+		pad := max(1, inner-len(hk)-len(activeMark)-lipgloss.Width(name)-len(tag)-5)
+
+		if idx == tp.sel {
+			row := fmt.Sprintf(" %s%s %s %s%s%s ", hk, activeMark, icon, name, strings.Repeat(" ", pad), tag)
+			body = append(body, pickSelStyle.Render(padRight(ansi.Truncate(row, inner, ""), inner)))
+		} else {
+			tagStr := gitContextStyle.Render(tag)
+			if st == term.StatusWaiting {
+				tagStr = agentWaitingStyle.Render(tag)
+			}
+			row := " " + wkKeyStyle.Render(hk) + gitContextStyle.Render(activeMark+" ") +
+				iconStyle.Render(icon) + " " + name + strings.Repeat(" ", pad) + tagStr + " "
+			body = append(body, boxFill(ansi.Truncate(row, inner, ""), inner))
+		}
+	}
+	return overlayCenteredModal(lines, w, title, foot, body, boxW)
 }
 
 func (m *Model) handleAgentChordKey(stroke, text string) tea.Cmd {
@@ -672,6 +824,9 @@ func (m *Model) handleAgentChordKey(stroke, text string) tea.Cmd {
 			_ = s.WriteInput([]byte{0x0b})
 			av.focus = agentFocusTerminal
 		}
+		return nil
+	case "tab":
+		m.openAgentPicker()
 		return nil
 	case "b":
 		if !av.sidebarVisible {
@@ -769,6 +924,7 @@ func (m Model) overlayAgentWhichKey(lines []string, w int) []string {
 	foot := " Press a key · Ctrl+K again sends literal Ctrl+K to terminal · Esc cancel "
 
 	items := [][2]string{
+		{"Tab", "Switch session (popup)"},
 		{"b", "Focus sidebar / terminal"},
 		{"B", "Show/Hide sidebar"},
 		{"n", "New session"},
@@ -779,7 +935,6 @@ func (m Model) overlayAgentWhichKey(lines []string, w int) []string {
 		{"R", "Rename session"},
 		{"w", "Cycle ARKAW keep-awake"},
 		{"1", "Switch to Editor"},
-		{"G", "Switch to Git"},
 		{"Ctrl+K", "Send Ctrl+K to terminal"},
 	}
 
