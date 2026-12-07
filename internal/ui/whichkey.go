@@ -451,22 +451,25 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		}
 	} else {
 		// Compact stacked fallback for narrow terminals.
-		colW := 26
-		numCols := max(1, min(2, inner/colW))
-		colW = max(12, inner/numCols)
-		if m.focus == focusTree {
-			body = append(body, " "+wkGroupStyle.Render("File Tree (direct keys)"))
-			for i := 0; i < len(treeDirect); i += numCols {
-				var row strings.Builder
-				for c := 0; c < numCols && i+c < len(treeDirect); c++ {
-					td := treeDirect[i+c]
-					entry := " " + wkKeyStyle.Render(fmt.Sprintf("%-3s", td[0])) + " " + td[1]
-					entry = ansi.Truncate(entry, max(1, colW-1), "")
-					pad := max(0, colW-ansi.StringWidth(entry))
-					row.WriteString(entry + strings.Repeat(" ", pad))
-				}
-				body = append(body, row.String())
+		numCols := 1
+		if inner >= 54 {
+			numCols = 3
+		} else if inner >= 36 {
+			numCols = 2
+		}
+		colW := max(12, inner/numCols)
+		fmtNarrow := func(key, label string, dim bool) string {
+			kl := key
+			if kl == "tab" {
+				kl = "Tab"
 			}
+			var entry string
+			if dim {
+				entry = " " + wkDimStyle.Render(fmt.Sprintf("%-2s %s", kl, label))
+			} else {
+				entry = " " + wkKeyStyle.Render(fmt.Sprintf("%-2s", kl)) + " " + label
+			}
+			return ansi.Truncate(entry, max(1, colW-1), "")
 		}
 		for _, g := range groups {
 			body = append(body, " "+wkGroupStyle.Render(g))
@@ -474,7 +477,21 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 			for i := 0; i < len(cmds); i += numCols {
 				var row strings.Builder
 				for c := 0; c < numCols && i+c < len(cmds); c++ {
-					entry := m.formatLeaderEntry(cmds[i+c], colW)
+					lc := cmds[i+c]
+					entry := fmtNarrow(lc.key, lc.label, lc.needsFile && m.buf == nil)
+					pad := max(0, colW-ansi.StringWidth(entry))
+					row.WriteString(entry + strings.Repeat(" ", pad))
+				}
+				body = append(body, row.String())
+			}
+		}
+		if m.focus == focusTree {
+			body = append(body, " "+wkGroupStyle.Render("File Tree (direct keys)"))
+			for i := 0; i < len(treeDirect); i += numCols {
+				var row strings.Builder
+				for c := 0; c < numCols && i+c < len(treeDirect); c++ {
+					td := treeDirect[i+c]
+					entry := fmtNarrow(td[0], td[1], false)
 					pad := max(0, colW-ansi.StringWidth(entry))
 					row.WriteString(entry + strings.Repeat(" ", pad))
 				}
