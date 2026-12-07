@@ -99,6 +99,7 @@ type Model struct {
 	treeHelp        bool           // ? file tree shortcuts Which-Key popup
 	themePick       *themePicker   // Ctrl+K t theme selector modal
 	tabPick         *tabPicker     // Ctrl+K Tab open tabs switcher modal
+	projectPick     *projectPicker // Ctrl+K P in-app project switcher modal
 	jump            *jumpSession   // Ctrl+K j Jump/Select word mode
 	welcome         *welcomeScreen // home dashboard when launched with no arguments
 	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
@@ -595,6 +596,7 @@ func (m Model) render() string {
 	editorLines = m.overlayTreeOp(editorLines, totalW)
 	editorLines = m.overlayThemePicker(editorLines, totalW)
 	editorLines = m.overlayTabPicker(editorLines, totalW)
+	editorLines = m.overlayProjectPicker(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)
 	editorLines = m.overlayWhichKey(editorLines, totalW)

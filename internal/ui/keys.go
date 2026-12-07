@@ -68,6 +68,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.handleTabPickerKey(stroke, k.Text)
 		return m, nil
 	}
+	if m.projectPick != nil { // Project switcher modal: takes every key
+		return m, m.handleProjectPickerKey(stroke, k.Text)
+	}
 	if m.jump != nil { // Jump Mode (Ctrl+K j): takes every key
 		m.handleJumpKey(stroke, k.Text)
 		return m, nil
