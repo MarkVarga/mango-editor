@@ -13,11 +13,11 @@ import (
 
 func TestQuickOpenSkipsIgnoredAndFuzzyOpens(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{
-		"main.go":                  "package main\n",
-		"src/ui/app.go":            "package ui\n",
-		"src/ui/util.go":           "package ui\n",
-		"node_modules/pkg/app.js":  "ignored\n",
-		".git/HEAD":                "ref: refs/heads/main\n",
+		"main.go":                 "package main\n",
+		"src/ui/app.go":           "package ui\n",
+		"src/ui/util.go":          "package ui\n",
+		"node_modules/pkg/app.js": "ignored\n",
+		".git/HEAD":               "ref: refs/heads/main\n",
 	})
 	m = press(t, m, "ctrl+k", "p")
 	if m.quick == nil || m.quick.loading {

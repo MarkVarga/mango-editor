@@ -7,8 +7,9 @@
   </p>
 
   <p>
+    <a href="https://github.com/MarkVarga/mango-editor/actions/workflows/ci.yml"><img src="https://github.com/MarkVarga/mango-editor/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
-    <img src="https://img.shields.io/badge/CGO-0%20(Pure%20Go)-8AB17D?style=flat-square" alt="Pure Go" />
+    <img src="https://img.shields.io/badge/CGO-0%20(Pure%20Go)-8AB17D?style=flat-square&logo=go&logoColor=white" alt="Pure Go" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux-F2A65A?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/License-MIT-E07A5F?style=flat-square" alt="MIT License" />
   </p>

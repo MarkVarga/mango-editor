@@ -753,8 +753,8 @@ func answerCodeAction(send func(any), m msg) {
 	case "command":
 		result = []any{
 			map[string]any{
-				"title":   "Run server fix",
-				"command": "fake.applyFix",
+				"title":     "Run server fix",
+				"command":   "fake.applyFix",
 				"arguments": []any{uri},
 			},
 		}

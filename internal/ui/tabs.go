@@ -27,11 +27,12 @@ type tab struct {
 	auxSynced  map[string]int // auxiliary server name -> last synced buffer version
 	diskWarned bool           // already warned about external modification/deletion
 
-	gitHeadLoaded  bool                  // HEAD content fetch completed for buf
-	gitHeadPending bool                  // HEAD content fetch in flight
-	gitTracked     bool                  // file exists in HEAD
-	gitHeadLines   []string              // committed lines from HEAD
-	gitGutter      map[int]git.LineChange // 0-based line -> gutter diff sign
+	gitHeadLoaded    bool                   // HEAD content fetch completed for buf
+	gitHeadPending   bool                   // HEAD content fetch in flight
+	gitTracked       bool                   // file exists in HEAD
+	gitHeadLines     []string               // committed lines from HEAD
+	gitGutter        map[int]git.LineChange // 0-based line -> gutter diff sign
+	gitGutterVersion int                    // buffer version gitGutter was computed for
 }
 
 // activate makes tab i the active one. Out of range (or no tabs) leaves an

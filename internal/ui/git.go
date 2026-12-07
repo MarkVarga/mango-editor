@@ -36,15 +36,25 @@ type gitHeadMsg struct {
 	headLines []string
 }
 
+// initGitStatusCmd queries git status for m.root using the current m.gitSeq
+// without mutating m (safe to call from Bubble Tea's value-receiver Init()).
+func (m Model) initGitStatusCmd() tea.Cmd {
+	return runGitStatusCmd(m.gitSeq, m.root, m.gitRoot)
+}
+
 // refreshGitStatusCmd starts an asynchronous git status query for m.root.
 func (m *Model) refreshGitStatusCmd() tea.Cmd {
 	if m.root == "" {
 		return nil
 	}
 	m.gitSeq++
-	seq := m.gitSeq
-	dir := m.root
-	knownRoot := m.gitRoot
+	return runGitStatusCmd(m.gitSeq, m.root, m.gitRoot)
+}
+
+func runGitStatusCmd(seq int, dir, knownRoot string) tea.Cmd {
+	if dir == "" {
+		return nil
+	}
 	return func() tea.Msg {
 		ctx := context.Background()
 		root := knownRoot
@@ -66,9 +76,10 @@ func (m *Model) refreshGitStatusCmd() tea.Cmd {
 // applyGitStatus applies an incoming status snapshot, invalidating cached HEAD
 // contents on open tabs if the repository's HEAD commit changed.
 func (m *Model) applyGitStatus(msg gitStatusMsg) {
-	if msg.seq != m.gitSeq {
+	if msg.seq < m.gitSeq {
 		return
 	}
+	m.gitSeq = msg.seq
 	if !msg.ok {
 		if msg.root == "" {
 			m.gitRoot = ""
@@ -114,6 +125,9 @@ func (m *Model) syncGit() tea.Cmd {
 			m.tab.gitHeadLoaded = true
 		}
 	}
+	if m.buf != nil && m.tab.gitTracked && m.tab.gitGutterVersion != m.buf.Version {
+		m.tab.recomputeGitGutter()
+	}
 	if len(cmds) == 0 {
 		return nil
 	}
@@ -146,6 +160,7 @@ func (t *tab) recomputeGitGutter() {
 		cur[i] = string(t.buf.Line(i))
 	}
 	t.gitGutter = git.ComputeGutter(t.gitHeadLines, cur)
+	t.gitGutterVersion = t.buf.Version
 }
 
 // gitBranchLabel formats the status bar branch indicator (e.g. "⎇ main ↑1").

@@ -12,6 +12,7 @@ import (
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
+	"mango-editor/internal/git"
 	"mango-editor/internal/theme"
 )
 
@@ -150,6 +151,9 @@ func (m *Model) enterWorkspace(root, filePath string, line int) error {
 		m.lsp.installer = mi
 	}
 	m.welcome = nil
+	m.gitRoot = ""
+	m.gitStatus = git.RepoStatus{}
+	m.gitDirty = true
 	m.status = ""
 	if m.recordState {
 		_ = config.RecordProject(m.root)

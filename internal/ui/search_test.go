@@ -21,11 +21,11 @@ func typeSearch(t *testing.T, m Model, s string) Model {
 
 func TestProjectSearchFindsAcrossFilesAndJumpsWithHistory(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{
-		"a.go":                   "package a\nfunc Alpha() {}\n",
-		"sub/b.go":               "package sub\n// call\nfunc Beta() { Alpha() }\n",
-		"node_modules/x/a.js":    "Alpha()\n",
-		".git/COMMIT_EDITMSG":    "Alpha\n",
-		"bin.dat":                "Alpha\x00binary\n",
+		"a.go":                "package a\nfunc Alpha() {}\n",
+		"sub/b.go":            "package sub\n// call\nfunc Beta() { Alpha() }\n",
+		"node_modules/x/a.js": "Alpha()\n",
+		".git/COMMIT_EDITMSG": "Alpha\n",
+		"bin.dat":             "Alpha\x00binary\n",
 	})
 	m = openFile(t, m, dir, "a.go")
 

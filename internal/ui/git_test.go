@@ -2,10 +2,12 @@ package ui
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"mango-editor/internal/git"
@@ -33,8 +35,8 @@ func TestGitStatusBarAndTreeBadges(t *testing.T) {
 
 	// Stale seq must be ignored.
 	m.applyGitStatus(gitStatusMsg{
-		seq: 0,
-		ok:  true,
+		seq:  0,
+		ok:   true,
 		root: dir,
 		status: git.RepoStatus{
 			Branch: "stale-branch",
@@ -155,5 +157,81 @@ func TestGitGutterMarkersAndHeadInvalidation(t *testing.T) {
 	})
 	if m.tab.gitHeadLoaded {
 		t.Fatalf("expected gitHeadLoaded=false after HEAD OID changed")
+	}
+}
+
+func TestGitInitAndImmediateGutterOnEdit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not found in PATH")
+	}
+	dir := t.TempDir()
+	gitCmd := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+	gitCmd("init", "-b", "main")
+	fp := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(fp, []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd("add", "main.go")
+	gitCmd("commit", "-m", "init")
+
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.OpenFile(fp); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate Bubble Tea calling value-receiver Init() and delivering its status msg.
+	statusMsg := m.initGitStatusCmd()()
+	next, cmd := m.Update(statusMsg)
+	m = next.(Model)
+	if m.gitRoot == "" || m.gitStatus.Branch != "main" {
+		t.Fatalf("Init gitStatusMsg not applied: root=%q branch=%q", m.gitRoot, m.gitStatus.Branch)
+	}
+	if cmd == nil {
+		t.Fatalf("expected syncGit to schedule gitHeadMsg for open tab")
+	}
+
+	// Deliver gitHeadMsg from the batch returned by syncGit.
+	var deliver func(c tea.Cmd)
+	deliver = func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		msg := c()
+		switch v := msg.(type) {
+		case tea.BatchMsg:
+			for _, sub := range v {
+				deliver(sub)
+			}
+		case gitHeadMsg:
+			n, _ := m.Update(v)
+			m = n.(Model)
+		}
+	}
+	deliver(cmd)
+	if !m.tab.gitTracked {
+		t.Fatalf("expected main.go to be tracked in HEAD")
+	}
+
+	// Edit line 0 directly and verify gutter updates immediately on Update().
+	m.focus = focusEditor
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m = next.(Model)
+	if m.tab.gitGutter[0] != git.LineModified {
+		t.Fatalf("expected line 0 to be LineModified immediately after edit, got %v", m.tab.gitGutter[0])
 	}
 }
