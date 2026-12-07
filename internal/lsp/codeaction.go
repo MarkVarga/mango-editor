@@ -133,12 +133,12 @@ func parseOneCodeAction(raw json.RawMessage) (CodeAction, error) {
 		return CodeAction{}, nil
 	}
 	var env struct {
-		Title       string          `json:"title"`
-		Kind        string          `json:"kind"`
-		IsPreferred bool            `json:"isPreferred"`
-		Disabled    json.RawMessage `json:"disabled"`
-		Edit        json.RawMessage `json:"edit"`
-		Command     json.RawMessage `json:"command"`
+		Title       string            `json:"title"`
+		Kind        string            `json:"kind"`
+		IsPreferred bool              `json:"isPreferred"`
+		Disabled    json.RawMessage   `json:"disabled"`
+		Edit        json.RawMessage   `json:"edit"`
+		Command     json.RawMessage   `json:"command"`
 		Arguments   []json.RawMessage `json:"arguments"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {

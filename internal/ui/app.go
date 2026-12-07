@@ -49,44 +49,44 @@ type Model struct {
 
 	lsp *lspManager
 
-	defTimeout   time.Duration // how long F12 waits for the server
-	defSeq       int           // number of the newest F12 request
-	defWant      defRequest    // where the editor was when it was sent
-	refTimeout   time.Duration // how long Shift+F12 waits for the server
-	refSeq       int           // number of the newest Shift+F12 request
-	refWant      defRequest    // where the editor was when it was sent
-	hoverTimeout  time.Duration // how long Ctrl+K Ctrl+I waits for the server
-	hoverSeq      int           // number of the newest hover request
-	hoverWant     defRequest    // where the editor was when it was sent
-	hover         *hoverBox     // open hover box; nil when closed
-	renameTimeout time.Duration // how long F2 prepare/rename waits for the server
-	renameSeq     int           // number of the newest rename request
-	renameWant    defRequest    // where the editor was when it was sent
-	rename        *renameBox    // open rename input box; nil when closed
-	sigTimeout    time.Duration // how long signatureHelp waits for the server
-	sigSeq        int           // number of the newest signatureHelp request
-	sig           *signatureBox // open signature help popup; nil when closed
-	actionTimeout time.Duration // how long codeAction waits for the server
-	actionSeq     int           // number of the newest codeAction request
-	actionWant    defRequest    // where the editor was when it was sent
-	actions       *actionMenu   // open code actions menu; nil when closed
-	formatTimeout time.Duration // how long formatting waits for the server
-	formatSeq     int           // number of the newest formatting request
-	formatWant    defRequest    // tab + version when formatting was requested
-	comp          *completion     // completion session; nil when none
-	snip          *snippetSession // active snippet tabstop session; nil when none
-	find          *findBar        // open in-file find/replace bar; nil when closed
-	lastFindQuery string          // remembered across find sessions
-	lastFindCase  bool
+	defTimeout      time.Duration   // how long F12 waits for the server
+	defSeq          int             // number of the newest F12 request
+	defWant         defRequest      // where the editor was when it was sent
+	refTimeout      time.Duration   // how long Shift+F12 waits for the server
+	refSeq          int             // number of the newest Shift+F12 request
+	refWant         defRequest      // where the editor was when it was sent
+	hoverTimeout    time.Duration   // how long Ctrl+K Ctrl+I waits for the server
+	hoverSeq        int             // number of the newest hover request
+	hoverWant       defRequest      // where the editor was when it was sent
+	hover           *hoverBox       // open hover box; nil when closed
+	renameTimeout   time.Duration   // how long F2 prepare/rename waits for the server
+	renameSeq       int             // number of the newest rename request
+	renameWant      defRequest      // where the editor was when it was sent
+	rename          *renameBox      // open rename input box; nil when closed
+	sigTimeout      time.Duration   // how long signatureHelp waits for the server
+	sigSeq          int             // number of the newest signatureHelp request
+	sig             *signatureBox   // open signature help popup; nil when closed
+	actionTimeout   time.Duration   // how long codeAction waits for the server
+	actionSeq       int             // number of the newest codeAction request
+	actionWant      defRequest      // where the editor was when it was sent
+	actions         *actionMenu     // open code actions menu; nil when closed
+	formatTimeout   time.Duration   // how long formatting waits for the server
+	formatSeq       int             // number of the newest formatting request
+	formatWant      defRequest      // tab + version when formatting was requested
+	comp            *completion     // completion session; nil when none
+	snip            *snippetSession // active snippet tabstop session; nil when none
+	find            *findBar        // open in-file find/replace bar; nil when closed
+	lastFindQuery   string          // remembered across find sessions
+	lastFindCase    bool
 	quickSeq        int            // number of the newest quick-open scan
 	quick           *quickOpen     // open Ctrl+K p fuzzy file finder; nil when closed
 	searchSeq       int            // number of the newest project-wide search
 	search          *projectSearch // open Ctrl+K / project search palette; nil when closed
 	lastSearchQuery string
 	lastSearchCase  bool
-	diagMode        bool         // Ctrl+K e Spacemacs-style File Errors transient state
-	diagPop         *diagPopup   // hover-style diagnostic detail popup
-	diagList        *diagPalette // Ctrl+K E project-wide diagnostics modal with preview
+	diagMode        bool           // Ctrl+K e Spacemacs-style File Errors transient state
+	diagPop         *diagPopup     // hover-style diagnostic detail popup
+	diagList        *diagPalette   // Ctrl+K E project-wide diagnostics modal with preview
 	treeOp          *treeOpModal   // file tree create/rename/delete modal
 	treeHelp        bool           // ? file tree shortcuts Which-Key popup
 	themePick       *themePicker   // Ctrl+K t theme selector modal
@@ -94,14 +94,14 @@ type Model struct {
 	jump            *jumpSession   // Ctrl+K j Jump/Select word mode
 	welcome         *welcomeScreen // home dashboard when launched with no arguments
 	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
-	compSeq      int           // number of the newest completion request
-	compTimeout  time.Duration // how long a completion request waits for the server
-	chordArmed   bool          // Ctrl+K was pressed, waiting for the second key
-	pick         *pickList     // open pick list (F12 or Shift+F12 results); nil when closed
-	back, fwd    []place       // navigation history (Alt+Left / Alt+Right)
+	compSeq         int            // number of the newest completion request
+	compTimeout     time.Duration  // how long a completion request waits for the server
+	chordArmed      bool           // Ctrl+K was pressed, waiting for the second key
+	pick            *pickList      // open pick list (F12 or Shift+F12 results); nil when closed
+	back, fwd       []place        // navigation history (Alt+Left / Alt+Right)
 
-	focus      focus
-	status     string
+	focus          focus
+	status         string
 	quitArmed      bool
 	closeArmed     bool // Ctrl+W on a tab with unsaved changes asked what to do
 	overwriteArmed bool // Ctrl+S on a file modified on disk asked what to do

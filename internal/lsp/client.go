@@ -103,11 +103,11 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	rootURI := PathToURI(root)
 	rootName := filepath.Base(root)
 	c := &Client{
-		Name:     spec.Name,
-		cmd:      cmd,
-		stdin:    stdin,
-		log:      logFile,
-		pending:  map[int]chan response{},
+		Name:       spec.Name,
+		cmd:        cmd,
+		stdin:      stdin,
+		log:        logFile,
+		pending:    map[int]chan response{},
 		rootURI:    rootURI,
 		rootName:   rootName,
 		diags:      make(chan PublishDiagnosticsParams, diagnosticsBuffer),
@@ -152,9 +152,9 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 						"activeParameterSupport": true,
 					},
 				},
-				"hover":              map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
-				"formatting":         map[string]any{},
-				"synchronization":    map[string]any{"didSave": true},
+				"hover":           map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
+				"formatting":      map[string]any{},
+				"synchronization": map[string]any{"didSave": true},
 				"completion": map[string]any{
 					"contextSupport": true,
 					"completionItem": map[string]any{
