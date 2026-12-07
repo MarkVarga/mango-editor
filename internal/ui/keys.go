@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -42,6 +41,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.welcome != nil { // Welcome Screen takes all keys until a workspace is opened
 		return m, m.handleWelcomeKey(stroke, k.Text)
 	}
+	if m.workspace == wsAgents {
+		return m, m.handleAgentKey(k)
+	}
 	if m.workspace == wsGit {
 		gitModalOpen := m.gitView != nil && (m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.viewer != nil || m.gitView.discard != nil)
 		if !gitModalOpen {
@@ -50,13 +52,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.switchWorkspace(wsEditor)
 			case "alt+2":
 				return m, m.switchWorkspace(wsGit)
+			case "alt+3":
+				return m, m.switchWorkspace(wsAgents)
 			case "ctrl+q":
-				if m.dirtyCount() > 0 && !m.quitArmed {
-					m.quitArmed = true
-					m.status = fmt.Sprintf("%d unsaved files: Ctrl+Q again to quit, Ctrl+S to save", m.dirtyCount())
-					return m, nil
-				}
-				return m, m.quitCmd()
+				return m, m.requestQuit()
 			}
 		}
 		return m, m.handleGitKey(stroke, k.Text)
@@ -192,16 +191,13 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch stroke { // the global keys here must match globalKeys (hover.go); add to both
 	case "ctrl+q":
-		if n := m.dirtyCount(); n > 0 && !m.quitArmed {
-			m.quitArmed = true
-			m.status = fmt.Sprintf("%d unsaved files: Ctrl+Q again to quit, Ctrl+S to save", n)
-			return m, nil
-		}
-		return m, m.quitCmd()
+		return m, m.requestQuit()
 	case "alt+1":
 		return m, m.switchWorkspace(wsEditor)
 	case "alt+2":
 		return m, m.switchWorkspace(wsGit)
+	case "alt+3":
+		return m, m.switchWorkspace(wsAgents)
 	case "alt+left", "alt+b": // alt+b: macOS Terminal.app sends ESC b for Option+Left
 		m.goBack()
 		return m, nil
