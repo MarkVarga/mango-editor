@@ -68,7 +68,7 @@ func applyTheme(p theme.Palette) {
 	wsTabActive = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
 	wsTabInactive = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
 	wsTabBadgeStyle = lipgloss.NewStyle().Background(statusBG).Foreground(accent).Bold(true)
-	wsHintStyle = lipgloss.NewStyle().Background(statusBG).Foreground(subtle)
+	wsHintStyle = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
 
 	// Git awareness (tree badges & editor gutter diff signs)
 	gitAddedStyle = lipgloss.NewStyle().Foreground(theme.Color(p.Comment))
