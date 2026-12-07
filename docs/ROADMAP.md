@@ -32,22 +32,22 @@
 
 ---
 
-## `v0.4.0` — Git Workspace & Daily-Driver Power *(next)*
+## `v0.4.0` — Git Workspace & Daily-Driver Power *(released)*
 *Introduces Mango's zero-clutter top-level workspace tab model (**1: Editor** · **2: Git**, with **3: Agents & Terminals** planned for `v0.5.0+`).*
 
 - [x] **Split panes**: vertical (`Ctrl+K v`) and horizontal (`Ctrl+K -`) splits, switch pane (`Ctrl+K o` / `Ctrl+K ←→↑↓`), close split (`Ctrl+K x`).
 - [x] **Git Awareness (Tier 1, pure Go via `git` CLI)**: status bar branch + ahead/behind, file tree status badges (`M`/`A`/`D`/`?`, dimmed ignored), and live editor gutter diff signs (`│`/`~`/`▾`) against `HEAD`, refreshed asynchronously.
 - [x] **Magit-Inspired Git Workspace Tab (Tier 2)**: dedicated full-bleed Git tab (`Alt+2` / `Ctrl+K G`) with 1-line top workspace bar (`1 Editor` · `2 Git`), collapsible Untracked / Unstaged / Staged / Recent Commits sections, `Tab`-expandable inline diffs, single-key Which-Key actions (`s`/`u` file, hunk & single/multi-line `v` stage/unstage, `x` discard modal, `c`/`C` commit/amend, `P`/`F` push/pull, `b` branch switcher, `Enter` jump to editor or commit diff viewer).
 - [x] **In-app Project / Workspace Switcher (`Ctrl+K P`)**: jump between recent projects without restarting `mg` (guards unsaved tabs, restarts LSPs cleanly, reloads tree & git state).
-- [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
 - [x] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''` (with smart skip-over and pair-backspace).
 - [x] **Built-in snippets**: TS/TSX/React, Go, and optional VS Code snippet JSON loading (`~/.config/mango/snippets/<lang>.json` & `.mango/snippets/<lang>.json`) merged into `Ctrl+Space` completion.
 
 ---
 
-## `v0.5.0` — Agents & Terminals Workspace
+## `v0.5.0` — Agents & Terminals Workspace *(next)*
 - [ ] **Agents & Terminals Tab (`Alt+3`)**: dedicated zero-clutter workspace tab for embedded terminals and agentic coding workflows (inspired by `herdr`).
 - [ ] **ARKAW Mode (Agents Running Keep AWake)**: keeps the screen and system awake while agents are actively running using pure-Go OS-native sleep inhibitors (`SetThreadExecutionState` on Windows, `caffeinate -di -w` on macOS, `systemd-inhibit` on Linux, `termux-wake-lock` on Termux) with auto-release when idle/exit, a top-bar `ARKAW` indicator, and manual toggle.
+- [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
 
 ---
 
