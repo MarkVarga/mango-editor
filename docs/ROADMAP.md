@@ -41,7 +41,7 @@
 - [x] **In-app Project / Workspace Switcher (`Ctrl+K P`)**: jump between recent projects without restarting `mg` (guards unsaved tabs, restarts LSPs cleanly, reloads tree & git state).
 - [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
 - [x] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''` (with smart skip-over and pair-backspace).
-- [ ] **Built-in snippets**: TS/TSX/React, Go, and optional VS Code snippet JSON loading merged into completion.
+- [x] **Built-in snippets**: TS/TSX/React, Go, and optional VS Code snippet JSON loading (`~/.config/mango/snippets/<lang>.json` & `.mango/snippets/<lang>.json`) merged into `Ctrl+Space` completion.
 
 ---
 
