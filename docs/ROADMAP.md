@@ -44,7 +44,7 @@
 
 ---
 
-## `v0.5.0` — Agents & Terminals Workspace *(ready for release)*
+## `v0.5.0` — Agents & Terminals Workspace *(released)*
 - [x] **Agents & Terminals Tab (`Alt+3` / `Ctrl+K A`)**: dedicated zero-clutter workspace tab with pure-Go (`CGO_ENABLED=0`) embedded PTY + VT100/ANSI terminals (`xpty` + `vt`), left terminal pane + right File-Tree-style session sidebar, auto-detected agent presets (Claude Code, Codex, OpenCode, Antigravity, Aider, Shell, custom command), `Ctrl+\` focus/sidebar toggle, and live Running / Waiting-for-input (`◉ wait!` + top-bar `K!`) / Exited / Failed indicators.
 - [x] **ARKAW Mode (Agents Running Keep AWake)**: keeps the screen and system awake while agents are actively running using pure-Go OS-native sleep inhibitors (`SetThreadExecutionState` on Windows, `caffeinate -di -w` on macOS, `systemd-inhibit` on Linux, `termux-wake-lock` on Termux) with 15s grace auto-release, top-bar `⚡ ARKAW` badge, `Ctrl+K W` / `w` cycle (`auto`/`on`/`off`), and `arkawMode` config persistence.
 - [x] **Mouse support**: click to place cursor, drag-select, click tabs, workspace bar, file tree, git rows, and agent sessions, plus scroll wheel across all 3 workspaces (`mouseEnabled` in `config.json`).
