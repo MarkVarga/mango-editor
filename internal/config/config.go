@@ -27,6 +27,7 @@ type Config struct {
 	ShowLineNumbers     bool              `json:"showLineNumbers"`
 	HighlightActiveLine bool              `json:"highlightActiveLine"`
 	ShowWelcomeLogo     bool              `json:"showWelcomeLogo"`
+	ArkawMode           string            `json:"arkawMode,omitempty"`
 	CustomColors        map[string]string `json:"customColors,omitempty"`
 }
 
@@ -41,6 +42,7 @@ func Default() Config {
 		ShowLineNumbers:     true,
 		HighlightActiveLine: true,
 		ShowWelcomeLogo:     true,
+		ArkawMode:           "auto",
 	}
 }
 
@@ -149,6 +151,14 @@ func (c *Config) normalize() {
 	} else if c.FileTreeWidth > 50 {
 		c.FileTreeWidth = 50
 	}
+	switch strings.ToLower(strings.TrimSpace(c.ArkawMode)) {
+	case "on", "always":
+		c.ArkawMode = "on"
+	case "off", "never":
+		c.ArkawMode = "off"
+	default:
+		c.ArkawMode = "auto"
+	}
 	if len(c.CustomColors) > 0 {
 		clean := make(map[string]string, len(c.CustomColors))
 		for k, v := range c.CustomColors {
@@ -239,6 +249,12 @@ func SchemaJSON() string {
       "type": "boolean",
       "default": true,
       "description": "Display the TrueColor Unicode half-block Mango logo on the Welcome Screen."
+    },
+    "arkawMode": {
+      "type": "string",
+      "enum": ["auto", "on", "off"],
+      "default": "auto",
+      "description": "ARKAW Mode (Agents Running Keep AWake): auto keeps system/display awake while agents are running, on forces keep-awake, off disables it."
     },
     "customColors": {
       "type": "object",

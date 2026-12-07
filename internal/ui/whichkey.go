@@ -179,6 +179,10 @@ var leaderCommands = []leaderCmd{
 		m.openProjectPicker()
 		return nil
 	}},
+	{key: "W", group: "Help", label: "ARKAW keep-awake mode", run: func(m *Model) tea.Cmd {
+		m.cycleArkawMode()
+		return nil
+	}},
 	{key: "t", group: "Help", label: "Select theme", run: func(m *Model) tea.Cmd {
 		m.openThemePicker()
 		return nil
@@ -447,19 +451,6 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		colW := 26
 		numCols := max(1, min(2, inner/colW))
 		colW = max(12, inner/numCols)
-		for _, g := range groups {
-			body = append(body, " "+wkGroupStyle.Render(g))
-			cmds := byGroup[g]
-			for i := 0; i < len(cmds); i += numCols {
-				var row strings.Builder
-				for c := 0; c < numCols && i+c < len(cmds); c++ {
-					entry := m.formatLeaderEntry(cmds[i+c], colW)
-					pad := max(0, colW-ansi.StringWidth(entry))
-					row.WriteString(entry + strings.Repeat(" ", pad))
-				}
-				body = append(body, row.String())
-			}
-		}
 		if m.focus == focusTree {
 			body = append(body, " "+wkGroupStyle.Render("File Tree (direct keys)"))
 			for i := 0; i < len(treeDirect); i += numCols {
@@ -468,6 +459,19 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 					td := treeDirect[i+c]
 					entry := " " + wkKeyStyle.Render(fmt.Sprintf("%-3s", td[0])) + " " + td[1]
 					entry = ansi.Truncate(entry, max(1, colW-1), "")
+					pad := max(0, colW-ansi.StringWidth(entry))
+					row.WriteString(entry + strings.Repeat(" ", pad))
+				}
+				body = append(body, row.String())
+			}
+		}
+		for _, g := range groups {
+			body = append(body, " "+wkGroupStyle.Render(g))
+			cmds := byGroup[g]
+			for i := 0; i < len(cmds); i += numCols {
+				var row strings.Builder
+				for c := 0; c < numCols && i+c < len(cmds); c++ {
+					entry := m.formatLeaderEntry(cmds[i+c], colW)
 					pad := max(0, colW-ansi.StringWidth(entry))
 					row.WriteString(entry + strings.Repeat(" ", pad))
 				}

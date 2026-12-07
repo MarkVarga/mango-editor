@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"mango-editor/internal/arkaw"
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
@@ -56,6 +57,7 @@ type Model struct {
 	gitDirty  bool           // trigger an async git status refresh in Update()
 	workspace workspaceKind  // active full-bleed top-level workspace tab (Editor / Git)
 	gitView   *gitWorkspace  // Magit-inspired Git workspace state
+	arkaw     *arkaw.Manager // ARKAW Mode (Agents Running Keep AWake) inhibitor
 
 	defTimeout      time.Duration   // how long F12 waits for the server
 	defSeq          int             // number of the newest F12 request
@@ -131,7 +133,7 @@ func NewModel(root string) (Model, error) {
 	if !cfg.ShowFileTree {
 		initFocus = focusEditor
 	}
-	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), arkaw: arkaw.New(arkaw.ParseMode(cfg.ArkawMode)), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -185,6 +187,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case diskCheckMsg:
 		m.checkActiveDisk()
+		if m.arkaw != nil {
+			_ = m.arkaw.Tick(time.Now())
+		}
 		return m, tea.Batch(scheduleDiskCheck(), m.refreshGitStatusCmd())
 	case gitStatusMsg:
 		m.applyGitStatus(msg)

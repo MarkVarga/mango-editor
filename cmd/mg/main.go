@@ -123,7 +123,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
 	}
-	if _, err := tea.NewProgram(m).Run(); err != nil {
+	defer m.Close()
+	final, err := tea.NewProgram(m).Run()
+	if fm, ok := final.(ui.Model); ok {
+		fm.Close()
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
 	}

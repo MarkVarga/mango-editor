@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"mango-editor/internal/arkaw"
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
@@ -60,6 +61,7 @@ func NewWelcomeModel(cwd, version string) (Model, error) {
 	m := Model{
 		cfg:           cfg,
 		recordState:   true,
+		arkaw:         arkaw.New(arkaw.ParseMode(cfg.ArkawMode)),
 		clip:          systemClipboard{},
 		width:         80,
 		height:        24,
