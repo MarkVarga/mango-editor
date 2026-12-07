@@ -153,3 +153,101 @@ func TestGitOpsEndToEnd(t *testing.T) {
 		t.Fatalf("CheckoutBranch(main): %v", err)
 	}
 }
+
+func TestLineLevelStageUnstageAndDiscard(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not found in PATH")
+	}
+	dir := t.TempDir()
+	ctx := context.Background()
+
+	gitCmd := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+	}
+
+	gitCmd("init", "-b", "main")
+	gitCmd("config", "user.name", "Test")
+	gitCmd("config", "user.email", "test@example.com")
+
+	fp := filepath.Join(dir, "lines.txt")
+	if err := os.WriteFile(fp, []byte("a\nb\nc\nd\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := StageFile(ctx, dir, "lines.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Commit(ctx, dir, "init", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add 3 lines in one hunk: +x1, +x2, +x3.
+	if err := os.WriteFile(fp, []byte("a\nb\nx1\nx2\nx3\nc\nd\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := DiffFile(ctx, dir, "lines.txt", false)
+	if err != nil || len(fd.Hunks) != 1 {
+		t.Fatalf("DiffFile = %d hunks (err=%v)", len(fd.Hunks), err)
+	}
+
+	// Find indices of +x1 and +x3 in hunk 0.
+	sel := map[int]bool{}
+	for i, l := range fd.Hunks[0].Lines {
+		if l == "+x1" || l == "+x3" {
+			sel[i] = true
+		}
+	}
+	if err := StageLines(ctx, dir, fd, 0, sel); err != nil {
+		t.Fatalf("StageLines(+x1,+x3): %v", err)
+	}
+
+	stagedFD, err := DiffFile(ctx, dir, "lines.txt", true)
+	if err != nil || len(stagedFD.Hunks) != 1 {
+		t.Fatalf("staged DiffFile = %d hunks (err=%v)", len(stagedFD.Hunks), err)
+	}
+	stagedPatch := strings.Join(stagedFD.Hunks[0].Lines, "\n")
+	if !strings.Contains(stagedPatch, "+x1") || !strings.Contains(stagedPatch, "+x3") || strings.Contains(stagedPatch, "+x2") {
+		t.Fatalf("unexpected staged lines:\n%s", stagedPatch)
+	}
+
+	// Unstage just +x3.
+	unSel := map[int]bool{}
+	for i, l := range stagedFD.Hunks[0].Lines {
+		if l == "+x3" {
+			unSel[i] = true
+		}
+	}
+	if err := UnstageLines(ctx, dir, stagedFD, 0, unSel); err != nil {
+		t.Fatalf("UnstageLines(+x3): %v", err)
+	}
+	stagedFD, _ = DiffFile(ctx, dir, "lines.txt", true)
+	stagedPatch = strings.Join(stagedFD.Hunks[0].Lines, "\n")
+	if !strings.Contains(stagedPatch, "+x1") || strings.Contains(stagedPatch, "+x3") {
+		t.Fatalf("expected only +x1 staged after UnstageLines, got:\n%s", stagedPatch)
+	}
+
+	// Discard just +x2 from unstaged diff.
+	unstagedFD, _ := DiffFile(ctx, dir, "lines.txt", false)
+	disSel := map[int]bool{}
+	for i, l := range unstagedFD.Hunks[0].Lines {
+		if l == "+x2" {
+			disSel[i] = true
+		}
+	}
+	if err := DiscardLines(ctx, dir, unstagedFD, 0, disSel); err != nil {
+		t.Fatalf("DiscardLines(+x2): %v", err)
+	}
+	data, _ := os.ReadFile(fp)
+	if strings.Contains(string(data), "x2") || !strings.Contains(string(data), "x3") {
+		t.Fatalf("unexpected file after DiscardLines(+x2):\n%s", string(data))
+	}
+}

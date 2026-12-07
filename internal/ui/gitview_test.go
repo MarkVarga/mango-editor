@@ -164,3 +164,72 @@ func TestGitWorkspaceSectionsExpandAndModals(t *testing.T) {
 		t.Fatalf("expected app.go open at line 2 (0-based 1), got buf=%v line=%d", m.buf, m.cur.Line)
 	}
 }
+
+func TestGitVisualLineSelection(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.width, m.height = 100, 24
+	m.gitSeq = 1
+	m.applyGitStatus(gitStatusMsg{
+		seq:  1,
+		ok:   true,
+		root: dir,
+		status: git.RepoStatus{
+			Root:   dir,
+			Branch: "main",
+			Files:  map[string]git.FileStatus{"a.go": {Path: "a.go", Index: '.', Worktree: 'M'}},
+		},
+	})
+	m.switchWorkspace(wsGit)
+	m.gitView.expandedFiles[diffKey(false, "a.go")] = true
+	m.applyGitFileDiff(gitFileDiffMsg{
+		key: diffKey(false, "a.go"),
+		diff: git.FileDiff{
+			Path: "a.go",
+			Hunks: []git.Hunk{
+				{Header: "@@ -1,2 +1,4 @@", OldStart: 1, NewStart: 1, Lines: []string{" ctx", "+one", "+two", " end"}},
+			},
+		},
+	})
+
+	rows := m.gitRows()
+	// Move to "+one" diff line.
+	for i, r := range rows {
+		if r.kind == gitRowDiffLine && r.diffLine == "+one" {
+			m.gitView.sel = i
+			break
+		}
+	}
+
+	// Single-line selection without visual mode picks only diffLineIdx 1.
+	picked := m.selectedDiffLines(rows, &rows[m.gitView.sel])
+	if len(picked) != 1 || !picked[1] {
+		t.Fatalf("single-line picked = %v, want {1: true}", picked)
+	}
+
+	// Press 'v' to start visual line selection, move down 1 to include "+two".
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = next.(Model)
+	if !m.gitView.selActive {
+		t.Fatalf("expected selActive=true")
+	}
+	picked = m.selectedDiffLines(rows, &rows[m.gitView.sel])
+	if len(picked) != 2 || !picked[1] || !picked[2] {
+		t.Fatalf("multi-line picked = %v, want {1: true, 2: true}", picked)
+	}
+	if !strings.Contains(ansi.Strip(m.render()), "▌") {
+		t.Fatalf("expected ▌ selection indicator in rendered diff")
+	}
+
+	// Esc cancels visual selection without leaving Git workspace.
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = next.(Model)
+	if m.gitView.selActive || m.workspace != wsGit {
+		t.Fatalf("expected Esc to clear selActive and stay in wsGit, got selActive=%v ws=%v", m.gitView.selActive, m.workspace)
+	}
+}

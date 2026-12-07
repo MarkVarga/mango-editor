@@ -35,26 +35,28 @@ const (
 )
 
 type gitRow struct {
-	kind       gitRowKind
-	section    gitSectionID
-	label      string
-	path       string // repo-relative path for file/hunk/diffLine rows
-	staged     bool
-	untracked  bool
-	statusChar byte
-	hunkIdx    int
-	hunkStart  int // 1-based new start line for jumping to editor
-	diffLine   string
-	commitHash string
-	commitMeta string
+	kind        gitRowKind
+	section     gitSectionID
+	label       string
+	path        string // repo-relative path for file/hunk/diffLine rows
+	staged      bool
+	untracked   bool
+	statusChar  byte
+	hunkIdx     int
+	hunkStart   int // 1-based new start line for jumping to editor
+	diffLineIdx int // 0-based index within Hunk.Lines for gitRowDiffLine
+	diffLine    string
+	commitHash  string
+	commitMeta  string
 }
 
 type gitDiscardTarget struct {
-	path      string
-	untracked bool
-	isHunk    bool
-	hunkIdx   int
-	fd        git.FileDiff
+	path          string
+	untracked     bool
+	isHunk        bool
+	hunkIdx       int
+	selectedLines map[int]bool // non-nil when discarding specific lines within a hunk
+	fd            git.FileDiff
 }
 
 type gitCommitModal struct {
@@ -79,8 +81,10 @@ type gitCommitViewer struct {
 
 // gitWorkspace holds all interactive state for the dedicated Git workspace tab.
 type gitWorkspace struct {
-	sel int
-	top int
+	sel       int
+	top       int
+	selActive bool // visual line-selection mode inside a hunk (v / Space)
+	selAnchor int  // starting row index of visual line selection
 
 	collapsed     map[gitSectionID]bool
 	expandedFiles map[string]bool         // key: "u:<path>" or "s:<path>"
@@ -299,15 +303,16 @@ func (m Model) gitRows() []gitRow {
 				hunkStart: hk.NewStart,
 			})
 			if !gv.collapsedHunk[hunkKey(isStaged, fs.Path, hi)] {
-				for _, dl := range hk.Lines {
+				for li, dl := range hk.Lines {
 					rows = append(rows, gitRow{
-						kind:      gitRowDiffLine,
-						section:   sec,
-						path:      fs.Path,
-						staged:    isStaged,
-						hunkIdx:   hi,
-						hunkStart: hk.NewStart,
-						diffLine:  dl,
+						kind:        gitRowDiffLine,
+						section:     sec,
+						path:        fs.Path,
+						staged:      isStaged,
+						hunkIdx:     hi,
+						hunkStart:   hk.NewStart,
+						diffLineIdx: li,
+						diffLine:    dl,
 					})
 				}
 			}
@@ -433,9 +438,12 @@ func (m *Model) handleGitKey(stroke, text string) tea.Cmd {
 			root := m.gitRoot
 			return func() tea.Msg {
 				var err error
-				if target.isHunk {
+				switch {
+				case len(target.selectedLines) > 0:
+					err = git.DiscardLines(context.Background(), root, target.fd, target.hunkIdx, target.selectedLines)
+				case target.isHunk:
 					err = git.DiscardHunk(context.Background(), root, target.fd, target.hunkIdx)
-				} else {
+				default:
 					err = git.DiscardFile(context.Background(), root, target.path, target.untracked)
 				}
 				return gitOpDoneMsg{status: "discarded " + target.path, err: err}
@@ -446,7 +454,16 @@ func (m *Model) handleGitKey(stroke, text string) tea.Cmd {
 		return nil
 	}
 
-	if stroke == "esc" || stroke == "q" || text == "q" {
+	if stroke == "esc" {
+		if gv.selActive {
+			gv.selActive = false
+			m.status = ""
+			return nil
+		}
+		return m.switchWorkspace(wsEditor)
+	}
+	if stroke == "q" || text == "q" {
+		gv.selActive = false
 		return m.switchWorkspace(wsEditor)
 	}
 	if m.gitRoot == "" {
@@ -483,27 +500,42 @@ func (m *Model) handleGitKey(stroke, text string) tea.Cmd {
 		m.status = "refreshing git status..."
 		return m.refreshGitWorkspace()
 	case stroke == "tab":
+		gv.selActive = false
 		return m.toggleGitRowExpand(cur)
 	case stroke == "enter":
+		gv.selActive = false
 		return m.activateGitRow(cur)
+	case stroke == "v" || text == "v" || stroke == "space" || text == " ":
+		if cur != nil && cur.kind == gitRowDiffLine {
+			if gv.selActive {
+				gv.selActive = false
+				m.status = ""
+			} else {
+				gv.selActive = true
+				gv.selAnchor = gv.sel
+				m.status = "line select: ↑/↓ extend · s stage · u unstage · x discard · Esc cancel"
+			}
+		}
 	case stroke == "s" || text == "s":
-		return m.stageGitRow(cur)
+		return m.stageGitRow(rows, cur)
 	case stroke == "u" || text == "u":
-		return m.unstageGitRow(cur)
+		return m.unstageGitRow(rows, cur)
 	case stroke == "S" || text == "S":
+		gv.selActive = false
 		root := m.gitRoot
 		return func() tea.Msg {
 			err := git.StageAll(context.Background(), root)
 			return gitOpDoneMsg{status: "staged all changes", err: err}
 		}
 	case stroke == "U" || text == "U":
+		gv.selActive = false
 		root := m.gitRoot
 		return func() tea.Msg {
 			err := git.UnstageAll(context.Background(), root)
 			return gitOpDoneMsg{status: "unstaged all changes", err: err}
 		}
 	case stroke == "x" || text == "x":
-		m.armDiscardGitRow(cur)
+		m.armDiscardGitRow(rows, cur)
 	case stroke == "c" || text == "c":
 		gv.commit = &gitCommitModal{amend: false, input: newRenameBox("")}
 	case stroke == "C" || text == "C":
@@ -598,19 +630,46 @@ func (m *Model) openCommitViewer(hash string) tea.Cmd {
 	}
 }
 
-func (m *Model) stageGitRow(cur *gitRow) tea.Cmd {
+func (m Model) selectedDiffLines(rows []gitRow, cur *gitRow) map[int]bool {
+	if cur == nil || cur.kind != gitRowDiffLine {
+		return nil
+	}
+	sel := make(map[int]bool)
+	isChangeLine := func(s string) bool {
+		return strings.HasPrefix(s, "+") || strings.HasPrefix(s, "-")
+	}
+	if m.gitView != nil && m.gitView.selActive {
+		lo := min(m.gitView.selAnchor, m.gitView.sel)
+		hi := max(m.gitView.selAnchor, m.gitView.sel)
+		for i := max(0, lo); i <= min(len(rows)-1, hi); i++ {
+			r := rows[i]
+			if r.kind == gitRowDiffLine && r.path == cur.path && r.staged == cur.staged && r.hunkIdx == cur.hunkIdx && isChangeLine(r.diffLine) {
+				sel[r.diffLineIdx] = true
+			}
+		}
+		return sel
+	}
+	if isChangeLine(cur.diffLine) {
+		sel[cur.diffLineIdx] = true
+	}
+	return sel
+}
+
+func (m *Model) stageGitRow(rows []gitRow, cur *gitRow) tea.Cmd {
 	if cur == nil || cur.staged {
 		return nil
 	}
 	root := m.gitRoot
 	switch cur.kind {
 	case gitRowFile:
+		m.gitView.selActive = false
 		p := cur.path
 		return func() tea.Msg {
 			err := git.StageFile(context.Background(), root, p)
 			return gitOpDoneMsg{status: "staged " + p, err: err}
 		}
-	case gitRowHunk, gitRowDiffLine:
+	case gitRowHunk:
+		m.gitView.selActive = false
 		fd, ok := m.gitView.diffs[diffKey(false, cur.path)]
 		if !ok {
 			return nil
@@ -621,23 +680,43 @@ func (m *Model) stageGitRow(cur *gitRow) tea.Cmd {
 			err := git.StageHunk(context.Background(), root, fd, hIdx)
 			return gitOpDoneMsg{status: fmt.Sprintf("staged hunk #%d of %s", hIdx+1, p), err: err}
 		}
+	case gitRowDiffLine:
+		fd, ok := m.gitView.diffs[diffKey(false, cur.path)]
+		if !ok {
+			return nil
+		}
+		picked := m.selectedDiffLines(rows, cur)
+		m.gitView.selActive = false
+		if len(picked) == 0 {
+			m.status = "move cursor to a + or - line to stage"
+			return nil
+		}
+		hIdx := cur.hunkIdx
+		p := cur.path
+		n := len(picked)
+		return func() tea.Msg {
+			err := git.StageLines(context.Background(), root, fd, hIdx, picked)
+			return gitOpDoneMsg{status: fmt.Sprintf("staged %d line(s) of %s", n, p), err: err}
+		}
 	}
 	return nil
 }
 
-func (m *Model) unstageGitRow(cur *gitRow) tea.Cmd {
+func (m *Model) unstageGitRow(rows []gitRow, cur *gitRow) tea.Cmd {
 	if cur == nil || !cur.staged {
 		return nil
 	}
 	root := m.gitRoot
 	switch cur.kind {
 	case gitRowFile:
+		m.gitView.selActive = false
 		p := cur.path
 		return func() tea.Msg {
 			err := git.UnstageFile(context.Background(), root, p)
 			return gitOpDoneMsg{status: "unstaged " + p, err: err}
 		}
-	case gitRowHunk, gitRowDiffLine:
+	case gitRowHunk:
+		m.gitView.selActive = false
 		fd, ok := m.gitView.diffs[diffKey(true, cur.path)]
 		if !ok {
 			return nil
@@ -648,29 +727,62 @@ func (m *Model) unstageGitRow(cur *gitRow) tea.Cmd {
 			err := git.UnstageHunk(context.Background(), root, fd, hIdx)
 			return gitOpDoneMsg{status: fmt.Sprintf("unstaged hunk #%d of %s", hIdx+1, p), err: err}
 		}
+	case gitRowDiffLine:
+		fd, ok := m.gitView.diffs[diffKey(true, cur.path)]
+		if !ok {
+			return nil
+		}
+		picked := m.selectedDiffLines(rows, cur)
+		m.gitView.selActive = false
+		if len(picked) == 0 {
+			m.status = "move cursor to a + or - line to unstage"
+			return nil
+		}
+		hIdx := cur.hunkIdx
+		p := cur.path
+		n := len(picked)
+		return func() tea.Msg {
+			err := git.UnstageLines(context.Background(), root, fd, hIdx, picked)
+			return gitOpDoneMsg{status: fmt.Sprintf("unstaged %d line(s) of %s", n, p), err: err}
+		}
 	}
 	return nil
 }
 
-func (m *Model) armDiscardGitRow(cur *gitRow) {
+func (m *Model) armDiscardGitRow(rows []gitRow, cur *gitRow) {
 	if cur == nil || cur.staged {
 		return
 	}
 	switch cur.kind {
 	case gitRowFile:
+		m.gitView.selActive = false
 		m.gitView.discard = &gitDiscardTarget{path: cur.path, untracked: cur.untracked}
 		if cur.untracked {
 			m.status = fmt.Sprintf("Delete untracked file %s? y confirm · Esc cancel", cur.path)
 		} else {
 			m.status = fmt.Sprintf("Discard changes to %s? y confirm · Esc cancel", cur.path)
 		}
-	case gitRowHunk, gitRowDiffLine:
+	case gitRowHunk:
+		m.gitView.selActive = false
 		fd, ok := m.gitView.diffs[diffKey(false, cur.path)]
 		if !ok {
 			return
 		}
 		m.gitView.discard = &gitDiscardTarget{path: cur.path, isHunk: true, hunkIdx: cur.hunkIdx, fd: fd}
 		m.status = fmt.Sprintf("Discard hunk #%d in %s? y confirm · Esc cancel", cur.hunkIdx+1, cur.path)
+	case gitRowDiffLine:
+		fd, ok := m.gitView.diffs[diffKey(false, cur.path)]
+		if !ok {
+			return
+		}
+		picked := m.selectedDiffLines(rows, cur)
+		m.gitView.selActive = false
+		if len(picked) == 0 {
+			m.status = "move cursor to a + or - line to discard"
+			return
+		}
+		m.gitView.discard = &gitDiscardTarget{path: cur.path, isHunk: true, hunkIdx: cur.hunkIdx, selectedLines: picked, fd: fd}
+		m.status = fmt.Sprintf("Discard %d line(s) in %s? y confirm · Esc cancel", len(picked), cur.path)
 	}
 }
 
@@ -863,7 +975,13 @@ func (m Model) renderGitWorkspace(h, w int) []string {
 			if idx >= len(rows) {
 				break
 			}
-			out[rowIdx+i] = m.renderGitRow(rows[idx], idx == gv.sel, w)
+			inRange := false
+			if gv.selActive {
+				lo := min(gv.selAnchor, gv.sel)
+				hi := max(gv.selAnchor, gv.sel)
+				inRange = idx >= lo && idx <= hi && rows[idx].kind == gitRowDiffLine
+			}
+			out[rowIdx+i] = m.renderGitRow(rows[idx], idx == gv.sel, inRange, w)
 		}
 	}
 
@@ -871,6 +989,7 @@ func (m Model) renderGitWorkspace(h, w int) []string {
 		out[h-2] = separatorStyle.Render(strings.Repeat("─", w))
 		footer := " " +
 			wkKeyStyle.Render("Tab") + " " + wkDimStyle.Render("expand") + "  " +
+			wkKeyStyle.Render("v") + " " + wkDimStyle.Render("select lines") + "  " +
 			wkKeyStyle.Render("s/u") + " " + wkDimStyle.Render("stage/unstage") + "  " +
 			wkKeyStyle.Render("S/U") + " " + wkDimStyle.Render("all") + "  " +
 			wkKeyStyle.Render("x") + " " + wkDimStyle.Render("discard") + "  " +
@@ -890,9 +1009,11 @@ func (m Model) renderGitWorkspace(h, w int) []string {
 	return out
 }
 
-func (m Model) renderGitRow(r gitRow, selected bool, w int) string {
+func (m Model) renderGitRow(r gitRow, selected, inRange bool, w int) string {
 	bg := editorBgStyle
-	if selected {
+	if inRange {
+		bg = editorBgStyle.Background(selectionBg)
+	} else if selected {
 		bg = activeLineStyle
 	}
 	bgColor := bg.GetBackground()
@@ -943,16 +1064,18 @@ func (m Model) renderGitRow(r gitRow, selected bool, w int) string {
 		return padRightBg(bg.Render("     ")+st.Render(arrow+r.label), w, bg)
 
 	case gitRowDiffLine:
-		st := bg
+		st := gitContextStyle.Background(bgColor)
 		switch {
 		case strings.HasPrefix(r.diffLine, "+"):
 			st = gitAddedStyle.Background(bgColor)
 		case strings.HasPrefix(r.diffLine, "-"):
 			st = gitDeletedStyle.Background(bgColor)
-		default:
-			st = wkDimStyle.Background(bgColor)
 		}
-		return padRightBg(bg.Render("       ")+st.Render(truncate(r.diffLine, max(1, w-7))), w, bg)
+		marker := "       "
+		if inRange {
+			marker = "     ▌ "
+		}
+		return padRightBg(bg.Render(marker)+st.Render(truncate(r.diffLine, max(1, w-7))), w, bg)
 
 	case gitRowCommit:
 		hashSt := wkKeyStyle.Background(bgColor)
@@ -984,7 +1107,7 @@ func (m Model) renderGitCommitViewer(h, w int) []string {
 			break
 		}
 		l := v.lines[idx]
-		st := editorBgStyle
+		st := gitContextStyle.Background(editorBgStyle.GetBackground())
 		switch {
 		case strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++"):
 			st = gitAddedStyle.Background(editorBgStyle.GetBackground())

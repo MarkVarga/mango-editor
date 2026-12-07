@@ -135,6 +135,36 @@ func DiscardHunk(ctx context.Context, repoRoot string, fd FileDiff, hunkIdx int)
 	return err
 }
 
+// StageLines stages only the selected line indices within a single unstaged hunk.
+func StageLines(ctx context.Context, repoRoot string, fd FileDiff, hunkIdx int, selected map[int]bool) error {
+	patch := fd.HunkLinesPatch(hunkIdx, selected, false)
+	if patch == "" {
+		return errors.New("no changed lines selected")
+	}
+	_, err := runMut(ctx, repoRoot, DefaultTimeout, patch, "apply", "--cached", "--recount", "-")
+	return err
+}
+
+// UnstageLines unstages only the selected line indices within a single staged hunk.
+func UnstageLines(ctx context.Context, repoRoot string, fd FileDiff, hunkIdx int, selected map[int]bool) error {
+	patch := fd.HunkLinesPatch(hunkIdx, selected, true)
+	if patch == "" {
+		return errors.New("no changed lines selected")
+	}
+	_, err := runMut(ctx, repoRoot, DefaultTimeout, patch, "apply", "--cached", "--reverse", "--recount", "-")
+	return err
+}
+
+// DiscardLines reverts only the selected line indices within a single unstaged hunk.
+func DiscardLines(ctx context.Context, repoRoot string, fd FileDiff, hunkIdx int, selected map[int]bool) error {
+	patch := fd.HunkLinesPatch(hunkIdx, selected, true)
+	if patch == "" {
+		return errors.New("no changed lines selected")
+	}
+	_, err := runMut(ctx, repoRoot, DefaultTimeout, patch, "apply", "--reverse", "--recount", "-")
+	return err
+}
+
 // Commit creates a new commit (or amends HEAD when amend is true) using message on stdin.
 func Commit(ctx context.Context, repoRoot, message string, amend bool) (string, error) {
 	msg := strings.TrimSpace(message)

@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -37,6 +38,82 @@ func (fd FileDiff) HunkPatch(hunkIdx int) string {
 	sb.WriteString(hk.Header)
 	sb.WriteByte('\n')
 	for _, l := range hk.Lines {
+		sb.WriteString(l)
+		sb.WriteByte('\n')
+	}
+	return sb.String()
+}
+
+// HunkLinesPatch builds a valid standalone unified patch containing only the
+// selected 0-based line indices within fd.Hunks[hunkIdx].Lines.
+//
+// When reverse is false (forward apply, e.g. `git apply --cached`), unselected
+// '-' lines become context (' ') and unselected '+' lines are omitted.
+// When reverse is true (reverse apply, e.g. `git apply --cached --reverse` or
+// `git apply --reverse`), unselected '+' lines become context (' ') and
+// unselected '-' lines are omitted.
+//
+// Returns "" if none of the selected lines are '+' or '-'.
+func (fd FileDiff) HunkLinesPatch(hunkIdx int, selected map[int]bool, reverse bool) string {
+	if hunkIdx < 0 || hunkIdx >= len(fd.Hunks) || len(fd.Header) == 0 || len(selected) == 0 {
+		return ""
+	}
+	hk := fd.Hunks[hunkIdx]
+	var outLines []string
+	oldCount, newCount := 0, 0
+	hasChange := false
+
+	for i, line := range hk.Lines {
+		if len(line) == 0 {
+			outLines = append(outLines, " ")
+			oldCount++
+			newCount++
+			continue
+		}
+		prefix := line[0]
+		switch prefix {
+		case ' ':
+			outLines = append(outLines, line)
+			oldCount++
+			newCount++
+		case '-':
+			if selected[i] {
+				outLines = append(outLines, line)
+				oldCount++
+				hasChange = true
+			} else if !reverse {
+				outLines = append(outLines, " "+line[1:])
+				oldCount++
+				newCount++
+			}
+		case '+':
+			if selected[i] {
+				outLines = append(outLines, line)
+				newCount++
+				hasChange = true
+			} else if reverse {
+				outLines = append(outLines, " "+line[1:])
+				oldCount++
+				newCount++
+			}
+		case '\\':
+			// "\ No newline at end of file" — keep if previous emitted line exists.
+			if len(outLines) > 0 {
+				outLines = append(outLines, line)
+			}
+		}
+	}
+	if !hasChange {
+		return ""
+	}
+
+	var sb strings.Builder
+	for _, h := range fd.Header {
+		sb.WriteString(h)
+		sb.WriteByte('\n')
+	}
+	sb.WriteString(fmt.Sprintf("@@ -%d,%d +%d,%d @@\n", hk.OldStart, oldCount, hk.NewStart, newCount))
+	for _, l := range outLines {
 		sb.WriteString(l)
 		sb.WriteByte('\n')
 	}

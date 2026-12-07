@@ -76,6 +76,7 @@ func applyTheme(p theme.Palette) {
 	gitDeletedStyle = lipgloss.NewStyle().Foreground(errCol)
 	gitUntrackedStyle = lipgloss.NewStyle().Foreground(typeCol)
 	gitIgnoredStyle = lipgloss.NewStyle().Background(bg).Foreground(subtle)
+	gitContextStyle = lipgloss.NewStyle().Foreground(statusFG)
 
 	// File tree
 	treeItemStyle = lipgloss.NewStyle().Background(bg).Foreground(fg)
