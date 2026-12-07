@@ -1,0 +1,490 @@
+package ui
+
+import (
+	"fmt"
+	"path/filepath"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"mango-editor/internal/buffer"
+)
+
+const mouseWheelLines = 3
+
+func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if m.welcome != nil {
+		return m, nil
+	}
+	if m.helpOpen || m.treeHelp {
+		m.helpOpen = false
+		m.treeHelp = false
+		return m, nil
+	}
+
+	wsH := m.workspaceBarHeight()
+	if wsH > 0 && msg.Y == 0 {
+		if msg.Button == tea.MouseLeft {
+			return m, m.handleWorkspaceBarClick(msg.X)
+		}
+		return m, nil
+	}
+
+	bodyY := msg.Y - wsH
+	bodyH := m.bodyHeight()
+	if bodyY < 0 || bodyY >= bodyH {
+		return m, nil
+	}
+
+	switch m.workspace {
+	case wsGit:
+		return m, m.handleGitMouseClick(msg.X, bodyY, msg.Button)
+	case wsAgents:
+		return m, m.handleAgentMouseClick(msg.X, bodyY, msg.Button)
+	default:
+		return m.handleEditorMouseClick(msg.X, bodyY, msg.Button)
+	}
+}
+
+func (m Model) handleMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
+	if !m.mouseDragging || m.workspace != wsEditor || m.buf == nil {
+		return m, nil
+	}
+	bodyY := msg.Y - m.workspaceBarHeight()
+	if bodyY < 0 || bodyY >= m.bodyHeight() {
+		return m, nil
+	}
+	if pos, ok := m.editorPosAt(msg.X, bodyY); ok {
+		m.cur = pos
+		m.selecting = m.cur != m.anchor
+		m.scrollToCursor()
+	}
+	return m, nil
+}
+
+func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	if m.welcome != nil {
+		return m, nil
+	}
+	delta := 0
+	switch msg.Button {
+	case tea.MouseWheelUp:
+		delta = -mouseWheelLines
+	case tea.MouseWheelDown:
+		delta = mouseWheelLines
+	default:
+		return m, nil
+	}
+
+	switch m.workspace {
+	case wsGit:
+		m.handleGitMouseWheel(delta)
+		return m, nil
+	case wsAgents:
+		m.handleAgentMouseWheel(msg.X, delta)
+		return m, nil
+	default:
+		m.handleEditorMouseWheel(msg.X, delta)
+		return m, nil
+	}
+}
+
+// handleWorkspaceBarClick hit-tests the top workspace bar tabs and ARKAW pill.
+func (m *Model) handleWorkspaceBarClick(x int) tea.Cmd {
+	edW := lipgloss.Width(" 1 Editor ")
+	gitText := " 2 Git "
+	if n := len(m.gitStatus.Files); n > 0 {
+		gitText = fmt.Sprintf(" 2 Git (%d) ", n)
+	}
+	gitStart := edW + 1
+	gitEnd := gitStart + lipgloss.Width(gitText)
+
+	live, _, waiting := m.agentView.counts(time.Now())
+	agText := " 3 Agents "
+	switch {
+	case waiting > 0:
+		agText = fmt.Sprintf(" 3 Agents (%d · %d!) ", live, waiting)
+	case live > 0:
+		agText = fmt.Sprintf(" 3 Agents (%d) ", live)
+	}
+	agStart := gitEnd + 1
+	agEnd := agStart + lipgloss.Width(agText)
+
+	switch {
+	case x >= 0 && x < edW:
+		return m.switchWorkspace(wsEditor)
+	case x >= gitStart && x < gitEnd:
+		return m.switchWorkspace(wsGit)
+	case x >= agStart && x < agEnd:
+		return m.switchWorkspace(wsAgents)
+	}
+
+	// Hit-test the right-aligned ⚡ ARKAW pill when holding.
+	if m.arkaw != nil && m.arkaw.Holding() {
+		hintW := 0
+		if m.width >= 54 {
+			hintW = lipgloss.Width("Alt+1/2/3 · Ctrl+\\ ")
+		}
+		pillW := lipgloss.Width(" ⚡ ARKAW ")
+		pillEnd := m.width - hintW - 1
+		pillStart := pillEnd - pillW
+		if x >= pillStart && x < pillEnd {
+			m.cycleArkawMode()
+		}
+	}
+	return nil
+}
+
+func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton) (tea.Model, tea.Cmd) {
+	// Ignore clicks while a blocking modal is open.
+	if m.treeOp != nil || m.tabPick != nil || m.projectPick != nil || m.diagList != nil ||
+		m.search != nil || m.quick != nil || m.rename != nil || m.themePick != nil {
+		return m, nil
+	}
+	m.chordArmed = false
+	m.hover = nil
+	m.comp = nil
+	m.actions = nil
+	m.pick = nil
+
+	// File tree column.
+	if m.treeVisible {
+		tw := m.treeWidth()
+		if x < tw {
+			if btn != tea.MouseLeft {
+				return m, nil
+			}
+			m.focus = focusTree
+			nodes := m.tree.Visible()
+			row := m.treeTop + bodyY
+			if row >= 0 && row < len(nodes) {
+				m.treeSel = row
+				m.scrollTree()
+				n := nodes[row]
+				if n.IsDir {
+					_ = m.tree.Toggle(n)
+				} else {
+					if err := m.OpenFile(n.Path); err != nil {
+						m.status = err.Error()
+					} else {
+						m.focus = focusEditor
+					}
+				}
+			}
+			return m, nil
+		}
+		if x == tw {
+			return m, nil
+		}
+		x -= tw + 1
+	}
+
+	// Editor area (x is now 0-based relative to editor column).
+	// Check tab bar on row 0 when tabs exist.
+	hasGlobalTabBar := len(m.tabs) > 0 && (m.split == splitNone || (len(m.tabs) > 1 && m.bodyHeight() >= 4))
+	if hasGlobalTabBar && bodyY == 0 {
+		if idx, ok := m.tabIndexAtX(x); ok {
+			if btn == tea.MouseMiddle {
+				m.activate(idx)
+				if m.buf != nil && m.buf.Dirty {
+					m.closeArmed = true
+					m.status = closePrompt
+					return m, nil
+				}
+				return m, m.closeTab(idx)
+			}
+			if btn == tea.MouseLeft {
+				m.activate(idx)
+				m.focus = focusEditor
+			}
+		}
+		return m, nil
+	}
+
+	if btn != tea.MouseLeft {
+		return m, nil
+	}
+
+	// Focus split pane if clicked in the inactive pane.
+	m.focus = focusEditor
+	totalW := m.totalEditorWidth()
+	paneY := bodyY
+	if hasGlobalTabBar {
+		paneY--
+	}
+	if m.split == splitVertical {
+		lw, rw := m.splitPaneWidths(totalW)
+		if rw > 0 {
+			if x < lw && m.activePane != 0 {
+				m.focusSplitPane(0)
+			} else if x > lw && m.activePane != 1 {
+				m.focusSplitPane(1)
+			}
+		}
+	} else if m.split == splitHorizontal {
+		paneH := m.bodyHeight()
+		if hasGlobalTabBar {
+			paneH--
+		}
+		th, bh := m.splitPaneHeights(paneH)
+		if bh > 0 {
+			if paneY < th && m.activePane != 0 {
+				m.focusSplitPane(0)
+			} else if paneY > th && m.activePane != 1 {
+				m.focusSplitPane(1)
+			}
+		}
+	}
+
+	if m.buf == nil {
+		return m, nil
+	}
+	absX := x
+	if m.treeVisible {
+		absX += m.treeWidth() + 1
+	}
+	if pos, ok := m.editorPosAt(absX, bodyY); ok {
+		m.cur = pos
+		m.anchor = pos
+		m.selecting = false
+		m.mouseDragging = true
+		m.scrollToCursor()
+	}
+	return m, nil
+}
+
+// tabIndexAtX maps an X column inside the editor tab bar to a tab index.
+func (m Model) tabIndexAtX(x int) (int, bool) {
+	col := 0
+	for i, t := range m.tabs {
+		name := "untitled"
+		if t.buf != nil && t.buf.Path != "" {
+			name = filepath.Base(t.buf.Path)
+		}
+		label := " " + name
+		if t.buf != nil && t.buf.Dirty {
+			label += " ●"
+		}
+		label += " "
+		w := lipgloss.Width(label)
+		if x >= col && x < col+w {
+			return i, true
+		}
+		col += w + 1 // 1 cell separator between tabs
+	}
+	return -1, false
+}
+
+// editorPosAt maps terminal coordinates (x, bodyY) in the active editor pane
+// to a valid buffer.Pos, accounting for tree, split offsets, tab bar, gutter,
+// scroll offsets, and tab stops.
+func (m Model) editorPosAt(x, bodyY int) (buffer.Pos, bool) {
+	if m.buf == nil {
+		return buffer.Pos{}, false
+	}
+	ex := x
+	if m.treeVisible {
+		ex -= m.treeWidth() + 1
+	}
+	ey := bodyY
+
+	hasGlobalTabBar := len(m.tabs) > 0 && (m.split == splitNone || (len(m.tabs) > 1 && m.bodyHeight() >= 4))
+	if hasGlobalTabBar {
+		ey--
+	}
+
+	totalW := m.totalEditorWidth()
+	if m.split == splitVertical {
+		lw, rw := m.splitPaneWidths(totalW)
+		if rw > 0 && m.activePane == 1 {
+			ex -= lw + 1
+		}
+		ey-- // split pane header bar
+	} else if m.split == splitHorizontal {
+		paneH := m.bodyHeight()
+		if hasGlobalTabBar {
+			paneH--
+		}
+		th, bh := m.splitPaneHeights(paneH)
+		if bh > 0 && m.activePane == 1 {
+			ey -= th + 1
+		}
+		ey-- // split pane header bar
+	}
+
+	if ey < 0 {
+		ey = 0
+	}
+	lineIdx := m.top + ey
+	if lineIdx < 0 {
+		lineIdx = 0
+	}
+	if lineIdx >= m.buf.LineCount() {
+		lineIdx = m.buf.LineCount() - 1
+	}
+
+	textX := ex - m.gutterWidth()
+	if textX < 0 {
+		textX = 0
+	}
+	targetVis := m.lft + textX
+	line := m.buf.Line(lineIdx)
+	col := runeColAtVisual(line, targetVis)
+	return buffer.Pos{Line: lineIdx, Col: col}, true
+}
+
+// runeColAtVisual converts a visual screen column (with tab stops every
+// tabWidth) back to the nearest rune index on line.
+func runeColAtVisual(line []rune, targetVis int) int {
+	if targetVis <= 0 {
+		return 0
+	}
+	v := 0
+	for i, r := range line {
+		w := runeCells(r)
+		if r == '\t' {
+			w = tabWidth - v%tabWidth
+		}
+		if v+w > targetVis {
+			return i
+		}
+		v += w
+	}
+	return len(line)
+}
+
+func (m *Model) handleEditorMouseWheel(x, delta int) {
+	if m.treeVisible && x < m.treeWidth() {
+		m.treeTop += delta
+		maxTop := max(0, len(m.tree.Visible())-m.bodyHeight())
+		if m.treeTop < 0 {
+			m.treeTop = 0
+		}
+		if m.treeTop > maxTop {
+			m.treeTop = maxTop
+		}
+		return
+	}
+	if m.buf == nil {
+		return
+	}
+	m.top += delta
+	maxTop := max(0, m.buf.LineCount()-1)
+	if m.top < 0 {
+		m.top = 0
+	}
+	if m.top > maxTop {
+		m.top = maxTop
+	}
+}
+
+func (m *Model) handleGitMouseClick(x, bodyY int, btn tea.MouseButton) tea.Cmd {
+	if m.gitView == nil || btn != tea.MouseLeft {
+		return nil
+	}
+	if m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.viewer != nil || m.gitView.discard != nil {
+		return nil
+	}
+	// Git workspace has a 2-line Head/Upstream header at rows 0..1.
+	rows := m.gitRows()
+	row := m.gitView.top + (bodyY - 2)
+	if row < 0 || row >= len(rows) {
+		return nil
+	}
+	if m.gitView.sel == row {
+		// Second click on the same row toggles expand/collapse.
+		return m.handleGitKey("tab", "")
+	}
+	m.gitView.sel = row
+	return nil
+}
+
+func (m *Model) handleGitMouseWheel(delta int) {
+	if m.gitView == nil {
+		return
+	}
+	if m.gitView.viewer != nil {
+		m.gitView.viewer.top += delta
+		if m.gitView.viewer.top < 0 {
+			m.gitView.viewer.top = 0
+		}
+		return
+	}
+	rows := m.gitRows()
+	m.gitView.top += delta
+	maxScroll := max(0, len(rows)-1)
+	if m.gitView.top < 0 {
+		m.gitView.top = 0
+	}
+	if m.gitView.top > maxScroll {
+		m.gitView.top = maxScroll
+	}
+}
+
+func (m *Model) handleAgentMouseClick(x, bodyY int, btn tea.MouseButton) tea.Cmd {
+	av := m.ensureAgentWorkspace()
+	if av.launcher != nil || av.confirm != nil || av.rename != nil || btn != tea.MouseLeft {
+		return nil
+	}
+	sbW := m.agentSidebarWidth(m.width)
+	termW := m.width
+	if sbW > 0 {
+		termW = max(10, m.width-sbW-1)
+	}
+
+	// Click in left terminal pane -> focus terminal.
+	if x < termW {
+		if len(av.sessions) > 0 {
+			av.focus = agentFocusTerminal
+		}
+		return nil
+	}
+
+	// Click in right session sidebar.
+	if sbW > 0 && x > termW {
+		if bodyY == 0 {
+			m.openAgentLauncher()
+			return nil
+		}
+		idx := bodyY - 1
+		if idx >= 0 && idx < len(av.sessions) {
+			if av.sel == idx {
+				av.focus = agentFocusTerminal
+			} else {
+				av.sel = idx
+				av.focus = agentFocusSidebar
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Model) handleAgentMouseWheel(x, delta int) {
+	av := m.agentView
+	if av == nil || len(av.sessions) == 0 {
+		return
+	}
+	sbW := m.agentSidebarWidth(m.width)
+	termW := m.width
+	if sbW > 0 {
+		termW = max(10, m.width-sbW-1)
+	}
+	if x >= termW {
+		return
+	}
+	s := av.activeSession()
+	if s == nil {
+		return
+	}
+	// Wheel up (delta < 0) increases scrollback offset; wheel down decreases it.
+	off := av.scrollOffsets[s.ID] - delta
+	maxOff := s.ScrollbackLen()
+	if off < 0 {
+		off = 0
+	}
+	if off > maxOff {
+		off = maxOff
+	}
+	av.scrollOffsets[s.ID] = off
+}
