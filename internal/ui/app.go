@@ -51,13 +51,14 @@ type Model struct {
 
 	lsp *lspManager
 
-	gitRoot   string         // top-level git work tree path; "" if not a git repo
-	gitStatus git.RepoStatus // latest async branch + file/dir status snapshot
-	gitSeq    int            // monotonic counter to drop stale gitStatusMsg
-	gitDirty  bool           // trigger an async git status refresh in Update()
-	workspace workspaceKind  // active full-bleed top-level workspace tab (Editor / Git)
-	gitView   *gitWorkspace  // Magit-inspired Git workspace state
-	arkaw     *arkaw.Manager // ARKAW Mode (Agents Running Keep AWake) inhibitor
+	gitRoot   string          // top-level git work tree path; "" if not a git repo
+	gitStatus git.RepoStatus  // latest async branch + file/dir status snapshot
+	gitSeq    int             // monotonic counter to drop stale gitStatusMsg
+	gitDirty  bool            // trigger an async git status refresh in Update()
+	workspace workspaceKind   // active full-bleed top-level workspace tab (Editor / Git / Agents)
+	gitView   *gitWorkspace   // Magit-inspired Git workspace state
+	agentView *agentWorkspace // Agents & Terminals embedded PTY workspace state
+	arkaw     *arkaw.Manager  // ARKAW Mode (Agents Running Keep AWake) inhibitor
 
 	defTimeout      time.Duration   // how long F12 waits for the server
 	defSeq          int             // number of the newest F12 request
@@ -176,6 +177,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.scrollToCursor()
 		m.fitPick()
+		m.resizeAgentSessions()
 		return m, nil
 	case highlightMsg:
 		for _, t := range m.tabs { // the tab may be in the background by now
@@ -191,6 +193,27 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_ = m.arkaw.Tick(time.Now())
 		}
 		return m, tea.Batch(scheduleDiskCheck(), m.refreshGitStatusCmd())
+	case agentEventMsg:
+		m.syncArkawWithAgents()
+		if m.agentView != nil && len(m.agentView.sessions) > 0 {
+			return m, waitAgentEvent(m.agentView.notifyCh)
+		}
+		if m.agentView != nil {
+			m.agentView.listening = false
+		}
+		return m, nil
+	case agentTickMsg:
+		m.syncArkawWithAgents()
+		if m.arkaw != nil {
+			_ = m.arkaw.Tick(time.Now())
+		}
+		if m.agentView != nil && len(m.agentView.sessions) > 0 {
+			return m, scheduleAgentTick()
+		}
+		if m.agentView != nil {
+			m.agentView.ticking = false
+		}
+		return m, nil
 	case gitStatusMsg:
 		m.applyGitStatus(msg)
 		return m, nil
@@ -576,6 +599,15 @@ func (m Model) render() string {
 		gitLines := m.renderGitWorkspace(h, max(1, m.width))
 		for i := 0; i < h; i++ {
 			sb.WriteString(padRight(gitLines[i], max(1, m.width)))
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(m.renderStatus())
+		return sb.String()
+	}
+	if m.workspace == wsAgents {
+		agentLines := m.renderAgentWorkspace(h, max(1, m.width))
+		for i := 0; i < h; i++ {
+			sb.WriteString(padRight(agentLines[i], max(1, m.width)))
 			sb.WriteByte('\n')
 		}
 		sb.WriteString(m.renderStatus())

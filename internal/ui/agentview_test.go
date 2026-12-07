@@ -1,0 +1,140 @@
+package ui
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"mango-editor/internal/arkaw"
+	"mango-editor/internal/term"
+)
+
+func testSleepCommand() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"cmd.exe", "/c", "echo ready & ping -n 6 127.0.0.1 >nul"}
+	}
+	return []string{"sh", "-c", "echo MANGO_AGENT_READY; sleep 5"}
+}
+
+func TestAgentWorkspaceSwitchLayoutAndFocusToggle(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.recordState = false
+	m.width, m.height = 110, 30
+	inh := &stubArkawInhibitor{}
+	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeAuto, inh)
+	defer m.Close()
+
+	// Switch to Agents tab via Alt+3.
+	next, _ := m.Update(tea.KeyPressMsg{Code: '3', Mod: tea.ModAlt})
+	m = next.(Model)
+	if m.workspace != wsAgents {
+		t.Fatalf("workspace = %v, want wsAgents", m.workspace)
+	}
+
+	// Empty state renders launcher on the left and SESSIONS sidebar on the right.
+	view := ansi.Strip(m.render())
+	if !strings.Contains(view, "Launch an Agent or Terminal") {
+		t.Fatalf("expected empty launcher text in view:\n%s", view)
+	}
+	if !strings.Contains(view, "SESSIONS") {
+		t.Fatalf("expected right-hand SESSIONS sidebar in view:\n%s", view)
+	}
+
+	// Launch a running agent session directly -> should focus terminal and acquire ARKAW.
+	m.launchAgentSession("Test Agent", "custom", testSleepCommand(), true)
+	if m.agentView.focus != agentFocusTerminal {
+		t.Fatalf("expected focus = agentFocusTerminal after launch")
+	}
+	if !m.arkaw.Holding() {
+		t.Fatalf("expected ARKAW auto-mode to acquire wake lock when agent is running")
+	}
+
+	// Top bar should show 3 Agents (1) and ARKAW pill.
+	bar := ansi.Strip(m.renderWorkspaceBar())
+	if !strings.Contains(bar, "3 Agents (1)") {
+		t.Fatalf("expected '3 Agents (1)' in workspace bar, got: %q", bar)
+	}
+	if !strings.Contains(bar, "ARKAW") {
+		t.Fatalf("expected 'ARKAW' badge in workspace bar, got: %q", bar)
+	}
+
+	// Ctrl+\ toggles between Terminal Focus and Sidebar/Nav mode.
+	next, _ = m.Update(tea.KeyPressMsg{Code: '\\', Mod: tea.ModCtrl})
+	m = next.(Model)
+	if m.agentView.focus != agentFocusSidebar {
+		t.Fatalf("expected Ctrl+\\ to switch to agentFocusSidebar")
+	}
+
+	// Pressing x on a running session opens the centered Stop Session confirmation modal.
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m = next.(Model)
+	if m.agentView.confirm == nil || m.agentView.confirm.kind != "stop" {
+		t.Fatalf("expected stop confirmation modal")
+	}
+	if !strings.Contains(ansi.Strip(m.render()), "Stop Session") {
+		t.Fatalf("expected Stop Session modal in rendered view")
+	}
+
+	// Confirm with y -> stops and removes the session.
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	m = next.(Model)
+	if len(m.agentView.sessions) != 0 {
+		t.Fatalf("expected 0 sessions after confirm stop, got %d", len(m.agentView.sessions))
+	}
+}
+
+func TestAgentWaitingIndicatorInWorkspaceBarAndQuitGuard(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.recordState = false
+	m.width, m.height = 110, 30
+	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeOff, &stubArkawInhibitor{})
+	defer m.Close()
+
+	av := m.ensureAgentWorkspace()
+	s, err := term.StartSession(term.SessionConfig{
+		ID:            1,
+		Name:          "Claude Code",
+		Command:       testSleepCommand(),
+		WorkDir:       dir,
+		IsAgent:       true,
+		Width:         80,
+		Height:        20,
+		IdleThreshold: 100 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	av.sessions = []*term.Session{s}
+
+	// Wait past IdleThreshold so the session becomes StatusWaiting.
+	time.Sleep(180 * time.Millisecond)
+
+	// Even while in Editor tab (wsEditor), the top workspace bar shows the waiting indicator!
+	m.workspace = wsEditor
+	bar := ansi.Strip(m.renderWorkspaceBar())
+	if !strings.Contains(bar, "3 Agents (1 · 1!)") {
+		t.Fatalf("expected waiting indicator '3 Agents (1 · 1!)' in workspace bar, got: %q", bar)
+	}
+
+	// Pressing Ctrl+Q while an agent is alive opens the Active Agents Running confirm modal.
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'q', Mod: tea.ModCtrl})
+	m = next.(Model)
+	if m.agentView.confirm == nil || m.agentView.confirm.kind != "quit" {
+		t.Fatalf("expected quit confirmation modal when active agent is running")
+	}
+	if !strings.Contains(ansi.Strip(m.render()), "Active Agents Running") {
+		t.Fatalf("expected 'Active Agents Running' modal in rendered view")
+	}
+}

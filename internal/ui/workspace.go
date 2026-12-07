@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -16,6 +17,7 @@ type workspaceKind int
 const (
 	wsEditor workspaceKind = iota
 	wsGit
+	wsAgents
 )
 
 var (
@@ -44,6 +46,7 @@ func (m *Model) switchWorkspace(ws workspaceKind) tea.Cmd {
 		}
 		return nil
 	}
+	prev := m.workspace
 	m.chordArmed = false
 	m.workspace = ws
 	if ws == wsGit {
@@ -52,19 +55,29 @@ func (m *Model) switchWorkspace(ws workspaceKind) tea.Cmd {
 		}
 		return m.refreshGitWorkspace()
 	}
-	// Returning to Editor: reload any clean buffers modified by git ops.
+	if ws == wsAgents {
+		m.ensureAgentWorkspace()
+		m.resizeAgentSessions()
+		return nil
+	}
+	// Returning to Editor: reload any clean buffers modified by git ops or agents.
 	m.checkActiveDisk()
+	if prev == wsAgents {
+		m.gitDirty = true
+	}
 	m.scrollToCursor()
 	return nil
 }
 
-// renderWorkspaceBar draws the 1-line top bar: [ 1 Editor ] [ 2 Git (N) ] ... hint.
+// renderWorkspaceBar draws the 1-line top bar:
+// [ 1 Editor ] [ 2 Git (N) ] [ 3 Agents (M · K!) ] ... [⚡ ARKAW] hint.
 func (m Model) renderWorkspaceBar() string {
 	w := max(1, m.width)
 
 	edLabel := " 1 Editor "
 	gitLabel := " 2 Git "
 	changedCount := len(m.gitStatus.Files)
+	liveAgents, _, waitingAgents := m.agentView.counts(time.Now())
 
 	var left strings.Builder
 	if m.workspace == wsEditor {
@@ -87,6 +100,27 @@ func (m Model) renderWorkspaceBar() string {
 			left.WriteString(wsTabInactive.Render(" "))
 		}
 	}
+	left.WriteString(wsBarStyle.Render(" "))
+	if m.workspace == wsAgents {
+		switch {
+		case waitingAgents > 0:
+			left.WriteString(wsTabActive.Render(fmt.Sprintf(" 3 Agents (%d · %d!) ", liveAgents, waitingAgents)))
+		case liveAgents > 0:
+			left.WriteString(wsTabActive.Render(fmt.Sprintf(" 3 Agents (%d) ", liveAgents)))
+		default:
+			left.WriteString(wsTabActive.Render(" 3 Agents "))
+		}
+	} else {
+		left.WriteString(wsTabInactive.Render(" 3 Agents"))
+		switch {
+		case waitingAgents > 0:
+			left.WriteString(wsWaitingStyle.Render(fmt.Sprintf(" (%d · %d!) ", liveAgents, waitingAgents)))
+		case liveAgents > 0:
+			left.WriteString(wsTabBadgeStyle.Render(fmt.Sprintf(" (%d) ", liveAgents)))
+		default:
+			left.WriteString(wsTabInactive.Render(" "))
+		}
+	}
 
 	leftStr := left.String()
 	leftW := lipgloss.Width(leftStr)
@@ -98,8 +132,8 @@ func (m Model) renderWorkspaceBar() string {
 	arkawW := lipgloss.Width(arkawPill)
 
 	hint := ""
-	if m.width >= 48 {
-		hint = "Alt+1/2 · Ctrl+K G "
+	if m.width >= 54 {
+		hint = "Alt+1/2/3 · Ctrl+\\ "
 	}
 	hintW := lipgloss.Width(hint)
 	if leftW+arkawW+hintW+2 > w {
@@ -119,8 +153,11 @@ func (m Model) renderWorkspaceBar() string {
 	return padRightBg(out, w, wsBarStyle)
 }
 
-// Close releases background OS resources (ARKAW wake locks, etc.) on exit.
+// Close releases background OS resources (child PTYs, ARKAW wake locks) on exit.
 func (m Model) Close() {
+	if m.agentView != nil {
+		m.agentView.stopAll()
+	}
 	if m.arkaw != nil {
 		_ = m.arkaw.Close()
 	}

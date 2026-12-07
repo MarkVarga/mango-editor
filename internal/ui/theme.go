@@ -68,8 +68,18 @@ func applyTheme(p theme.Palette) {
 	wsTabActive = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
 	wsTabInactive = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
 	wsTabBadgeStyle = lipgloss.NewStyle().Background(statusBG).Foreground(accent).Bold(true)
+	wsWaitingStyle = lipgloss.NewStyle().Background(statusBG).Foreground(warnCol).Bold(true)
 	wsArkawStyle = lipgloss.NewStyle().Background(warnCol).Foreground(accentFG).Bold(true)
 	wsHintStyle = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
+
+	// Agents & Terminals workspace
+	agentRunningStyle = lipgloss.NewStyle().Foreground(theme.Color(p.Comment)).Bold(true)
+	agentWaitingStyle = lipgloss.NewStyle().Foreground(warnCol).Bold(true)
+	agentExitedStyle = lipgloss.NewStyle().Foreground(subtle)
+	agentFailedStyle = lipgloss.NewStyle().Foreground(errCol).Bold(true)
+	agentHdrBarStyle = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
+	agentFocusBadge = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
+	agentNavBadge = lipgloss.NewStyle().Background(activeLine).Foreground(fg).Bold(true)
 
 	// Git awareness (tree badges & editor gutter diff signs)
 	gitAddedStyle = lipgloss.NewStyle().Foreground(theme.Color(p.Comment))
