@@ -175,7 +175,7 @@ func TestPickListAtWidth17to19(t *testing.T) {
 
 func TestPickListFitsShortEditor(t *testing.T) {
 	m := openManyPick(t)
-	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 5})
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 6})
 	v := viewText(m)
 	if !strings.Contains(v, "┌") || !strings.Contains(v, "└") {
 		t.Fatalf("box cut off:\n%s", v)

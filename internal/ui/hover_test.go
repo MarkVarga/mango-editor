@@ -449,7 +449,7 @@ func TestHoverBoxPlacement(t *testing.T) {
 	})
 	t.Run("fewer rows when short", func(t *testing.T) {
 		m, _ := boxModel(t, "long", defSrc)
-		m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 8})
+		m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 9})
 		v := viewText(m)
 		if !strings.Contains(v, "item 03") || strings.Contains(v, "item 04") || !strings.Contains(v, "1-3 of 40") {
 			t.Fatalf("expected 3 rows and a footer:\n%s", v)

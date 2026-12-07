@@ -53,9 +53,9 @@ func TestTabBarShowsDirtyMarker(t *testing.T) {
 
 func TestTabBarHiddenWithoutTabs(t *testing.T) {
 	m, _ := newTestModel(t, map[string]string{"a.go": "x"})
-	first := strings.Split(viewText(m), "\n")[0]
+	first := strings.Split(viewText(m), "\n")[m.workspaceBarHeight()]
 	if !strings.Contains(first, "Open a file from the tree") {
-		t.Fatalf("first line = %q", first)
+		t.Fatalf("first editor line = %q", first)
 	}
 }
 
@@ -63,8 +63,9 @@ func TestTabBarIsFirstEditorLine(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{"a.go": "package a"})
 	m = openFile(t, m, dir, "a.go")
 	lines := strings.Split(viewText(m), "\n")
-	if !strings.Contains(lines[0], "a.go") || !strings.Contains(lines[1], "package a") {
-		t.Fatalf("lines:\n%s\n%s", lines[0], lines[1])
+	top := m.workspaceBarHeight()
+	if !strings.Contains(lines[top], "a.go") || !strings.Contains(lines[top+1], "package a") {
+		t.Fatalf("lines:\n%s\n%s", lines[top], lines[top+1])
 	}
 }
 
@@ -130,8 +131,8 @@ func TestCursorStaysVisibleBelowTabBar(t *testing.T) {
 	if m.cur.Line < m.top || m.cur.Line >= m.top+m.editorHeight() {
 		t.Fatalf("cursor line %d outside rows %d..%d", m.cur.Line, m.top, m.top+m.editorHeight()-1)
 	}
-	if m.editorHeight() != 8 {
-		t.Fatalf("editorHeight = %d, want 8 (10 - status - tab bar)", m.editorHeight())
+	if m.editorHeight() != 7 {
+		t.Fatalf("editorHeight = %d, want 7 (10 - workspace bar - tab bar - status)", m.editorHeight())
 	}
 }
 

@@ -171,7 +171,10 @@ var leaderCommands = []leaderCmd{
 		return nil
 	}},
 
-	// Help
+	// Help & Workspace
+	{key: "G", group: "Help", label: "Git workspace (Magit)", run: func(m *Model) tea.Cmd {
+		return m.switchWorkspace(wsGit)
+	}},
 	{key: "t", group: "Help", label: "Select theme", run: func(m *Model) tea.Cmd {
 		m.openThemePicker()
 		return nil

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -62,22 +63,55 @@ func DetectRoot(ctx context.Context, dir string) (string, error) {
 
 // RelPath converts an absolute or relative file path inside repoRoot into a
 // slash-separated path relative to repoRoot (matching git porcelain output).
+// It resolves symlinks (e.g. macOS /var -> /private/var, Windows 8.3 short paths)
+// so paths from the OS and from `git rev-parse --show-toplevel` always match.
 func RelPath(repoRoot, path string) (string, bool) {
 	if repoRoot == "" || path == "" {
 		return "", false
 	}
-	absRoot, err1 := filepath.Abs(repoRoot)
-	absPath, err2 := filepath.Abs(path)
+	absRoot, err1 := canonicalPath(repoRoot)
+	absPath, err2 := canonicalPath(path)
 	if err1 != nil || err2 != nil {
 		return "", false
 	}
 	rel, err := filepath.Rel(absRoot, absPath)
 	if err != nil {
-		return "", false
+		if runtime.GOOS == "windows" {
+			// Handle drive-letter or directory case mismatch on Windows.
+			lRoot := strings.ToLower(absRoot)
+			lPath := strings.ToLower(absPath)
+			if strings.HasPrefix(lPath, lRoot+string(filepath.Separator)) {
+				rel = absPath[len(absRoot)+1:]
+				err = nil
+			}
+		}
+		if err != nil {
+			return "", false
+		}
 	}
 	rel = filepath.ToSlash(rel)
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
 		return "", false
 	}
 	return rel, true
+}
+
+// canonicalPath returns an absolute path with symlinks (and Windows 8.3 short
+// names) resolved, falling back to resolving the nearest existing ancestor.
+func canonicalPath(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(resolved), nil
+	}
+	// File may not exist yet (e.g. deleted file): resolve its parent directory.
+	dir := filepath.Dir(abs)
+	if dir != abs {
+		if resolvedDir, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(resolvedDir, filepath.Base(abs)), nil
+		}
+	}
+	return filepath.Clean(abs), nil
 }

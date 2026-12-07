@@ -19,6 +19,7 @@ var (
 	gitDeletedStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 	gitUntrackedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("111"))
 	gitIgnoredStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	gitContextStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
 )
 
 // gitStatusMsg delivers an async git repository status snapshot.
