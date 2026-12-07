@@ -163,9 +163,9 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		}
 		var gutter string
 		if m.cfg.ShowLineNumbers {
-			gutter = m.lineMarker(ln, hlLine) + gStyle.Render(fmt.Sprintf("%*d ", numW, ln+1))
+			gutter = m.lineMarker(ln, hlLine) + gStyle.Render(fmt.Sprintf("%*d", numW, ln+1)) + m.gitGutterMark(ln, hlLine)
 		} else {
-			gutter = m.lineMarker(ln, hlLine) + baseStyle.Render(" ")
+			gutter = m.lineMarker(ln, hlLine) + m.gitGutterMark(ln, hlLine)
 		}
 		var spans []highlight.Span
 		if ln < len(m.spans) {

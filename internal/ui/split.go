@@ -193,9 +193,9 @@ func (m Model) renderInactivePane(w, h int) []string {
 		}
 		var gutter string
 		if m.cfg.ShowLineNumbers {
-			gutter = snap.lineMarker(ln, false) + gutterStyle.Render(fmt.Sprintf("%*d ", numW, ln+1))
+			gutter = snap.lineMarker(ln, false) + gutterStyle.Render(fmt.Sprintf("%*d", numW, ln+1)) + snap.gitGutterMark(ln, false)
 		} else {
-			gutter = snap.lineMarker(ln, false) + editorBgStyle.Render(" ")
+			gutter = snap.lineMarker(ln, false) + snap.gitGutterMark(ln, false)
 		}
 		var spans []highlight.Span
 		if ln < len(t.spans) {

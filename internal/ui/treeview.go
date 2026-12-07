@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"mango-editor/internal/git"
 )
 
 var (
@@ -55,18 +57,51 @@ func (m Model) renderTree(h int) []string {
 				icon = "▾ "
 			}
 		}
-		text := truncate(strings.Repeat("  ", n.Depth)+icon+n.Name, w)
-		switch {
-		case idx == m.treeSel && m.focus == focusTree:
-			text = treeSelFocused.Render(text)
-		case idx == m.treeSel:
-			text = treeSelBlurred.Render(text)
-		case n.IsDir:
-			text = treeDirStyle.Render(text)
-		default:
-			text = treeItemStyle.Render(text)
+		var badge string
+		var badgeState git.FileState
+		ignored := false
+		if m.gitRoot != "" {
+			if rel, ok := git.RelPath(m.gitRoot, n.Path); ok {
+				if n.IsDir {
+					if ds := m.gitStatus.DirState[rel]; ds != git.StateNone {
+						badge = "•"
+						badgeState = ds
+					}
+				} else if fs, ok := m.gitStatus.Files[rel]; ok {
+					badge, badgeState = fs.Badge()
+				}
+				if badge == "" && m.gitStatus.IsIgnored(rel) {
+					ignored = true
+				}
+			}
 		}
-		out[i] = text
+
+		isSelFocused := idx == m.treeSel && m.focus == focusTree
+		isSelBlurred := idx == m.treeSel && !isSelFocused
+		rowStyle := treeItemStyle
+		switch {
+		case isSelFocused:
+			rowStyle = treeSelFocused
+		case isSelBlurred:
+			rowStyle = treeSelBlurred
+		case ignored:
+			rowStyle = gitIgnoredStyle
+		case n.IsDir:
+			rowStyle = treeDirStyle
+		}
+
+		label := strings.Repeat("  ", n.Depth) + icon + n.Name
+		if badge != "" && w >= 4 {
+			text := truncate(label, w-2)
+			if isSelFocused {
+				out[i] = rowStyle.Render(text + badge + " ")
+			} else {
+				bStyle := gitStateStyle(badgeState, rowStyle)
+				out[i] = rowStyle.Render(text) + bStyle.Render(badge) + rowStyle.Render(" ")
+			}
+		} else {
+			out[i] = rowStyle.Render(truncate(label, w))
+		}
 	}
 	if showHint {
 		hint := " " + wkKeyStyle.Render("?") + " " + wkDimStyle.Render("shortcuts")

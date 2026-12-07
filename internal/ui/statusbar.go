@@ -24,6 +24,14 @@ func (m Model) renderStatus() string {
 		badge = statusBadgeStyle.Render(" mg ")
 		badgeW = 4
 	}
+	branchPart := ""
+	if b := m.gitBranchLabel(); b != "" && m.width >= 36 {
+		bw := lipgloss.Width(b)
+		if bw <= max(0, m.width-badgeW-16) {
+			branchPart = statusGitStyle.Render(b)
+			badgeW += bw
+		}
+	}
 	left := " " + m.relPath(m.root)
 	if m.buf != nil {
 		left = " " + m.relPath(m.buf.Path)
@@ -45,5 +53,5 @@ func (m Model) renderStatus() string {
 	if strings.Contains(right, "ready") {
 		rightStyled = statusLspReadyStyle.Render(truncate(right, rw))
 	}
-	return badge + statusStyle.Render(truncate(left, max(0, avail-rw))) + rightStyled
+	return badge + branchPart + statusStyle.Render(truncate(left, max(0, avail-rw))) + rightStyled
 }

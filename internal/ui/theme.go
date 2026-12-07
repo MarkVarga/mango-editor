@@ -61,6 +61,14 @@ func applyTheme(p theme.Palette) {
 	statusStyle = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
 	statusBadgeStyle = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
 	statusLspReadyStyle = lipgloss.NewStyle().Background(statusBG).Foreground(theme.Color(p.Comment))
+	statusGitStyle = lipgloss.NewStyle().Background(statusBG).Foreground(accent).Bold(true)
+
+	// Git awareness (tree badges & editor gutter diff signs)
+	gitAddedStyle = lipgloss.NewStyle().Foreground(theme.Color(p.Comment))
+	gitModifiedStyle = lipgloss.NewStyle().Foreground(warnCol)
+	gitDeletedStyle = lipgloss.NewStyle().Foreground(errCol)
+	gitUntrackedStyle = lipgloss.NewStyle().Foreground(typeCol)
+	gitIgnoredStyle = lipgloss.NewStyle().Background(bg).Foreground(subtle)
 
 	// File tree
 	treeItemStyle = lipgloss.NewStyle().Background(bg).Foreground(fg)
