@@ -458,6 +458,8 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 					edited = didEdit
 					if edited {
 						typed = text
+					} else if r == ')' && m.sig != nil {
+						m.endSignature()
 					}
 					break
 				}
