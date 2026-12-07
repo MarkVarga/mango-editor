@@ -40,7 +40,7 @@
 - [x] **Magit-Inspired Git Workspace Tab (Tier 2)**: dedicated full-bleed Git tab (`Alt+2` / `Ctrl+K G`) with 1-line top workspace bar (`1 Editor` · `2 Git`), collapsible Untracked / Unstaged / Staged / Recent Commits sections, `Tab`-expandable inline diffs, single-key Which-Key actions (`s`/`u` file, hunk & single/multi-line `v` stage/unstage, `x` discard modal, `c`/`C` commit/amend, `P`/`F` push/pull, `b` branch switcher, `Enter` jump to editor or commit diff viewer).
 - [x] **In-app Project / Workspace Switcher (`Ctrl+K P`)**: jump between recent projects without restarting `mg` (guards unsaved tabs, restarts LSPs cleanly, reloads tree & git state).
 - [ ] **Mouse support**: click to place cursor, click tabs & tree entries, scroll wheel.
-- [ ] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''`.
+- [x] **Auto-closing pairs & matching bracket highlight**: `()`, `{}`, `[]`, `""`, `''` (with smart skip-over and pair-backspace).
 - [ ] **Built-in snippets**: TS/TSX/React, Go, and optional VS Code snippet JSON loading merged into completion.
 
 ---

@@ -435,7 +435,11 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		}
 		switch stroke {
 		case "backspace":
-			m.cur, edited = b.Backspace(m.cur), true
+			if !m.tryPairBackspace() {
+				m.cur, edited = b.Backspace(m.cur), true
+			} else {
+				edited = true
+			}
 		case "delete":
 			b.DeleteForward(m.cur)
 			edited = true
@@ -448,6 +452,16 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		// Printable keys carry Text (AltGr symbols included); bare modifiers,
 		// Alt+letter and other shortcuts don't, and leave a selection alone.
 		if insertable(text) {
+			if !hasSel && utf8.RuneCountInString(text) == 1 {
+				r, _ := utf8.DecodeRuneInString(text)
+				if handled, didEdit := m.tryAutoPair(r); handled {
+					edited = didEdit
+					if edited {
+						typed = text
+					}
+					break
+				}
+			}
 			edited = replace(func() bool { return m.insertText(text) })
 			if edited && utf8.RuneCountInString(text) == 1 {
 				typed = text

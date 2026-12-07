@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
+	"mango-editor/internal/buffer"
 	"mango-editor/internal/highlight"
 	"mango-editor/internal/lsp"
 )
@@ -84,12 +85,13 @@ func (m *Model) scrollToCursor() {
 
 // cell is one screen column of a line.
 type cell struct {
-	r      rune
-	span   int   // index into the line's spans, -1 for unstyled
-	cursor bool  // the cursor is on this cell
-	cont   bool  // right half of a wide rune
-	sel    bool  // inside the selection
-	match  uint8 // 0=none, 1=find match, 2=current find match
+	r       rune
+	span    int   // index into the line's spans, -1 for unstyled
+	cursor  bool  // the cursor is on this cell
+	cont    bool  // right half of a wide rune
+	sel     bool  // inside the selection
+	match   uint8 // 0=none, 1=find match, 2=current find match
+	bracket bool  // matching bracket highlight
 }
 
 // lineCells lays a line out in screen cells. Runes [selFrom, selTo) are
@@ -147,6 +149,10 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 	numW := m.gutterWidth() - 2
 	tw := max(1, w-m.gutterWidth())
 	blank := editorBgStyle.Render(strings.Repeat(" ", w))
+	bracketA, bracketB, hasBracket := buffer.Pos{}, buffer.Pos{}, false
+	if m.focus == focusEditor {
+		bracketA, bracketB, hasBracket = matchingBracket(m.buf, m.cur)
+	}
 	for i := range out {
 		ln := m.top + i
 		if ln >= m.buf.LineCount() {
@@ -182,6 +188,7 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		line := m.buf.Line(ln)
 		cells := lineCells(line, spans, cursorCol, selFrom, selTo)
 		m.applyFindMatchCells(cells, line, ln)
+		applyBracketMatchCells(cells, line, ln, hasBracket, bracketA, bracketB)
 		if m.jump != nil && m.jump.tab == m.tab {
 			out[i] = gutter + m.renderJumpCells(ln, cells, tw, baseStyle)
 		} else {
@@ -206,7 +213,7 @@ func padRightBg(s string, w int, bg lipgloss.Style) string {
 func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lipgloss.Style) string {
 	var sb strings.Builder
 	var run strings.Builder
-	runSpan, runCursor, runSel, runMatch := -2, false, false, uint8(0)
+	runSpan, runCursor, runSel, runMatch, runBracket := -2, false, false, uint8(0), false
 	flush := func() {
 		if run.Len() == 0 {
 			return
@@ -214,6 +221,9 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lip
 		st := base
 		if runSpan >= 0 {
 			st = spans[runSpan].Style.Background(base.GetBackground())
+		}
+		if runBracket {
+			st = st.Background(selectionBg).Underline(true).Bold(true)
 		}
 		if runMatch == 1 {
 			st = st.Background(findMatchBg)
@@ -239,9 +249,9 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lip
 				continue
 			}
 		}
-		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel || c.match != runMatch {
+		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel || c.match != runMatch || c.bracket != runBracket {
 			flush()
-			runSpan, runCursor, runSel, runMatch = c.span, c.cursor, c.sel, c.match
+			runSpan, runCursor, runSel, runMatch, runBracket = c.span, c.cursor, c.sel, c.match, c.bracket
 		}
 		cw := 1
 		if c.r != ' ' {
