@@ -981,16 +981,16 @@ func (m Model) renderGitWorkspace(h, w int) []string {
 	if footerH == 2 && h >= 2 {
 		out[h-2] = separatorStyle.Render(strings.Repeat("─", w))
 		footer := " " +
-			wkKeyStyle.Render("Tab") + " " + wkDimStyle.Render("expand") + "  " +
-			wkKeyStyle.Render("v") + " " + wkDimStyle.Render("select lines") + "  " +
-			wkKeyStyle.Render("s/u") + " " + wkDimStyle.Render("stage/unstage") + "  " +
-			wkKeyStyle.Render("S/U") + " " + wkDimStyle.Render("all") + "  " +
-			wkKeyStyle.Render("x") + " " + wkDimStyle.Render("discard") + "  " +
-			wkKeyStyle.Render("c/C") + " " + wkDimStyle.Render("commit/amend") + "  " +
-			wkKeyStyle.Render("b") + " " + wkDimStyle.Render("branch") + "  " +
-			wkKeyStyle.Render("P/F") + " " + wkDimStyle.Render("push/pull") + "  " +
-			wkKeyStyle.Render("Enter") + " " + wkDimStyle.Render("open") + "  " +
-			wkKeyStyle.Render("q") + " " + wkDimStyle.Render("editor")
+			wkKeyStyle.Render("Tab") + " " + gitContextStyle.Render("expand") + "  " +
+			wkKeyStyle.Render("v") + " " + gitContextStyle.Render("select lines") + "  " +
+			wkKeyStyle.Render("s/u") + " " + gitContextStyle.Render("stage/unstage") + "  " +
+			wkKeyStyle.Render("S/U") + " " + gitContextStyle.Render("all") + "  " +
+			wkKeyStyle.Render("x") + " " + gitContextStyle.Render("discard") + "  " +
+			wkKeyStyle.Render("c/C") + " " + gitContextStyle.Render("commit/amend") + "  " +
+			wkKeyStyle.Render("b") + " " + gitContextStyle.Render("branch") + "  " +
+			wkKeyStyle.Render("P/F") + " " + gitContextStyle.Render("push/pull") + "  " +
+			wkKeyStyle.Render("Enter") + " " + gitContextStyle.Render("open") + "  " +
+			wkKeyStyle.Render("q") + " " + gitContextStyle.Render("editor")
 		out[h-1] = padRightBg(footer, w, editorBgStyle)
 	}
 
@@ -1074,7 +1074,7 @@ func (m Model) renderGitRow(r gitRow, selected, inRange bool, w int) string {
 
 	case gitRowCommit:
 		hashSt := wkKeyStyle.Background(bgColor)
-		metaSt := wkDimStyle.Background(bgColor)
+		metaSt := gitContextStyle.Background(bgColor)
 		line := bg.Render("   ") + hashSt.Render(r.commitHash) + bg.Render(" "+r.label)
 		if r.commitMeta != "" {
 			line += metaSt.Render("  " + r.commitMeta)
@@ -1091,7 +1091,7 @@ func (m Model) renderGitCommitViewer(h, w int) []string {
 	for i := range out {
 		out[i] = blank
 	}
-	title := " " + wkGroupStyle.Render("Commit "+v.hash) + "  " + wkDimStyle.Render("↑/↓ scroll · Esc/q back")
+	title := " " + wkGroupStyle.Render("Commit "+v.hash) + "  " + gitContextStyle.Render("↑/↓ scroll · Esc/q back")
 	out[0] = padRightBg(title, w, editorBgStyle)
 	if h >= 2 {
 		out[1] = separatorStyle.Render(strings.Repeat("─", w))
@@ -1131,14 +1131,14 @@ func (m Model) overlayGitCommitModal(lines []string, w int) []string {
 	}
 	innerW := max(10, boxW-4)
 	body := []string{
-		wkGroupStyle.Render(title) + "  " + wkDimStyle.Render(fmt.Sprintf("(%d staged)", stagedCount)),
+		wkGroupStyle.Render(title) + "  " + gitContextStyle.Render(fmt.Sprintf("(%d staged)", stagedCount)),
 		"",
 		"Message: " + renderGitInput(cm.input, max(8, innerW-9)),
 	}
 	if cm.err != "" {
 		body = append(body, "", treeOpWarnStyle.Render(cm.err))
 	}
-	body = append(body, "", wkDimStyle.Render("Enter commit · Esc cancel"))
+	body = append(body, "", wkKeyStyle.Render("Enter")+" "+gitContextStyle.Render("commit")+"   "+wkKeyStyle.Render("Esc")+" "+gitContextStyle.Render("cancel"))
 	box := renderModalBox(body, boxW)
 	return placeCenteredModal(lines, box, w)
 }
@@ -1158,7 +1158,7 @@ func (m Model) overlayGitBranchModal(lines []string, w int) []string {
 		if bm.err != "" {
 			body = append(body, "", treeOpWarnStyle.Render(bm.err))
 		}
-		body = append(body, "", wkDimStyle.Render("Enter create · Esc back"))
+		body = append(body, "", wkKeyStyle.Render("Enter")+" "+gitContextStyle.Render("create")+"   "+wkKeyStyle.Render("Esc")+" "+gitContextStyle.Render("back"))
 	} else {
 		body = append(body, wkGroupStyle.Render("Switch Branch"), "")
 		maxShow := min(len(bm.branches), 12)
@@ -1179,7 +1179,7 @@ func (m Model) overlayGitBranchModal(lines []string, w int) []string {
 				body = append(body, pickBoxStyle.Render(row))
 			}
 		}
-		body = append(body, "", wkDimStyle.Render("Enter switch · n new branch · Esc cancel"))
+		body = append(body, "", wkKeyStyle.Render("Enter")+" "+gitContextStyle.Render("switch")+"   "+wkKeyStyle.Render("n")+" "+gitContextStyle.Render("new branch")+"   "+wkKeyStyle.Render("Esc")+" "+gitContextStyle.Render("cancel"))
 	}
 	box := renderModalBox(body, boxW)
 	return placeCenteredModal(lines, box, w)
@@ -1212,7 +1212,7 @@ func (m Model) overlayGitDiscardModal(lines []string, w int) []string {
 	}
 	body = append(body,
 		"",
-		wkDimStyle.Render("This action cannot be undone."),
+		gitContextStyle.Render("This action cannot be undone."),
 		"",
 		wkKeyStyle.Render("y")+" Confirm   "+wkKeyStyle.Render("n")+"/"+wkKeyStyle.Render("Esc")+" Cancel",
 	)

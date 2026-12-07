@@ -243,13 +243,13 @@ func (m Model) overlayProjectPicker(lines []string, w int) []string {
 	}
 
 	body := []string{
-		wkGroupStyle.Render("Switch Project") + "  " + wkDimStyle.Render("(Ctrl+K P)"),
+		wkGroupStyle.Render("Switch Project") + "  " + gitContextStyle.Render("(Ctrl+K P)"),
 		"",
 		"Filter: " + renderGitInput(pp.input, max(8, innerW-8)),
 		"",
 	}
 	if len(pp.filtered) == 0 {
-		body = append(body, wkDimStyle.Render("  No matching recent projects (type a directory path + Enter)"))
+		body = append(body, gitContextStyle.Render("  No matching recent projects (type a directory path + Enter)"))
 	} else {
 		end := min(len(pp.filtered), pp.top+projectPickerMaxRows)
 		for i := pp.top; i < end; i++ {
@@ -276,6 +276,6 @@ func (m Model) overlayProjectPicker(lines []string, w int) []string {
 	if pp.errMsg != "" {
 		body = append(body, "", treeOpWarnStyle.Render(pp.errMsg))
 	}
-	body = append(body, "", wkDimStyle.Render("Enter open · 1-9 quick open · ↑/↓ navigate · Esc cancel"))
+	body = append(body, "", wkKeyStyle.Render("Enter")+" "+gitContextStyle.Render("open")+"   "+wkKeyStyle.Render("1-9")+" "+gitContextStyle.Render("quick open")+"   "+wkKeyStyle.Render("↑/↓")+" "+gitContextStyle.Render("navigate")+"   "+wkKeyStyle.Render("Esc")+" "+gitContextStyle.Render("cancel"))
 	return placeCenteredModal(lines, renderModalBox(body, boxW), w)
 }
