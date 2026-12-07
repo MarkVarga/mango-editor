@@ -39,6 +39,7 @@ func (m *Model) reloadActive() bool {
 	m.endSignature()
 	m.cur = m.buf.Clamp(m.cur)
 	m.tab.rehighlight()
+	m.tab.recomputeGitGutter()
 	m.scrollToCursor()
 	m.status = "reloaded " + filepath.Base(m.buf.Path) + " (changed on disk)"
 	return true

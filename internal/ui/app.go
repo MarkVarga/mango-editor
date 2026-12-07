@@ -13,6 +13,7 @@ import (
 	"mango-editor/internal/buffer"
 	"mango-editor/internal/config"
 	"mango-editor/internal/filetree"
+	"mango-editor/internal/git"
 	"mango-editor/internal/lsp"
 	"mango-editor/internal/theme"
 )
@@ -48,6 +49,11 @@ type Model struct {
 	localClip     string // in-editor fallback when OS clipboard is unavailable
 
 	lsp *lspManager
+
+	gitRoot   string         // top-level git work tree path; "" if not a git repo
+	gitStatus git.RepoStatus // latest async branch + file/dir status snapshot
+	gitSeq    int            // monotonic counter to drop stale gitStatusMsg
+	gitDirty  bool           // trigger an async git status refresh in Update()
 
 	defTimeout   time.Duration // how long F12 waits for the server
 	defSeq       int           // number of the newest F12 request
@@ -131,7 +137,9 @@ func NewModel(root string) (Model, error) {
 }
 
 // Init implements tea.Model.
-func (m Model) Init() tea.Cmd { return scheduleDiskCheck() }
+func (m Model) Init() tea.Cmd {
+	return tea.Batch(scheduleDiskCheck(), m.refreshGitStatusCmd())
+}
 
 // Update implements tea.Model. After every message the open buffer is
 // synced to its language server.
@@ -145,6 +153,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.validateSignature()
 	if sync := m.syncLSP(); sync != nil {
 		cmd = tea.Batch(cmd, sync)
+	}
+	if gcmd := m.syncGit(); gcmd != nil {
+		cmd = tea.Batch(cmd, gcmd)
 	}
 	return m, cmd
 }
@@ -165,12 +176,19 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for _, t := range m.tabs { // the tab may be in the background by now
 			if t.buf == msg.buf && msg.version == t.buf.Version {
 				t.rehighlight()
+				t.recomputeGitGutter()
 			}
 		}
 		return m, nil
 	case diskCheckMsg:
 		m.checkActiveDisk()
-		return m, scheduleDiskCheck()
+		return m, tea.Batch(scheduleDiskCheck(), m.refreshGitStatusCmd())
+	case gitStatusMsg:
+		m.applyGitStatus(msg)
+		return m, nil
+	case gitHeadMsg:
+		m.applyGitHead(msg)
+		return m, nil
 	case definitionMsg:
 		m.applyDefinition(msg)
 		return m, nil
@@ -431,6 +449,10 @@ func (m *Model) saveForce() {
 		return
 	}
 	m.tab.diskWarned = false
+	m.tab.recomputeGitGutter()
+	if m.gitRoot != "" {
+		m.gitDirty = true
+	}
 	m.status = "saved " + m.relPath(m.buf.Path)
 	m.notifySaved()
 }

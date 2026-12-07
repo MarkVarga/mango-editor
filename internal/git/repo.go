@@ -1,0 +1,83 @@
+// Package git provides pure-Go, zero-dependency Git integration by shelling out
+// asynchronously to the system git CLI with non-blocking lock and prompt guards.
+package git
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// DefaultTimeout bounds individual git subprocess calls so a slow or hung
+// repository never stalls the editor.
+const DefaultTimeout = 5 * time.Second
+
+// ErrNotRepo is returned when a directory is not inside a Git work tree.
+var ErrNotRepo = errors.New("not a git repository")
+
+// run executes git in dir with safe non-interactive, lock-free environment flags.
+func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, DefaultTimeout)
+		defer cancel()
+	}
+	fullArgs := append([]string{"-C", dir}, args...)
+	cmd := exec.CommandContext(ctx, "git", fullArgs...)
+	cmd.Env = append(os.Environ(),
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_TERMINAL_PROMPT=0",
+		"LC_ALL=C",
+	)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return stdout.Bytes(), err
+	}
+	return stdout.Bytes(), nil
+}
+
+// DetectRoot returns the top-level Git work tree directory containing dir,
+// or ErrNotRepo if dir is not inside a Git repository (or git is unavailable).
+func DetectRoot(ctx context.Context, dir string) (string, error) {
+	if dir == "" {
+		return "", ErrNotRepo
+	}
+	out, err := run(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", ErrNotRepo
+	}
+	root := strings.TrimSpace(string(out))
+	if root == "" {
+		return "", ErrNotRepo
+	}
+	return filepath.Clean(root), nil
+}
+
+// RelPath converts an absolute or relative file path inside repoRoot into a
+// slash-separated path relative to repoRoot (matching git porcelain output).
+func RelPath(repoRoot, path string) (string, bool) {
+	if repoRoot == "" || path == "" {
+		return "", false
+	}
+	absRoot, err1 := filepath.Abs(repoRoot)
+	absPath, err2 := filepath.Abs(path)
+	if err1 != nil || err2 != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(absRoot, absPath)
+	if err != nil {
+		return "", false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", false
+	}
+	return rel, true
+}
