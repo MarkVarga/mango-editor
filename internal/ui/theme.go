@@ -63,6 +63,13 @@ func applyTheme(p theme.Palette) {
 	statusLspReadyStyle = lipgloss.NewStyle().Background(statusBG).Foreground(theme.Color(p.Comment))
 	statusGitStyle = lipgloss.NewStyle().Background(statusBG).Foreground(accent).Bold(true)
 
+	// Top workspace bar (1 Editor | 2 Git)
+	wsBarStyle = lipgloss.NewStyle().Background(statusBG).Foreground(subtle)
+	wsTabActive = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
+	wsTabInactive = lipgloss.NewStyle().Background(statusBG).Foreground(statusFG)
+	wsTabBadgeStyle = lipgloss.NewStyle().Background(statusBG).Foreground(accent).Bold(true)
+	wsHintStyle = lipgloss.NewStyle().Background(statusBG).Foreground(subtle)
+
 	// Git awareness (tree badges & editor gutter diff signs)
 	gitAddedStyle = lipgloss.NewStyle().Foreground(theme.Color(p.Comment))
 	gitModifiedStyle = lipgloss.NewStyle().Foreground(warnCol)

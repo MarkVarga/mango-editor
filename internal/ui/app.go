@@ -54,6 +54,8 @@ type Model struct {
 	gitStatus git.RepoStatus // latest async branch + file/dir status snapshot
 	gitSeq    int            // monotonic counter to drop stale gitStatusMsg
 	gitDirty  bool           // trigger an async git status refresh in Update()
+	workspace workspaceKind  // active full-bleed top-level workspace tab (Editor / Git)
+	gitView   *gitWorkspace  // Magit-inspired Git workspace state
 
 	defTimeout      time.Duration   // how long F12 waits for the server
 	defSeq          int             // number of the newest F12 request
@@ -188,6 +190,20 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case gitHeadMsg:
 		m.applyGitHead(msg)
+		return m, nil
+	case gitCommitsMsg:
+		m.applyGitCommits(msg)
+		return m, nil
+	case gitFileDiffMsg:
+		m.applyGitFileDiff(msg)
+		return m, nil
+	case gitOpDoneMsg:
+		return m, m.applyGitOpDone(msg)
+	case gitBranchesMsg:
+		m.applyGitBranches(msg)
+		return m, nil
+	case gitCommitShowMsg:
+		m.applyGitCommitShow(msg)
 		return m, nil
 	case definitionMsg:
 		m.applyDefinition(msg)
@@ -503,7 +519,7 @@ func (m Model) editorWidth() int {
 	return total
 }
 
-func (m Model) bodyHeight() int { return max(1, m.height-1) } // 1 = status bar
+func (m Model) bodyHeight() int { return max(1, m.height-1-m.workspaceBarHeight()) } // 1 = status bar + optional workspace bar
 
 func (m Model) editorHeight() int {
 	h := m.bodyHeight()
@@ -544,7 +560,21 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) render() string {
+	var sb strings.Builder
+	if m.workspaceBarHeight() > 0 {
+		sb.WriteString(m.renderWorkspaceBar())
+		sb.WriteByte('\n')
+	}
 	h := m.bodyHeight()
+	if m.workspace == wsGit {
+		gitLines := m.renderGitWorkspace(h, max(1, m.width))
+		for i := 0; i < h; i++ {
+			sb.WriteString(padRight(gitLines[i], max(1, m.width)))
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(m.renderStatus())
+		return sb.String()
+	}
 	var treeLines []string
 	if m.treeVisible {
 		treeLines = m.renderTree(h)
@@ -573,7 +603,6 @@ func (m Model) render() string {
 		editorLines[i] = padRight(l, totalW)
 	}
 	sep := separatorStyle.Render("│")
-	var sb strings.Builder
 	for i := 0; i < h; i++ {
 		if m.treeVisible {
 			sb.WriteString(treeLines[i])
