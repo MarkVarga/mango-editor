@@ -287,7 +287,13 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.handleAgentLauncherKey(stroke, k.Text)
 	}
 
-	// Global workspace switching and focus toggle work in BOTH Terminal & Sidebar modes.
+	// If Ctrl+K Which-Key is armed in Agents workspace, dispatch the chord key.
+	if m.chordArmed {
+		return m.handleAgentChordKey(stroke, k.Text)
+	}
+
+	// Global workspace switching, Ctrl+K Which-Key, and Ctrl+\ focus toggle
+	// work in BOTH Terminal Focus and Sidebar/Nav modes.
 	switch stroke {
 	case "alt+1":
 		return m.switchWorkspace(wsEditor)
@@ -295,6 +301,10 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.switchWorkspace(wsGit)
 	case "alt+3":
 		return m.switchWorkspace(wsAgents)
+	case "ctrl+k":
+		m.chordArmed = true
+		m.status = chordWaiting
+		return nil
 	case "ctrl+\\":
 		if len(av.sessions) == 0 {
 			av.focus = agentFocusSidebar
@@ -637,6 +647,181 @@ func (m Model) renderAgentWorkspace(h, w int) []string {
 	if av.confirm != nil {
 		out = m.overlayAgentConfirm(out, w, av.confirm)
 	}
+	if m.chordArmed {
+		out = m.overlayAgentWhichKey(out, w)
+	}
+	return out
+}
+
+func (m *Model) handleAgentChordKey(stroke, text string) tea.Cmd {
+	av := m.ensureAgentWorkspace()
+	m.chordArmed = false
+	m.status = ""
+
+	key := stroke
+	if len(text) == 1 && stroke == "shift+"+strings.ToLower(text) {
+		key = text
+	}
+
+	switch key {
+	case "esc":
+		return nil
+	case "ctrl+k":
+		// Send literal Ctrl+K (0x0b) to the active PTY.
+		if s := av.activeSession(); s != nil {
+			_ = s.WriteInput([]byte{0x0b})
+			av.focus = agentFocusTerminal
+		}
+		return nil
+	case "b":
+		if !av.sidebarVisible {
+			av.sidebarVisible = true
+			m.resizeAgentSessions()
+			av.focus = agentFocusSidebar
+		} else if av.focus == agentFocusSidebar && len(av.sessions) > 0 {
+			av.focus = agentFocusTerminal
+		} else {
+			av.focus = agentFocusSidebar
+		}
+		return nil
+	case "B":
+		av.sidebarVisible = !av.sidebarVisible
+		if !av.sidebarVisible && len(av.sessions) > 0 {
+			av.focus = agentFocusTerminal
+		}
+		m.resizeAgentSessions()
+		return nil
+	case "n":
+		m.openAgentLauncher()
+		return nil
+	case "x":
+		if s := av.activeSession(); s != nil {
+			st := s.Status(time.Now())
+			if st == term.StatusExited || st == term.StatusFailed {
+				m.removeAgentSession(av.sel)
+				m.status = "removed " + s.Name()
+				return nil
+			}
+			av.confirm = &agentConfirmModal{
+				kind:      "stop",
+				sessionID: s.ID,
+				name:      s.Name(),
+			}
+		}
+		return nil
+	case "r":
+		if s := av.activeSession(); s != nil {
+			st := s.Status(time.Now())
+			if st == term.StatusExited || st == term.StatusFailed {
+				name, pid, cmd, isAgent := s.Name(), s.PresetID, s.Command, s.IsAgent
+				m.removeAgentSession(av.sel)
+				return m.launchAgentSession(name, pid, cmd, isAgent)
+			}
+			m.status = "session is still running (stop with Ctrl+K x first)"
+		}
+		return nil
+	case "R":
+		if s := av.activeSession(); s != nil {
+			av.rename = newRenameBox(s.Name())
+		}
+		return nil
+	case "[":
+		if len(av.sessions) > 1 {
+			av.sel = (av.sel - 1 + len(av.sessions)) % len(av.sessions)
+		}
+		return nil
+	case "]":
+		if len(av.sessions) > 1 {
+			av.sel = (av.sel + 1) % len(av.sessions)
+		}
+		return nil
+	case "w", "W":
+		m.cycleArkawMode()
+		return nil
+	case "1":
+		return m.switchWorkspace(wsEditor)
+	case "2", "G":
+		return m.switchWorkspace(wsGit)
+	case "P":
+		m.workspace = wsEditor
+		m.openProjectPicker()
+		return nil
+	case "t":
+		m.openThemePicker()
+		return nil
+	case "?":
+		m.helpOpen = true
+		return nil
+	case "ctrl+q":
+		return m.requestQuit()
+	default:
+		m.status = fmt.Sprintf("Ctrl+K %s is not an Agents command", key)
+		return nil
+	}
+}
+
+func (m Model) overlayAgentWhichKey(lines []string, w int) []string {
+	if w < 24 || len(lines) < 5 {
+		return lines
+	}
+	inner := max(1, w-2)
+	title := " Ctrl+K — Agents & Terminals Which-Key "
+	foot := " Press a key · Ctrl+K again sends literal Ctrl+K to terminal · Esc cancel "
+
+	items := [][2]string{
+		{"b", "Focus sidebar / terminal"},
+		{"B", "Show/Hide sidebar"},
+		{"n", "New session"},
+		{"x", "Stop / close session"},
+		{"[", "Previous session"},
+		{"]", "Next session"},
+		{"r", "Restart exited session"},
+		{"R", "Rename session"},
+		{"w", "Cycle ARKAW keep-awake"},
+		{"1", "Switch to Editor"},
+		{"G", "Switch to Git"},
+		{"Ctrl+K", "Send Ctrl+K to terminal"},
+	}
+
+	numCols := 1
+	if inner >= 78 {
+		numCols = 3
+	} else if inner >= 48 {
+		numCols = 2
+	}
+	colW := max(16, inner/numCols)
+
+	var body []string
+	body = append(body, " "+wkGroupStyle.Render("Sessions & Terminal"))
+	for i := 0; i < len(items); i += numCols {
+		var row strings.Builder
+		for c := 0; c < numCols && i+c < len(items); c++ {
+			it := items[i+c]
+			entry := " " + wkKeyStyle.Render(fmt.Sprintf("%-6s", it[0])) + " " + it[1]
+			entry = ansi.Truncate(entry, max(1, colW-1), "")
+			pad := max(0, colW-ansi.StringWidth(entry))
+			row.WriteString(entry + strings.Repeat(" ", pad))
+		}
+		body = append(body, row.String())
+	}
+
+	tTrunc := ansi.Truncate(title, inner, "")
+	fTrunc := ansi.Truncate(foot, inner, "")
+	box := make([]string, 0, len(body)+2)
+	box = append(box, pickBoxStyle.Render("╭"+tTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc)))+"╮"))
+	for _, b := range body {
+		box = append(box, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
+	}
+	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
+
+	out := append([]string(nil), lines...)
+	startRow := max(0, len(out)-len(box))
+	for i, b := range box {
+		r := startRow + i
+		if r >= 0 && r < len(out) {
+			out[r] = padRight(ansi.Truncate(b, w, ""), w)
+		}
+	}
 	return out
 }
 
@@ -679,9 +864,9 @@ func (m Model) renderAgentTerminalPane(av *agentWorkspace, h, w int, now time.Ti
 	leftHdr := modeBadge + agentHdrBarStyle.Render(" "+s.Name()+"  ") + stText + scrollHint
 	rightHdr := ""
 	if av.focus == agentFocusTerminal {
-		rightHdr = gitContextStyle.Render(fmt.Sprintf("%s · Ctrl+\\ sidebar ", formatElapsed(s.Elapsed(now))))
+		rightHdr = gitContextStyle.Render(fmt.Sprintf("%s · Ctrl+K menu ", formatElapsed(s.Elapsed(now))))
 	} else {
-		rightHdr = gitContextStyle.Render(fmt.Sprintf("%s · Enter/Ctrl+\\ focus ", formatElapsed(s.Elapsed(now))))
+		rightHdr = gitContextStyle.Render(fmt.Sprintf("%s · Enter focus · Ctrl+K ", formatElapsed(s.Elapsed(now))))
 	}
 	lw := lipgloss.Width(leftHdr)
 	rw := lipgloss.Width(rightHdr)
@@ -773,7 +958,7 @@ func (m Model) renderAgentSidebar(av *agentWorkspace, h, w int, now time.Time) [
 	}
 
 	if h >= 2 {
-		hint := " n new · x stop · b hide"
+		hint := " Ctrl+K · n new · x stop"
 		lines[h-1] = padRightBg(gitContextStyle.Render(ansi.Truncate(hint, w, "")), w, treeItemStyle)
 	}
 	return lines

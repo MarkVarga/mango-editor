@@ -91,6 +91,60 @@ func TestAgentWorkspaceSwitchLayoutAndFocusToggle(t *testing.T) {
 	}
 }
 
+func TestAgentWhichKeyChordInTerminalFocus(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.recordState = false
+	m.width, m.height = 110, 30
+	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeOff, &stubArkawInhibitor{})
+	defer m.Close()
+
+	m.workspace = wsAgents
+	m.launchAgentSession("Shell", "shell", testSleepCommand(), false)
+	if m.agentView.focus != agentFocusTerminal {
+		t.Fatalf("expected terminal focus after launch")
+	}
+
+	// Pressing Ctrl+K while focused in terminal opens Agents Which-Key.
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m = next.(Model)
+	if !m.chordArmed {
+		t.Fatal("expected chordArmed=true on Ctrl+K in terminal focus")
+	}
+	view := ansi.Strip(m.render())
+	if !strings.Contains(view, "Agents & Terminals Which-Key") || !strings.Contains(view, "Focus sidebar") {
+		t.Fatalf("expected Agents Which-Key overlay in view:\n%s", view)
+	}
+
+	// Pressing 'b' toggles focus to sidebar (matching Editor's Ctrl+K b).
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'b', Text: "b"})
+	m = next.(Model)
+	if m.chordArmed || m.agentView.focus != agentFocusSidebar {
+		t.Fatalf("expected Ctrl+K b to focus sidebar, chordArmed=%v focus=%v", m.chordArmed, m.agentView.focus)
+	}
+
+	// Pressing Ctrl+K B hides the sidebar and returns focus to terminal.
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'B', Text: "B"})
+	m = next.(Model)
+	if m.agentView.sidebarVisible || m.agentView.focus != agentFocusTerminal {
+		t.Fatalf("expected Ctrl+K B to hide sidebar and focus terminal")
+	}
+
+	// Pressing Ctrl+K Ctrl+K sends literal Ctrl+K and disarms chord.
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m = next.(Model)
+	if m.chordArmed {
+		t.Fatal("expected Ctrl+K Ctrl+K to disarm chord")
+	}
+}
+
 func TestAgentWaitingIndicatorInWorkspaceBarAndQuitGuard(t *testing.T) {
 	dir := t.TempDir()
 	m, err := NewModel(dir)

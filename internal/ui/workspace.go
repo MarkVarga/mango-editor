@@ -133,7 +133,7 @@ func (m Model) renderWorkspaceBar() string {
 
 	hint := ""
 	if m.width >= 54 {
-		hint = "Alt+1/2/3 · Ctrl+\\ "
+		hint = "Alt+1/2/3 · Ctrl+K "
 	}
 	hintW := lipgloss.Width(hint)
 	if leftW+arkawW+hintW+2 > w {
