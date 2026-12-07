@@ -44,10 +44,11 @@
 
 ## Highlights
 
-- **Multi-Server LSP Intelligence**: Run multiple language servers per file (e.g. `typescript-language-server` + `vscode-eslint-language-server` with LSP 3.17 pull diagnostics), automatic Mason server installation, completion + snippet tabstops, hover (`Ctrl+K i`, press twice to focus/scroll), go-to-definition (`Ctrl+K d`) + history (`Alt+←/→`), find references (`Ctrl+K r`), multi-file rename (`Ctrl+K n`), code actions (`Ctrl+K a` + `workspace/applyEdit`), signature help (`Ctrl+K s`), and document formatting (`Ctrl+K =` + optional format-on-save).
+- **Magit-Inspired Git Workspace & Live Git Awareness**: Dedicated zero-clutter top-level workspace tabs (**`1 Editor`** · **`2 Git`**, switch via `Alt+1`/`Alt+2` or `Ctrl+K G`), pure-Go `git` CLI integration (`CGO_ENABLED=0`), status bar branch + `↑↓` counts, file tree status badges (`M`/`A`/`D`/`?` + dirty folder dots), live editor gutter diff signs (`│`/`▾`), collapsible Untracked / Unstaged / Staged / Recent Commits sections, `Tab`-expandable inline diffs, file/hunk/single-line & `v` multi-line stage/unstage/discard, Commit/Amend & Branch modals, async Push/Pull, and Commit Diff Viewer.
+- **Multi-Server LSP Intelligence & Built-in Snippets**: Run multiple language servers per file (e.g. `typescript-language-server` + `vscode-eslint-language-server` with LSP 3.17 pull diagnostics), automatic Mason server installation, completion + built-in Go & TS/TSX/React snippets + optional VS Code JSON snippet loading (`~/.config/mango/snippets/` & `.mango/snippets/`) with tabstops, hover (`Ctrl+K i`, press twice to focus/scroll), go-to-definition (`Ctrl+K d`) + history (`Alt+←/→`), find references (`Ctrl+K r`), multi-file rename (`Ctrl+K n`), code actions (`Ctrl+K a` + `workspace/applyEdit`), signature help (`Ctrl+K s`), and document formatting (`Ctrl+K =` + optional format-on-save).
 - **Diagnostics Workflow**: Spacemacs-style File Errors transient mode (`Ctrl+K e` → `n`/`p` with a floating hover-style error popup) and a Project Diagnostics palette (`Ctrl+K E`) with live ±2-line code previews.
-- **Editing & Safety**: Custom UTF-8/CRLF text buffer with smart undo/redo & atomic multi-edit groups, auto-indent & pair splitting, multi-line `Tab`/`Shift+Tab`, toggle line comments (`Ctrl+K c`), `Ctrl+X` delete line / cut selection, crash-safe atomic saves (temp file + `Sync` + `Rename`), and external file change detection with overwrite protection.
-- **Navigation & Workspace**: Welcome Screen dashboard with TrueColor Unicode half-block logo and MRU Recent Projects/Files, Quick Open (`Ctrl+K p`, supports `:line`), Project-wide Search (`Ctrl+K /`) with live preview, In-file Find & Replace (`Ctrl+K f` / `Ctrl+K h`), and File Tree operations (`a` new file, `A` new folder, `r`/`F2` rename, `d`/`Del` delete).
+- **Editing & Safety**: Custom UTF-8/CRLF text buffer with smart undo/redo & atomic multi-edit groups, auto-closing pairs (`()`, `{}`, `[]`, `""`, `''` with smart skip-over & pair-backspace), matching bracket highlight, auto-indent & pair splitting, multi-line `Tab`/`Shift+Tab`, toggle line comments (`Ctrl+K c`), `Ctrl+X` delete line / cut selection, crash-safe atomic saves (temp file + `Sync` + `Rename`), and external file change detection with overwrite protection.
+- **Navigation & Workspace**: Welcome Screen dashboard with TrueColor Unicode half-block logo and MRU Recent Projects/Files, In-app Project Switcher (`Ctrl+K P`, guards dirty tabs & restarts LSPs), Quick Open (`Ctrl+K p`, supports `:line`), Project-wide Search (`Ctrl+K /`) with live preview, In-file Find & Replace (`Ctrl+K f` / `Ctrl+K h`), and File Tree operations (`a` new file, `A` new folder, `r`/`F2` rename, `d`/`Del` delete).
 - **Handcrafted Themes (`Ctrl+K t`)**: Instant live-preview switching between **Mango Midnight Dusk (Dark)** (`#19161D`) and **Mango Sunlit Parchment (Light)** (`#F5F2EA`), persisted in `config.json`.
 
 ---
@@ -98,6 +99,9 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 
 | Shortcut | Action |
 | :--- | :--- |
+| **`Alt+1` / `Alt+2`** | Switch top-level workspace (**1 Editor** · **2 Git**) |
+| **`Ctrl+K G`** | Open Magit-inspired Git workspace (`Tab` expand, `v` select lines, `s`/`u` stage/unstage, `x` discard, `c`/`C` commit/amend, `b` branch, `P`/`F` push/pull) |
+| **`Ctrl+K P`** | Switch Project (MRU fuzzy picker with dirty-tab guard) |
 | **`Ctrl+K p`** | Quick Open file (supports `file:line` & `:line`) |
 | **`Ctrl+K /`** | Project-wide Search with live context preview |
 | **`Ctrl+K f` / `h`** | Find / Find & Replace in file |
@@ -153,6 +157,7 @@ internal/
   config/               Cross-platform config.json & MRU state.json persistence
   filetree/             Lazy directory tree with state-preserving refresh
   fuzzy/                Fuzzy matcher for Quick Open
+  git/                  Pure-Go git CLI wrapper (status, Myers gutter diff, hunk/line patches, ops)
   highlight/            Chroma syntax highlighter with Mango themes & token enrichment
   install/              Automatic language server installer (Mason registry)
   lsp/                  JSON-RPC 2.0 stdio LSP client (multi-server, pull diagnostics, applyEdit)
