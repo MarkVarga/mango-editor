@@ -73,13 +73,18 @@ func (m *Model) scrollToCursor() {
 	if m.cur.Line >= m.top+h {
 		m.top = m.cur.Line - h + 1
 	}
-	vc := visualCol(m.buf.Line(m.cur.Line), m.cur.Col)
+	line := m.buf.Line(m.cur.Line)
+	vc := visualCol(line, m.cur.Col)
+	cw := 1
+	if m.cur.Col < len(line) && line[m.cur.Col] != '\t' {
+		cw = max(1, runeCells(line[m.cur.Col]))
+	}
 	w := m.textWidth()
 	if vc < m.lft {
 		m.lft = vc
 	}
-	if vc >= m.lft+w {
-		m.lft = vc - w + 1
+	if vc+cw > m.lft+w {
+		m.lft = max(0, vc+cw-w)
 	}
 }
 
