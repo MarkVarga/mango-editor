@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mango Editor (mg) — Fast, Zero-Modal Terminal IDE in Pure Go</title>
+  <meta name="description" content="A fast, zero-modal terminal IDE for code, Git, and AI coding agents — written in pure Go (CGO_ENABLED=0) with multi-server LSP, Magit-style Git, embedded PTY/VT terminals, and ARKAW Mode." />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Workspace-Style Navigation Bar -->
+  <header class="ws-bar" role="banner">
+    <div class="ws-bar-inner">
+      <a href="#top" class="ws-brand">
+        <span class="ws-badge">mg</span>
+        <span class="ws-brand-name">Mango Editor</span>
+        <span class="ws-version">v0.9.0</span>
+      </a>
+
+      <nav class="ws-tabs" aria-label="Primary navigation">
+        <a href="#workspaces" class="ws-tab"><span class="ws-tab-num">1</span> Workspaces</a>
+        <a href="#themes" class="ws-tab"><span class="ws-tab-num">2</span> Themes</a>
+        <a href="#shortcuts" class="ws-tab"><span class="ws-tab-num">3</span> Shortcuts</a>
+        <a href="#install" class="ws-tab"><span class="ws-tab-num">4</span> Install</a>
+      </nav>
+
+      <div class="ws-actions">
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch color theme" title="Toggle Midnight Dusk / Sunlit Parchment (press t)">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span id="themeLabel">Midnight Dusk</span>
+        </button>
+        <a href="https://github.com/MarkVarga/mango-editor" class="ws-gh" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-top">
+          <img src="assets/logo.png" alt="Mango Editor Logo" class="hero-logo" width="84" height="84" />
+          <div class="hero-pills">
+            <span class="pill pill-accent">v0.9.0 RC</span>
+            <span class="pill">Pure Go · CGO_ENABLED=0</span>
+            <span class="pill">Linux · macOS · Windows · Termux</span>
+          </div>
+        </div>
+
+        <h1 class="hero-title">
+          Code, Git, and AI Agents.<br />
+          <span class="accent-text">One fast, zero-modal terminal IDE.</span>
+        </h1>
+
+        <p class="hero-sub">
+          Familiar shortcuts (<code>Ctrl+S/Z/Y/C/X/V</code>), a live <code>Ctrl+K</code> Which-Key menu,
+          multi-server LSP, Magit-inspired Git, and pure-Go embedded PTY terminals with
+          <strong>ARKAW keep-awake</strong> — in a single ~14 MB static binary that starts in milliseconds.
+        </p>
+
+        <!-- Install Command Bar -->
+        <div class="install-bar">
+          <code id="installCmd">go install github.com/MarkVarga/mango-editor/cmd/mg@latest</code>
+          <button type="button" class="copy-btn" id="copyInstall" aria-label="Copy install command">Copy</button>
+        </div>
+
+        <div class="hero-cta">
+          <a href="https://github.com/MarkVarga/mango-editor/releases/tag/v0.9.0" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
+            Download v0.9.0 Binaries
+          </a>
+          <a href="#workspaces" class="btn btn-secondary">Explore 3-Tab Workspace</a>
+          <a href="https://github.com/MarkVarga/mango-editor" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">
+            Source on GitHub
+          </a>
+        </div>
+
+        <!-- Interactive Media Frame -->
+        <div class="media-frame">
+          <div class="media-chrome">
+            <div class="media-dots" aria-hidden="true">
+              <span class="dot dot-r"></span>
+              <span class="dot dot-y"></span>
+              <span class="dot dot-g"></span>
+            </div>
+            <div class="media-switcher" role="tablist" aria-label="Preview mode">
+              <button type="button" class="media-tab is-active" data-src="assets/demo-v0.9.0.gif" data-alt="Mango Editor v0.9.0 interactive demo showing 3-tab workspace, Smart Select, Jump Mode, Split Panes, Live Themes, Git, Agents, and ARKAW Mode">
+                ▶ Interactive Demo (v0.9.0)
+              </button>
+              <button type="button" class="media-tab" data-src="assets/preview-themes.png" data-alt="Mango Editor side-by-side Midnight Dusk Dark and Sunlit Parchment Light themes">
+                Dark &amp; Light Themes
+              </button>
+            </div>
+            <span class="media-hint">Alt+1/2/3 · Ctrl+K</span>
+          </div>
+          <div class="media-body">
+            <img
+              id="heroPreview"
+              src="assets/demo-v0.9.0.gif"
+              alt="Mango Editor v0.9.0 interactive demo showing 3-tab workspace, Smart Select, Jump Mode, Split Panes, Live Themes, Git, Agents, and ARKAW Mode"
+            />
+          </div>
+        </div>
+
+        <!-- Footprint Metrics -->
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-val">~14 MB</div>
+            <div class="metric-label">Static Binary</div>
+            <div class="metric-note">Zero CGo, zero runtime dependencies</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">~15–30 MB</div>
+            <div class="metric-label">Memory Footprint</div>
+            <div class="metric-note">IDE power without Electron's RAM tax</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">~10–25 ms</div>
+            <div class="metric-label">Startup Time</div>
+            <div class="metric-note">Instant launch even on Android/Termux</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">28k+ Lines</div>
+            <div class="metric-label">Viewport Highlighting</div>
+            <div class="metric-note">Sliding window keeps huge files fluid</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Tab Zero-Clutter Workspace Section -->
+    <section class="section section-alt" id="workspaces">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Architecture</p>
+          <h2>Three Zero-Clutter Workspaces</h2>
+          <p class="section-sub">
+            Switch full-bleed workspaces with <code>Alt+1</code>, <code>Alt+2</code>, and <code>Alt+3</code> —
+            or click directly in the 1-line top bar. No cramped bottom drawers.
+          </p>
+        </div>
+
+        <div class="ws-showcase">
+          <div class="ws-switcher" role="tablist" aria-label="Workspace tabs">
+            <button type="button" class="ws-switch-btn is-active" data-ws="editor" role="tab" aria-selected="true">
+              <span class="kbd-mini">Alt+1</span> 1 Editor
+            </button>
+            <button type="button" class="ws-switch-btn" data-ws="git" role="tab" aria-selected="false">
+              <span class="kbd-mini">Alt+2</span> 2 Git
+            </button>
+            <button type="button" class="ws-switch-btn" data-ws="agents" role="tab" aria-selected="false">
+              <span class="kbd-mini">Alt+3</span> 3 Agents &amp; Terminals
+            </button>
+          </div>
+
+          <!-- Panel 1: Editor -->
+          <div class="ws-panel is-active" data-ws-panel="editor" role="tabpanel">
+            <div class="feature-grid">
+              <article class="feature-card">
+                <div class="feature-tag tag-accent">Ctrl+K S · Alt+Shift+→</div>
+                <h3>Syntax-Tree Smart Select</h3>
+                <p>
+                  Enter transient <code>SELECT</code> mode to expand (<code>→</code>/<code>+</code>) and shrink (<code>←</code>/<code>-</code>)
+                  selections along the AST via LSP <code>textDocument/selectionRange</code>, with an instant pure-Go structural fallback.
+                  Press <code>Ctrl+C</code> to copy and exit in one keystroke.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-type">Multi-Server LSP</div>
+                <h3>Full IDE Intelligence</h3>
+                <p>
+                  Run multiple servers per file (e.g. <code>tsserver</code> + <code>eslint</code> pull diagnostics) with automatic Mason
+                  installs, snippets with tabstops, hover (2× to scroll), go-to-definition, references, multi-file rename, code actions, and formatting.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-comment">Ctrl+K j</div>
+                <h3>Jump Mode &amp; Navigation</h3>
+                <p>
+                  2-letter home-row labels on every visible word — append <code>j</code> to jump or <code>s</code> to select inclusively.
+                  Plus fuzzy Quick Open (<code>Ctrl+K p</code>), Project Search (<code>Ctrl+K /</code>), Split Panes, and In-App Project Switcher (<code>Ctrl+K P</code>).
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-warn">Hardened Buffer</div>
+                <h3>Fast &amp; Crash-Safe</h3>
+                <p>
+                  Viewport-scoped syntax highlighting keeps 25k+ line files instantaneous. Sticky visual column across tabs &amp; CJK/emoji,
+                  crash-safe atomic saves (temp + <code>Sync</code> + <code>Rename</code>), and external disk-change guards.
+                </p>
+              </article>
+            </div>
+          </div>
+
+          <!-- Panel 2: Git -->
+          <div class="ws-panel" data-ws-panel="git" role="tabpanel">
+            <div class="feature-grid">
+              <article class="feature-card">
+                <div class="feature-tag tag-accent">Magit-Inspired</div>
+                <h3>Full-Bleed Git Dashboard</h3>
+                <p>
+                  Collapsible <strong>Untracked</strong>, <strong>Unstaged</strong>, <strong>Staged</strong>, and
+                  <strong>Recent Commits</strong> sections. Press <code>Tab</code> on any file to expand inline colorized diffs right in place.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-comment">s / u / v / x</div>
+                <h3>File, Hunk &amp; Line Staging</h3>
+                <p>
+                  Stage (<code>s</code>), unstage (<code>u</code>), or discard (<code>x</code>) whole files, individual hunks,
+                  single lines, or multi-line ranges using visual line select (<code>v</code>) with safe confirmation modals.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-type">c / C / b / P / F</div>
+                <h3>Commits, Branches &amp; Remotes</h3>
+                <p>
+                  Commit (<code>c</code>), amend (<code>C</code>), switch or create branches (<code>b</code>), run async Push (<code>P</code>)
+                  and Pull (<code>F</code>), and press <code>Enter</code> on any commit to open the scrollable Commit Diff Viewer.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-warn">Live Everywhere</div>
+                <h3>Gutter Diffs &amp; Tree Badges</h3>
+                <p>
+                  Even while in <code>1 Editor</code>, see branch + ahead/behind counts in the status bar, <code>M</code>/<code>A</code>/<code>D</code>/<code>?</code>
+                  badges in the file tree, and live editor gutter diff signs (<code>│</code>/<code>▾</code>) against <code>HEAD</code>.
+                </p>
+              </article>
+            </div>
+          </div>
+
+          <!-- Panel 3: Agents -->
+          <div class="ws-panel" data-ws-panel="agents" role="tabpanel">
+            <div class="feature-grid">
+              <article class="feature-card">
+                <div class="feature-tag tag-accent">xpty + vt · Pure Go</div>
+                <h3>Embedded PTY/VT Terminals</h3>
+                <p>
+                  Run interactive CLI coding agents and shells directly inside Mango — auto-detects <strong>Claude Code</strong>,
+                  <strong>Codex</strong>, <strong>OpenCode</strong>, <strong>Antigravity (<code>agy</code>)</strong>, <strong>Aider</strong>,
+                  and your default shell, plus custom commands.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-warn">3 Agents (N · K!)</div>
+                <h3>Waiting-for-Input Alerts</h3>
+                <p>
+                  Know instantly when an agent finishes a step or needs approval — amber <code>◉ wait!</code> badges appear in the
+                  right-hand session sidebar and as <code>K!</code> in the top workspace bar even while you're coding in <code>1 Editor</code>.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-type">Ctrl+K Inside Terminals</div>
+                <h3>Zero-Friction Switching</h3>
+                <p>
+                  <code>Ctrl+K</code> Which-Key works right inside running terminals (<code>Ctrl+K Ctrl+K</code> sends literal <code>0x0b</code>).
+                  Flip sessions with the <code>Ctrl+K Tab</code> popup switcher or toggle sidebar focus with <code>Ctrl+K b</code> / <code>Ctrl+\</code>.
+                </p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-tag tag-comment">⚡ ARKAW Mode</div>
+                <h3>Agents Running Keep AWake</h3>
+                <p>
+                  Native OS sleep &amp; display inhibitors (<code>SetThreadExecutionState</code> on Windows, <code>caffeinate</code> on macOS,
+                  <code>systemd-inhibit</code> on Linux, <code>termux-wake-lock</code> on Termux) activate while agents run and auto-release 15s after idle.
+                </p>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Handcrafted Themes Section -->
+    <section class="section" id="themes">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Design System</p>
+          <h2>Two Handcrafted Themes — Try Them Live</h2>
+          <p class="section-sub">
+            This site uses the exact hex palettes from <code>internal/theme/theme.go</code>.
+            Click either card (or press <kbd>t</kbd>) to switch the entire page immediately — just like <code>Ctrl+K t</code> in Mango.
+          </p>
+        </div>
+
+        <div class="theme-cards">
+          <button type="button" class="theme-card theme-card-dark" data-pick-theme="dark">
+            <div class="theme-card-head">
+              <div>
+                <h3>Mango Midnight Dusk</h3>
+                <p>Low-glare plum charcoal for late-night coding</p>
+              </div>
+              <span class="theme-active-pill" data-active-for="dark">Active</span>
+            </div>
+            <div class="swatches">
+              <span class="swatch" style="--sw:#19161D"><span>#19161D</span></span>
+              <span class="swatch" style="--sw:#282330"><span>#282330</span></span>
+              <span class="swatch" style="--sw:#F2A65A"><span>#F2A65A</span></span>
+              <span class="swatch" style="--sw:#E07A5F"><span>#E07A5F</span></span>
+              <span class="swatch" style="--sw:#72C1D6"><span>#72C1D6</span></span>
+              <span class="swatch" style="--sw:#8AB17D"><span>#8AB17D</span></span>
+            </div>
+          </button>
+
+          <button type="button" class="theme-card theme-card-light" data-pick-theme="light">
+            <div class="theme-card-head">
+              <div>
+                <h3>Mango Sunlit Parchment</h3>
+                <p>Warm high-contrast paper for daylight coding</p>
+              </div>
+              <span class="theme-active-pill" data-active-for="light">Active</span>
+            </div>
+            <div class="swatches">
+              <span class="swatch" style="--sw:#F5F2EA"><span>#F5F2EA</span></span>
+              <span class="swatch" style="--sw:#E2DDD0"><span>#E2DDD0</span></span>
+              <span class="swatch" style="--sw:#C2410C"><span>#C2410C</span></span>
+              <span class="swatch" style="--sw:#0E7490"><span>#0E7490</span></span>
+              <span class="swatch" style="--sw:#365314"><span>#365314</span></span>
+              <span class="swatch" style="--sw:#1C1B18"><span>#1C1B18</span></span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Ctrl+K Which-Key Cheatsheet -->
+    <section class="section section-alt" id="shortcuts">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Discoverability</p>
+          <h2>Interactive <code>Ctrl+K</code> Which-Key Cheatsheet</h2>
+          <p class="section-sub">
+            Every command is discoverable via Mango's live <code>Ctrl+K</code> popup and scrollable <code>Ctrl+K ?</code> modal.
+            Filter below to explore.
+          </p>
+        </div>
+
+        <div class="wk-box">
+          <div class="wk-header">
+            <span class="wk-title">╭ Ctrl+K — Which-Key Explorer</span>
+            <input
+              type="search"
+              id="wkFilter"
+              class="wk-search"
+              placeholder="Filter shortcuts (e.g. git, agent, select, split, lsp)…"
+              aria-label="Filter shortcuts"
+            />
+          </div>
+          <div class="wk-grid" id="wkGrid"></div>
+          <div class="wk-footer">
+            <span>╰ Tip: Press <code>Ctrl+K ?</code> inside Mango anytime for the full scrollable cheatsheet</span>
+            <span id="wkCount"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Installation & CLI -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Get Started</p>
+          <h2>Install in Seconds</h2>
+          <p class="section-sub">
+            Install via <code>go install</code>, download a prebuilt static binary, or build from source.
+          </p>
+        </div>
+
+        <div class="install-grid">
+          <div class="code-card">
+            <h3>Install with Go (Recommended)</h3>
+            <pre><code><span class="tok-comment"># Install latest release directly into $GOPATH/bin</span>
+go install github.com/MarkVarga/mango-editor/cmd/mg@latest
+
+<span class="tok-comment"># Or pin v0.9.0</span>
+go install github.com/MarkVarga/mango-editor/cmd/mg@v0.9.0</code></pre>
+          </div>
+
+          <div class="code-card">
+            <h3>CLI Quickstart</h3>
+            <pre><code>mg                  <span class="tok-comment"># Welcome Screen (Recent Projects &amp; Files)</span>
+mg .                <span class="tok-comment"># Open current directory</span>
+mg main.go:42       <span class="tok-comment"># Open file directly at line 42</span>
+mg --config-path    <span class="tok-comment"># Print path to config.json</span>
+mg --version        <span class="tok-comment"># Print version</span></code></pre>
+          </div>
+        </div>
+
+        <div class="release-banner">
+          <div>
+            <h3>Prebuilt Static Binaries (<code>v0.9.0</code>)</h3>
+            <p>
+              Pre-compiled for <strong>Linux</strong>, <strong>macOS</strong>, and <strong>Windows</strong>
+              (<code>amd64</code> &amp; <code>arm64</code>) with SHA-256 <code>checksums.txt</code>.
+            </p>
+          </div>
+          <a href="https://github.com/MarkVarga/mango-editor/releases/tag/v0.9.0" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
+            View Release Assets ↗
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <span class="ws-badge">mg</span>
+        <span>Mango Editor · MIT License · Built in Pure Go by <a href="https://markvarga.github.io" target="_blank" rel="noopener noreferrer">Mark Levente Varga</a></span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/MarkVarga/mango-editor" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/MarkVarga/mango-editor/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/MarkVarga/mango-editor/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener noreferrer">Roadmap</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

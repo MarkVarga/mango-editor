@@ -22,7 +22,7 @@
 ## Demo
 
 <div align="center">
-  <img src="docs/assets/demo-v0.5.0.gif" alt="Mango Editor v0.5.0 Interactive Demo — 3-Tab Workspace, Agents & Terminals, Ctrl+K Which-Key, Session Switcher, Waiting-for-Input Alerts, ARKAW Mode, and Mouse Support" width="900" />
+  <img src="docs/assets/demo-v0.9.0.gif" alt="Mango Editor v0.9.0 Interactive Demo — 3-Tab Workspace, Smart Select, Jump Mode, Split Panes, Live Themes, Git, Agents, Session Switcher, Waiting Alerts, and ARKAW Mode" width="900" />
 </div>
 
 ---
