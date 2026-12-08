@@ -5,7 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/git"
 )
 
 var (

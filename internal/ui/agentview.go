@@ -9,7 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/term"
+	"github.com/MarkVarga/mango-editor/internal/term"
 )
 
 // agentFocus tracks whether keystrokes in the Agents & Terminals tab go into

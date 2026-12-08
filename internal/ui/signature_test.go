@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/lsp/lsptest"
+	"github.com/MarkVarga/mango-editor/internal/lsp/lsptest"
 )
 
 const sigSrc = "package a\n\nfunc main() {\n\tadd\n}\n"

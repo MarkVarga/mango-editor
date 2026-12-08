@@ -9,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 const (

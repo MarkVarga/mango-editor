@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"mango-editor/internal/config"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 // codeSnippet is one built-in or user-loaded snippet definition.

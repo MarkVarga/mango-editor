@@ -3,10 +3,10 @@ package ui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/git"
-	"mango-editor/internal/highlight"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/highlight"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 // tab is one open file and everything the editor keeps per file.

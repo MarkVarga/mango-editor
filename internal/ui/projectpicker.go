@@ -9,11 +9,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/config"
-	"mango-editor/internal/filetree"
-	"mango-editor/internal/fuzzy"
-	"mango-editor/internal/git"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/filetree"
+	"github.com/MarkVarga/mango-editor/internal/fuzzy"
+	"github.com/MarkVarga/mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 type projectPicker struct {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
 
 func writeExternal(t *testing.T, path, content string) {

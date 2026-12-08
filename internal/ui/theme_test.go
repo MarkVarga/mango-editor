@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"mango-editor/internal/config"
-	"mango-editor/internal/highlight"
-	"mango-editor/internal/theme"
+	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/highlight"
+	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
 func TestThemePickerLivePreviewApplyPersistAndCancel(t *testing.T) {

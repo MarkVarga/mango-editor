@@ -8,7 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
 
 // jumpAlphabet orders 26 lowercase letters home-row first so nearby targets

@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode"
 
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 // EnvVar selects the fake server mode: "ok", "crash", "hang" or "slowinit".

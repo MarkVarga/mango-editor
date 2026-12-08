@@ -6,7 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	atclip "github.com/atotto/clipboard"
 
-	"mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
 
 // clipboard is the system clipboard; tests use a fake.

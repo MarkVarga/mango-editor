@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
 
 func openEditModel(t *testing.T, name, content string) Model {

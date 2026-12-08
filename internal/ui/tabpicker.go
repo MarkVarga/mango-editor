@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 type tabPicker struct {

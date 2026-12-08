@@ -9,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"mango-editor/internal/lsp/lsptest"
+	"github.com/MarkVarga/mango-editor/internal/lsp/lsptest"
 )
 
 func formatModel(t *testing.T, mode string) (Model, string, tea.Cmd) {

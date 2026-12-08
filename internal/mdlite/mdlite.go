@@ -14,8 +14,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"mango-editor/internal/highlight"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/highlight"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 var langExts = map[string]string{

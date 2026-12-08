@@ -9,12 +9,12 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/arkaw"
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/config"
-	"mango-editor/internal/filetree"
-	"mango-editor/internal/git"
-	"mango-editor/internal/theme"
+	"github.com/MarkVarga/mango-editor/internal/arkaw"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/filetree"
+	"github.com/MarkVarga/mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
 type welcomeItemKind int

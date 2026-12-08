@@ -51,11 +51,11 @@
 
 ---
 
-## `v0.9.0` (Release Candidate) — Hardening & Polish
-- [ ] Large-file performance (smooth editing on 10k+ line files, viewport-scoped highlighting).
-- [ ] Sticky visual column on `Up`/`Down`, wide-rune edge cases, and deferred polish items in `docs/superpowers/`.
-- [ ] Real-terminal soak testing across Linux, macOS, Windows Terminal, and Termux.
-- [ ] Packaging: `README.md`, install instructions (`go install`), and automated 6-platform release builds.
+## `v0.9.0` (Release Candidate) — Hardening & Polish *(released)*
+- [x] **Syntax-Tree Smart Expand/Shrink Selection (`Ctrl+K S` / `Alt+Shift+Right`)**: transient `SELECT` mode (`→`/`l`/`+` expand, `←`/`h`/`-` shrink, `Enter` keep, `Esc` restore, `Ctrl+C`/`Ctrl+X` pass-through) powered by LSP `textDocument/selectionRange` (true AST) with a zero-latency pure-Go structural fallback.
+- [x] **Large-file performance**: viewport-scoped syntax highlighting (`HighlightWindow` above 2,000 lines with sliding ±120-line context window) for smooth editing on 10k–50k+ line files.
+- [x] **Sticky visual column & wide-rune polish**: sticky `desiredCol` preserved across consecutive `Up`/`Down`/`PgUp`/`PgDn` moves over empty lines, tabs, and CJK/emoji runes, plus unclipped wide-rune horizontal scrolling.
+- [x] **Packaging & `go install`**: canonical `github.com/MarkVarga/mango-editor` module path (`go install github.com/MarkVarga/mango-editor/cmd/mg@latest`), `README.md` polish, and automated 6-platform release builds.
 
 ---
 

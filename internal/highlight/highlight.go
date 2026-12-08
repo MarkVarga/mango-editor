@@ -12,7 +12,7 @@ import (
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
 
-	"mango-editor/internal/theme"
+	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
 // TokenKind is the coarse category of a span, used to tell comments and
