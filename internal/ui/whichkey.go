@@ -195,6 +195,7 @@ var leaderCommands = []leaderCmd{
 	}},
 	{key: "?", group: "Help", label: "All shortcuts", run: func(m *Model) tea.Cmd {
 		m.helpOpen = true
+		m.helpTop = 0
 		return nil
 	}},
 }
@@ -584,22 +585,16 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 	return out
 }
 
-// overlayHelp draws the full shortcuts cheatsheet modal (Ctrl+K ?).
-func (m Model) overlayHelp(lines []string, w int) []string {
-	if !m.helpOpen || w < 12 || len(lines) < 4 {
-		return lines
-	}
-	inner := max(1, min(62, w-2))
-	title := " Keyboard Shortcuts "
-	foot := " Press any key or Esc to close "
-
+func helpModalLines() []string {
 	var body []string
 	body = append(body, " "+wkGroupStyle.Render("Direct Shortcuts"))
 	direct := [][2]string{
+		{"Alt+1 / 2 / 3", "Switch workspace (Editor / Git / Agents)"},
 		{"Ctrl+S", "Save file"},
 		{"Ctrl+Q", "Quit"},
-		{"Ctrl+Z / Ctrl+Y", "Undo / Redo"},
+		{"Ctrl+Z / Ctrl+Y", "Undo / Redo (or Ctrl+Shift+Z)"},
 		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
+		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
 		{"Ctrl+Space", "Completion"},
 		{"Tab / Shift+Tab", "Indent / Dedent"},
 		{"Ctrl+PgUp / PgDn", "Previous / Next tab (or Ctrl+Tab)"},
@@ -627,14 +622,71 @@ func (m Model) overlayHelp(lines []string, w int) []string {
 		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", "Ctrl+K "+lc.key))
 		body = append(body, " "+k+" "+lc.label)
 	}
+	return body
+}
 
-	maxBody := max(1, len(lines)-2)
-	if len(body) > maxBody {
-		body = body[:maxBody]
+func (m Model) helpModalMaxTop(totalLines int) int {
+	avail := m.bodyHeight()
+	if m.welcome != nil {
+		avail = m.height
 	}
+	maxBody := max(1, avail-2)
+	return max(0, totalLines-maxBody)
+}
+
+func (m *Model) scrollHelp(delta int) {
+	maxTop := m.helpModalMaxTop(len(helpModalLines()))
+	m.helpTop = max(0, min(maxTop, m.helpTop+delta))
+}
+
+func (m *Model) handleHelpKey(stroke, text string) {
+	total := len(helpModalLines())
+	maxTop := m.helpModalMaxTop(total)
+	page := max(1, (m.bodyHeight()-2)/2)
+	switch {
+	case stroke == "esc" || stroke == "q" || text == "q":
+		m.helpOpen = false
+		m.helpTop = 0
+	case stroke == "down" || stroke == "j" || stroke == "ctrl+n" || text == "j":
+		m.helpTop = min(maxTop, m.helpTop+1)
+	case stroke == "up" || stroke == "k" || stroke == "ctrl+p" || text == "k":
+		m.helpTop = max(0, m.helpTop-1)
+	case stroke == "pgdown" || stroke == "ctrl+d" || stroke == "space" || text == " ":
+		m.helpTop = min(maxTop, m.helpTop+page)
+	case stroke == "pgup" || stroke == "ctrl+u":
+		m.helpTop = max(0, m.helpTop-page)
+	case stroke == "home" || stroke == "g" || text == "g":
+		m.helpTop = 0
+	case stroke == "end" || stroke == "G" || text == "G":
+		m.helpTop = maxTop
+	}
+}
+
+// overlayHelp draws the full scrollable shortcuts cheatsheet modal (Ctrl+K ?).
+func (m Model) overlayHelp(lines []string, w int) []string {
+	if !m.helpOpen || w < 12 || len(lines) < 4 {
+		return lines
+	}
+	inner := max(1, min(64, w-2))
+	title := " Keyboard Shortcuts "
+
+	body := helpModalLines()
+	total := len(body)
+	maxBody := max(1, len(lines)-2)
+	top := max(0, min(m.helpTop, max(0, total-maxBody)))
+	visible := body
+	if total > maxBody {
+		visible = body[top:min(total, top+maxBody)]
+	}
+
+	foot := " ↑/↓ scroll · Esc/q close "
+	if total > maxBody {
+		foot = fmt.Sprintf(" ↑/↓/PgUp/PgDn scroll · Esc/q close (%d-%d/%d) ", top+1, top+len(visible), total)
+	}
+
 	tTrunc := ansi.Truncate(title, inner, "")
 	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
-	for _, b := range body {
+	for _, b := range visible {
 		box = append(box, pickBoxStyle.Render("│")+boxFill(b, inner)+pickBoxStyle.Render("│"))
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
@@ -650,9 +702,15 @@ func (m Model) overlayHelp(lines []string, w int) []string {
 			continue
 		}
 		left := ansi.Truncate(out[r], col, "")
-		left += strings.Repeat(" ", col-ansi.StringWidth(left))
+		if lw := ansi.StringWidth(left); lw < col {
+			left += editorBgStyle.Render(strings.Repeat(" ", col-lw))
+		}
 		right := ansi.TruncateLeft(out[r], col+bw, "")
-		out[r] = padRight(ansi.Truncate(left+b+right, w, ""), w)
+		row := ansi.Truncate(left+b+right, w, "")
+		if rw := ansi.StringWidth(row); rw < w {
+			row += editorBgStyle.Render(strings.Repeat(" ", w-rw))
+		}
+		out[r] = row
 	}
 	return out
 }

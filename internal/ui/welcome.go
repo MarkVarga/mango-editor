@@ -179,6 +179,7 @@ func (m *Model) handleWelcomeKey(stroke, text string) tea.Cmd {
 		return tea.Quit
 	case stroke == "?" || text == "?":
 		m.helpOpen = true
+		m.helpTop = 0
 		return nil
 	case stroke == "t" || text == "t":
 		m.openThemePicker()

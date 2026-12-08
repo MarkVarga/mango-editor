@@ -918,6 +918,7 @@ func (m *Model) handleAgentChordKey(stroke, text string) tea.Cmd {
 		return nil
 	case "?":
 		m.helpOpen = true
+		m.helpTop = 0
 		return nil
 	case "ctrl+q":
 		return m.requestQuit()

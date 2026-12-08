@@ -52,17 +52,39 @@ func TestWhichKeyHelpModal(t *testing.T) {
 	m = press(t, m, "ctrl+k")
 	next, _ := m.Update(tea.KeyPressMsg{Code: '?', Text: "?"})
 	m = next.(Model)
-	if !m.helpOpen {
-		t.Fatalf("expected Ctrl+K ? to open help modal")
+	if !m.helpOpen || m.helpTop != 0 {
+		t.Fatalf("expected Ctrl+K ? to open help modal at top=0, got open=%v top=%d", m.helpOpen, m.helpTop)
 	}
 	v := viewText(m)
-	if !strings.Contains(v, "Keyboard Shortcuts") || !strings.Contains(v, "Direct Shortcuts") || !strings.Contains(v, "Ctrl+K p") {
+	if !strings.Contains(v, "Keyboard Shortcuts") || !strings.Contains(v, "Direct Shortcuts") {
 		t.Fatalf("help modal missing expected content:\n%s", v)
 	}
-	// Any key closes the help modal.
+
+	// Scrolling stays focused in the help modal and advances helpTop.
+	m = press(t, m, "down")
+	m = press(t, m, "down")
+	if !m.helpOpen || m.helpTop != 2 {
+		t.Fatalf("expected Down to scroll help modal to top=2, got open=%v top=%d", m.helpOpen, m.helpTop)
+	}
+	m = press(t, m, "end")
+	if !m.helpOpen || !strings.Contains(viewText(m), "Ctrl+K ?") {
+		t.Fatalf("expected End to scroll to bottom of help modal:\n%s", viewText(m))
+	}
+
+	// Esc closes the help modal and resets scroll.
 	m = press(t, m, "esc")
+	if m.helpOpen || m.helpTop != 0 {
+		t.Fatalf("expected Esc to close help modal and reset top, got open=%v top=%d", m.helpOpen, m.helpTop)
+	}
+
+	// Re-open and close with 'q'.
+	m = press(t, m, "ctrl+k")
+	next, _ = m.Update(tea.KeyPressMsg{Code: '?', Text: "?"})
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	m = next.(Model)
 	if m.helpOpen {
-		t.Fatalf("expected Esc to close help modal")
+		t.Fatalf("expected q to close help modal")
 	}
 }
 

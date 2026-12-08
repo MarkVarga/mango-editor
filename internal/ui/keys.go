@@ -26,8 +26,8 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if stroke != "ctrl+q" {
 		m.quitArmed = false
 	}
-	if m.helpOpen { // full shortcuts modal: any key closes it
-		m.helpOpen = false
+	if m.helpOpen { // full shortcuts modal: focused & scrollable; Esc/q closes
+		m.handleHelpKey(stroke, k.Text)
 		return m, nil
 	}
 	if m.treeHelp { // file tree shortcuts popup: any key closes it
