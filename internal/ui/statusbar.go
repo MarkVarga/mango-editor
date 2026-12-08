@@ -18,6 +18,13 @@ func (m Model) renderStatus() string {
 	if m.closeArmed || m.quitArmed || m.overwriteArmed { // a question about unsaved text: never crowd it out
 		return statusStyle.Render(truncate(" "+m.status, max(0, m.width)))
 	}
+	if m.smartSel != nil {
+		badge := statusBadgeStyle.Render(" SELECT ")
+		lvl := max(0, m.smartSel.level+1)
+		msg := fmt.Sprintf(" →/+ expand · ←/- shrink · Enter keep · Esc cancel  (%d/%d · %s)",
+			lvl, len(m.smartSel.ranges), m.smartSel.source)
+		return padRightBg(badge+statusStyle.Render(msg), max(0, m.width), statusStyle)
+	}
 	badge := ""
 	badgeW := 0
 	if m.width >= 24 {

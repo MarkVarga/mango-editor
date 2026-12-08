@@ -95,22 +95,24 @@ type Model struct {
 	search          *projectSearch // open Ctrl+K / project search palette; nil when closed
 	lastSearchQuery string
 	lastSearchCase  bool
-	diagMode        bool           // Ctrl+K e Spacemacs-style File Errors transient state
-	diagPop         *diagPopup     // hover-style diagnostic detail popup
-	diagList        *diagPalette   // Ctrl+K E project-wide diagnostics modal with preview
-	treeOp          *treeOpModal   // file tree create/rename/delete modal
-	treeHelp        bool           // ? file tree shortcuts Which-Key popup
-	themePick       *themePicker   // Ctrl+K t theme selector modal
-	tabPick         *tabPicker     // Ctrl+K Tab open tabs switcher modal
-	projectPick     *projectPicker // Ctrl+K P in-app project switcher modal
-	jump            *jumpSession   // Ctrl+K j Jump/Select word mode
-	welcome         *welcomeScreen // home dashboard when launched with no arguments
-	helpOpen        bool           // Ctrl+K ? full shortcuts cheatsheet modal
-	compSeq         int            // number of the newest completion request
-	compTimeout     time.Duration  // how long a completion request waits for the server
-	chordArmed      bool           // Ctrl+K was pressed, waiting for the second key
-	pick            *pickList      // open pick list (F12 or Shift+F12 results); nil when closed
-	back, fwd       []place        // navigation history (Alt+Left / Alt+Right)
+	diagMode        bool              // Ctrl+K e Spacemacs-style File Errors transient state
+	diagPop         *diagPopup        // hover-style diagnostic detail popup
+	diagList        *diagPalette      // Ctrl+K E project-wide diagnostics modal with preview
+	treeOp          *treeOpModal      // file tree create/rename/delete modal
+	treeHelp        bool              // ? file tree shortcuts Which-Key popup
+	themePick       *themePicker      // Ctrl+K t theme selector modal
+	tabPick         *tabPicker        // Ctrl+K Tab open tabs switcher modal
+	projectPick     *projectPicker    // Ctrl+K P in-app project switcher modal
+	jump            *jumpSession      // Ctrl+K j Jump/Select word mode
+	smartSel        *smartSelectState // Ctrl+K S Smart Expand/Shrink Selection transient state
+	smartSelSeq     int               // monotonic counter to drop stale selectionRange replies
+	welcome         *welcomeScreen    // home dashboard when launched with no arguments
+	helpOpen        bool              // Ctrl+K ? full shortcuts cheatsheet modal
+	compSeq         int               // number of the newest completion request
+	compTimeout     time.Duration     // how long a completion request waits for the server
+	chordArmed      bool              // Ctrl+K was pressed, waiting for the second key
+	pick            *pickList         // open pick list (F12 or Shift+F12 results); nil when closed
+	back, fwd       []place           // navigation history (Alt+Left / Alt+Right)
 
 	focus          focus
 	status         string
@@ -259,6 +261,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyCodeActionDone(msg)
 	case formatMsg:
 		return m, m.applyFormat(msg)
+	case smartSelectMsg:
+		m.handleSmartSelectMsg(msg)
+		return m, nil
 	case quickOpenFilesMsg:
 		m.applyQuickOpenFiles(msg)
 		return m, nil
@@ -343,6 +348,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.diagMode = false
 		m.diagPop = nil
+		m.smartSel = nil
 		if m.hover != nil && m.hover.focused { // so is the focused hover box
 			m.hover = nil
 			return m, nil

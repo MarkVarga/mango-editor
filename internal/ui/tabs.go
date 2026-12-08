@@ -61,6 +61,8 @@ func (m *Model) activate(i int) {
 		m.diagPop = nil
 		m.diagList = nil
 		m.jump = nil
+		m.smartSel = nil
+		m.smartSelSeq++
 		m.endSignature()
 	}
 	m.active, m.tab = i, m.tabs[i]

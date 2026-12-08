@@ -137,6 +137,11 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.hover = nil
 		}
 	}
+	if m.smartSel != nil && !m.chordArmed {
+		if m.handleSmartSelectKey(stroke, k.Text) {
+			return m, nil
+		}
+	}
 	if m.diagMode && !m.chordArmed {
 		if m.handleDiagTransientKey(stroke, k.Text) {
 			return m, nil
@@ -203,6 +208,11 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "alt+right", "alt+f":
 		m.goForward()
+		return m, nil
+	case "alt+shift+right":
+		if m.focus == focusEditor && m.buf != nil {
+			return m, m.startSmartSelect()
+		}
 		return m, nil
 	case "ctrl+pgdown", "ctrl+tab":
 		m.nextTab(1)
