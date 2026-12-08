@@ -25,7 +25,7 @@ func TestMouseWorkspaceBarAndEditorClickDragScroll(t *testing.T) {
 	m.recordState = false
 	m.width, m.height = 100, 24
 	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeOff, &stubArkawInhibitor{})
-	defer m.Close()
+	defer func() { m.Close() }()
 
 	// Verify View() enables MouseModeCellMotion when MouseEnabled is true.
 	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion {
