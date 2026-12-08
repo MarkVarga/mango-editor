@@ -676,6 +676,53 @@ func (m Model) renderAgentWorkspace(h, w int) []string {
 	return out
 }
 
+// agentCursor returns the hardware terminal cursor for the active embedded PTY
+// session when the Agents & Terminals workspace is focused on the terminal pane
+// and no modal or scrollback offset obscures the live cursor.
+func (m Model) agentCursor() *tea.Cursor {
+	if m.workspace != wsAgents || m.agentView == nil {
+		return nil
+	}
+	av := m.agentView
+	if av.focus != agentFocusTerminal {
+		return nil
+	}
+	if av.launcher != nil || av.rename != nil || av.confirm != nil || av.picker != nil ||
+		m.chordArmed || m.helpOpen || m.themePick != nil {
+		return nil
+	}
+	s := av.activeSession()
+	if s == nil {
+		return nil
+	}
+	if av.scrollOffsets[s.ID] > 0 {
+		return nil
+	}
+	cur := s.Cursor()
+	if !cur.Visible {
+		return nil
+	}
+
+	w := max(1, m.width)
+	sbW := m.agentSidebarWidth(w)
+	termW := w
+	if sbW > 0 {
+		termW = max(10, w-sbW-1)
+	}
+	termH := max(1, m.bodyHeight()-1)
+	if cur.Y < 0 || cur.Y >= termH {
+		return nil
+	}
+	x := max(0, min(cur.X, min(termW, w)-1))
+	y := m.workspaceBarHeight() + 1 + cur.Y
+
+	c := tea.NewCursor(x, y)
+	c.Shape = cur.Shape
+	c.Blink = cur.Blink
+	c.Color = cur.Color
+	return c
+}
+
 func (m *Model) openAgentPicker() {
 	av := m.ensureAgentWorkspace()
 	if len(av.sessions) == 0 {

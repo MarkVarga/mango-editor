@@ -59,6 +59,11 @@
 
 ---
 
+## `v0.9.1` — Daily-Driver Fixes *(in progress)*
+- [x] **Embedded terminal cursor visibility**: forward the live VT cursor position, shape, blink, and visibility to Bubble Tea's `View.Cursor` in the Agents & Terminals workspace (fixing the invisible cursor when typing in Termux shells and TUI agents), while hiding it on sidebar focus, scrollback, modals, and exited sessions.
+
+---
+
 ## `v1.0.0` — Stable Daily-Driver Release
 - Zero known data-loss bugs (atomic save, external-modification guard, unsaved-change protection everywhere).
 - Stable `Ctrl+K` keymap and stable config schema (SemVer compatibility promise for `1.x`).

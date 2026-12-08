@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/vt"
 )
 
 func TestEncodeKey(t *testing.T) {
@@ -168,5 +169,46 @@ func TestSessionRunningToWaitingTransitionAndResize(t *testing.T) {
 	_ = s.WriteInput([]byte("\r"))
 	if got := s.Status(time.Now()); got != StatusRunning {
 		t.Fatalf("Status = %v, want StatusRunning right after WriteInput", got)
+	}
+}
+
+func TestSessionCursorState(t *testing.T) {
+	emu := vt.NewSafeEmulator(80, 24)
+	s := &Session{width: 80, height: 24, emu: emu}
+
+	// Default cursor is visible blinking block at (0, 0).
+	cur := s.Cursor()
+	if !cur.Visible || cur.X != 0 || cur.Y != 0 || cur.Shape != tea.CursorBlock || !cur.Blink {
+		t.Fatalf("initial cursor = %+v, want visible blinking block at (0,0)", cur)
+	}
+
+	// Writing text advances the cursor position.
+	_, _ = emu.Write([]byte("hello\r\nabc"))
+	cur = s.Cursor()
+	if !cur.Visible || cur.X != 3 || cur.Y != 1 {
+		t.Fatalf("after text cursor = %+v, want visible at (3,1)", cur)
+	}
+
+	// DECSCUSR steady bar (\x1b[6 q).
+	_, _ = emu.Write([]byte("\x1b[6 q"))
+	cur = s.Cursor()
+	if cur.Shape != tea.CursorBar || cur.Blink {
+		t.Fatalf("after DECSCUSR 6 cursor = %+v, want steady bar", cur)
+	}
+
+	// DECTCEM hide (\x1b[?25l) and show (\x1b[?25h).
+	_, _ = emu.Write([]byte("\x1b[?25l"))
+	if s.Cursor().Visible {
+		t.Fatal("expected cursor hidden after CSI ?25l")
+	}
+	_, _ = emu.Write([]byte("\x1b[?25h"))
+	if !s.Cursor().Visible {
+		t.Fatal("expected cursor visible after CSI ?25h")
+	}
+
+	// Exited session hides cursor.
+	s.exited = true
+	if s.Cursor().Visible {
+		t.Fatal("expected cursor hidden after session exits")
 	}
 }
