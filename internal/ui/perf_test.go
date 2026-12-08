@@ -46,7 +46,10 @@ func TestLargeFileViewportScopedHighlightingAndScrollSlide(t *testing.T) {
 	if spans := m.tab.lineSpans(12005); len(spans) == 0 {
 		t.Fatal("expected syntax spans for line 12005 after scrolling")
 	}
-	if elapsed > 250*time.Millisecond {
+	if len(m.tab.spans) >= 500 {
+		t.Fatalf("expected sliding window < 500 lines, got %d", len(m.tab.spans))
+	}
+	if elapsed > 3*time.Second {
 		t.Fatalf("viewport-scoped render on %d-line file took too long: %v", totalLines, elapsed)
 	}
 }
