@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/vt"
 	"github.com/charmbracelet/x/xpty"
 )
@@ -371,6 +373,52 @@ func (s *Session) Render(scrollOffset int) []string {
 		out = append(out, live[i])
 	}
 	return out
+}
+
+// CursorState describes the embedded terminal's current cursor position,
+// visibility, shape, blink, and optional color.
+type CursorState struct {
+	X       int
+	Y       int
+	Visible bool
+	Shape   tea.CursorShape
+	Blink   bool
+	Color   color.Color
+}
+
+// Cursor returns the current VT cursor state for the live screen.
+func (s *Session) Cursor() CursorState {
+	if s == nil {
+		return CursorState{}
+	}
+	s.mu.Lock()
+	exited := s.exited || s.closed
+	emu := s.emu
+	s.mu.Unlock()
+	if exited || emu == nil {
+		return CursorState{}
+	}
+	pos := emu.CursorPosition()
+	style, blink := emu.CursorStyle()
+	return CursorState{
+		X:       pos.X,
+		Y:       pos.Y,
+		Visible: !emu.CursorHidden(),
+		Shape:   mapCursorStyle(style),
+		Blink:   blink,
+		Color:   emu.CursorColor(),
+	}
+}
+
+func mapCursorStyle(style vt.CursorStyle) tea.CursorShape {
+	switch style {
+	case vt.CursorUnderline:
+		return tea.CursorUnderline
+	case vt.CursorBar:
+		return tea.CursorBar
+	default:
+		return tea.CursorBlock
+	}
 }
 
 // Stop terminates the subprocess and closes the PTY. Safe to call multiple times.

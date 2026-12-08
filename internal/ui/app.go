@@ -608,6 +608,7 @@ func (m Model) View() tea.View {
 	if m.cfg.MouseEnabled {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
+	v.Cursor = m.agentCursor()
 	return v
 }
 

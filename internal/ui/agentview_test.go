@@ -257,3 +257,66 @@ func TestLightThemeNoUnstyledResetGapsInAgentsAndGit(t *testing.T) {
 		t.Fatalf("found un-backgrounded space after ANSI reset in Git footer: %q", footer)
 	}
 }
+
+func TestAgentTerminalViewCursor(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.recordState = false
+	m.width, m.height = 110, 30
+	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeOff, &stubArkawInhibitor{})
+	defer func() { m.Close() }()
+
+	m.workspace = wsAgents
+	m.launchAgentSession("Shell", "shell", testSleepCommand(), false)
+
+	// Wait briefly for the shell command to emit output so the cursor advances.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(ansi.Strip(strings.Join(m.agentView.activeSession().Render(0), "\n")), "ready") ||
+			strings.Contains(ansi.Strip(strings.Join(m.agentView.activeSession().Render(0), "\n")), "MANGO_AGENT_READY") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Focused on live terminal: View().Cursor must be positioned inside the terminal pane.
+	cur := m.View().Cursor
+	if cur == nil {
+		t.Fatal("expected non-nil View().Cursor when focused on live terminal session")
+	}
+	wantY := m.workspaceBarHeight() + 1 + m.agentView.activeSession().Cursor().Y
+	if cur.Y != wantY {
+		t.Fatalf("View().Cursor.Y = %d, want %d", cur.Y, wantY)
+	}
+
+	// Scrolled up into scrollback: cursor must be hidden.
+	s := m.agentView.activeSession()
+	m.agentView.scrollOffsets[s.ID] = 3
+	if m.View().Cursor != nil {
+		t.Fatal("expected nil View().Cursor while scrolled up in scrollback")
+	}
+	m.agentView.scrollOffsets[s.ID] = 0
+
+	// Modal overlay open (Ctrl+K which-key): cursor must be hidden.
+	m.chordArmed = true
+	if m.View().Cursor != nil {
+		t.Fatal("expected nil View().Cursor while Ctrl+K which-key is open")
+	}
+	m.chordArmed = false
+
+	// Focus in sidebar: cursor must be hidden.
+	m.agentView.focus = agentFocusSidebar
+	if m.View().Cursor != nil {
+		t.Fatal("expected nil View().Cursor when focus is on sidebar")
+	}
+	m.agentView.focus = agentFocusTerminal
+
+	// Switched back to Editor workspace: cursor must be hidden.
+	m.workspace = wsEditor
+	if m.View().Cursor != nil {
+		t.Fatal("expected nil View().Cursor in Editor workspace")
+	}
+}
