@@ -136,6 +136,9 @@ var leaderCommands = []leaderCmd{
 			IsRetrigger: m.sig != nil,
 		})
 	}},
+	{key: "S", group: "Code / LSP", label: "Smart select (←/→)", needsFile: true, run: func(m *Model) tea.Cmd {
+		return m.startSmartSelect()
+	}},
 	{key: "c", group: "Code / LSP", label: "Toggle line comment", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		return m.toggleLineComment()
