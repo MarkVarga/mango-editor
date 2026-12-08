@@ -412,6 +412,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	case "left", "right":
 		if hasSel { // collapse to the selection's edge, like VS Code
 			m.clearSelection()
+			m.hasDesiredCol = false
 			m.cur = start
 			if stroke == "right" {
 				m.cur = end
@@ -476,6 +477,9 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 			}
 		}
 	}
+	if edited {
+		m.hasDesiredCol = false
+	}
 	if !edited && m.cur != before {
 		b.BreakUndoGroup() // typing after a cursor move is a new undo step
 	}
@@ -489,38 +493,59 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	return cmd
 }
 
-// move applies a cursor movement key.
+// move applies a cursor movement key, preserving a sticky visual column across
+// consecutive vertical moves (Up/Down/PgUp/PgDn) over shorter lines, tabs, and
+// wide runes.
 func (m *Model) move(stroke string) {
 	b := m.buf
 	switch stroke {
-	case "up":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: m.cur.Col})
-	case "down":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + 1, Col: m.cur.Col})
+	case "up", "down", "pgup", "pgdown":
+		if !m.hasDesiredCol {
+			m.desiredCol = visualCol(b.Line(m.cur.Line), m.cur.Col)
+			m.hasDesiredCol = true
+		}
+		targetLine := m.cur.Line
+		switch stroke {
+		case "up":
+			targetLine--
+		case "down":
+			targetLine++
+		case "pgup":
+			targetLine -= m.editorHeight()
+		case "pgdown":
+			targetLine += m.editorHeight()
+		}
+		targetLine = max(0, min(targetLine, b.LineCount()-1))
+		m.cur = buffer.Pos{
+			Line: targetLine,
+			Col:  runeColAtVisual(b.Line(targetLine), m.desiredCol),
+		}
 	case "left":
+		m.hasDesiredCol = false
 		if m.cur.Col > 0 {
 			m.cur.Col--
 		} else if m.cur.Line > 0 {
 			m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - 1, Col: 1 << 30})
 		}
 	case "right":
+		m.hasDesiredCol = false
 		if m.cur.Col < len(b.Line(m.cur.Line)) {
 			m.cur.Col++
 		} else if m.cur.Line+1 < b.LineCount() {
 			m.cur = buffer.Pos{Line: m.cur.Line + 1}
 		}
 	case "ctrl+left":
+		m.hasDesiredCol = false
 		m.cur = b.WordLeft(m.cur)
 	case "ctrl+right":
+		m.hasDesiredCol = false
 		m.cur = b.WordRight(m.cur)
 	case "home":
+		m.hasDesiredCol = false
 		m.cur.Col = 0
 	case "end":
+		m.hasDesiredCol = false
 		m.cur.Col = len(b.Line(m.cur.Line))
-	case "pgup":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line - m.editorHeight(), Col: m.cur.Col})
-	case "pgdown":
-		m.cur = b.Clamp(buffer.Pos{Line: m.cur.Line + m.editorHeight(), Col: m.cur.Col})
 	}
 }
 

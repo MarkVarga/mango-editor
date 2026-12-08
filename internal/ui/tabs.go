@@ -13,7 +13,9 @@ import (
 type tab struct {
 	buf           *buffer.Buffer
 	cur           buffer.Pos
-	top, lft      int // editor scroll: first visible line, first visible column
+	desiredCol    int  // sticky visual column for consecutive Up/Down/PgUp/PgDn moves
+	hasDesiredCol bool // true while desiredCol is active
+	top, lft      int  // editor scroll: first visible line, first visible column
 	spans         [][]highlight.Span
 	spansStart    int  // 0-based buffer line corresponding to spans[0] when windowed
 	spansWindowed bool // true when spans cover only a viewport window (large files)

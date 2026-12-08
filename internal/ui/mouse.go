@@ -331,6 +331,7 @@ func (m Model) editorPosAt(x, bodyY int) (buffer.Pos, bool) {
 	targetVis := m.lft + textX
 	line := m.buf.Line(lineIdx)
 	col := runeColAtVisual(line, targetVis)
+	m.hasDesiredCol = false
 	return buffer.Pos{Line: lineIdx, Col: col}, true
 }
 
