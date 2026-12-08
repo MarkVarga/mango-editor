@@ -15,7 +15,7 @@ import (
 
 func testSleepCommand() []string {
 	if runtime.GOOS == "windows" {
-		return []string{"cmd.exe", "/c", "echo ready & ping -n 6 127.0.0.1 >nul"}
+		return []string{"cmd.exe", "/k", "echo ready"}
 	}
 	return []string{"sh", "-c", "echo MANGO_AGENT_READY; sleep 5"}
 }
@@ -30,7 +30,7 @@ func TestAgentWorkspaceSwitchLayoutAndFocusToggle(t *testing.T) {
 	m.width, m.height = 110, 30
 	inh := &stubArkawInhibitor{}
 	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeAuto, inh)
-	defer m.Close()
+	defer func() { m.Close() }()
 
 	// Switch to Agents tab via Alt+3.
 	next, _ := m.Update(tea.KeyPressMsg{Code: '3', Mod: tea.ModAlt})
@@ -100,7 +100,7 @@ func TestAgentWhichKeyChordInTerminalFocus(t *testing.T) {
 	m.recordState = false
 	m.width, m.height = 110, 30
 	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeOff, &stubArkawInhibitor{})
-	defer m.Close()
+	defer func() { m.Close() }()
 
 	m.workspace = wsAgents
 	m.launchAgentSession("Shell", "shell", testSleepCommand(), false)
@@ -175,7 +175,7 @@ func TestAgentWaitingIndicatorInWorkspaceBarAndQuitGuard(t *testing.T) {
 	m.recordState = false
 	m.width, m.height = 110, 30
 	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeOff, &stubArkawInhibitor{})
-	defer m.Close()
+	defer func() { m.Close() }()
 
 	av := m.ensureAgentWorkspace()
 	s, err := term.StartSession(term.SessionConfig{

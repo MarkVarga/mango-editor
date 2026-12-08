@@ -28,7 +28,7 @@ func TestArkawCycleAndWorkspaceBadge(t *testing.T) {
 	m.width, m.height = 100, 30
 	inh := &stubArkawInhibitor{}
 	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeAuto, inh)
-	defer m.Close()
+	defer func() { m.Close() }()
 
 	// Initially auto with 0 agents -> no ARKAW badge in top bar.
 	bar := m.renderWorkspaceBar()

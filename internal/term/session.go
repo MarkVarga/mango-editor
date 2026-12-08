@@ -395,4 +395,10 @@ func (s *Session) Stop() {
 	if pty != nil {
 		_ = pty.Close()
 	}
+	if s.doneCh != nil {
+		select {
+		case <-s.doneCh:
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
