@@ -10,13 +10,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"mango-editor/internal/arkaw"
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/config"
-	"mango-editor/internal/filetree"
-	"mango-editor/internal/git"
-	"mango-editor/internal/lsp"
-	"mango-editor/internal/theme"
+	"github.com/MarkVarga/mango-editor/internal/arkaw"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/filetree"
+	"github.com/MarkVarga/mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
 type focus int

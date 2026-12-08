@@ -1,4 +1,4 @@
-module mango-editor
+module github.com/MarkVarga/mango-editor
 
 go 1.27.4
 

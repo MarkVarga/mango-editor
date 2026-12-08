@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
 
 type splitKind int

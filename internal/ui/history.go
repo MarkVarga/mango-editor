@@ -3,7 +3,7 @@ package ui
 import (
 	"path/filepath"
 
-	"mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
 
 const historyCap = 50

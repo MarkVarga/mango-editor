@@ -5,7 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
 
 var bracketMatchStyle = lipgloss.NewStyle().Underline(true).Bold(true)

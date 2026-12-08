@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 // plainSnippet reduces LSP snippet syntax to plain text: placeholders keep

@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 const (

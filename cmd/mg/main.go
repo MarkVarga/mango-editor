@@ -15,12 +15,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"mango-editor/internal/config"
-	"mango-editor/internal/ui"
+	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/ui"
 )
 
 // version is overridden at release build time via -ldflags "-X main.version=vX.Y.Z".
-var version = "v0.5.0-dev"
+var version = "v0.9.0-dev"
 
 const usageText = `Mango Editor (mg) — terminal code editor
 

@@ -14,10 +14,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/fuzzy"
-	"mango-editor/internal/highlight"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/fuzzy"
+	"github.com/MarkVarga/mango-editor/internal/highlight"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 const defaultCompTimeout = 10 * time.Second

@@ -10,8 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"mango-editor/internal/lsp"
-	"mango-editor/internal/lsp/lsptest"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/lsp/lsptest"
 )
 
 func TestMain(m *testing.M) {

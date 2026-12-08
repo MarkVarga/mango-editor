@@ -3,8 +3,8 @@ package ui
 import (
 	"testing"
 
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 // bufFrom builds a buffer holding text, typed in one undo step.

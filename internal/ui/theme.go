@@ -7,9 +7,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/config"
-	"mango-editor/internal/highlight"
-	"mango-editor/internal/theme"
+	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/highlight"
+	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
 var (

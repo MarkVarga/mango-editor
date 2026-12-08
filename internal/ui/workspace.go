@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/config"
 )
 
 // workspaceKind identifies the active full-bleed top-level workspace tab.

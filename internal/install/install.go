@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"mango-editor/internal/proc"
+	"github.com/MarkVarga/mango-editor/internal/proc"
 )
 
 // DownloadTimeout bounds one server download.

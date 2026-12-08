@@ -11,7 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/git"
 )
 
 // gitRowKind identifies what a row in the Magit-lite status view represents.

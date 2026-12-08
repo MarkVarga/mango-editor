@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 // snippetStop is one tabstop in a parsed snippet, with rune offsets into text.

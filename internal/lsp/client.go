@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"mango-editor/internal/proc"
+	"github.com/MarkVarga/mango-editor/internal/proc"
 )
 
 const diagnosticsBuffer = 64

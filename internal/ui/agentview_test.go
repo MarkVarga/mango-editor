@@ -9,9 +9,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"mango-editor/internal/arkaw"
-	"mango-editor/internal/term"
-	"mango-editor/internal/theme"
+	"github.com/MarkVarga/mango-editor/internal/arkaw"
+	"github.com/MarkVarga/mango-editor/internal/term"
+	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
 func testSleepCommand() []string {

@@ -8,8 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"mango-editor/internal/buffer"
-	"mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/config"
 )
 
 func setupWelcomeTest(t *testing.T) (Model, string, string, string) {

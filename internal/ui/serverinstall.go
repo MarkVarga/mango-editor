@@ -12,8 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-runewidth"
 
-	"mango-editor/internal/install"
-	"mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/install"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 // serverInstaller installs language servers; tests use a fake.

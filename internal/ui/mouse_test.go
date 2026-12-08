@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"mango-editor/internal/arkaw"
+	"github.com/MarkVarga/mango-editor/internal/arkaw"
 )
 
 func TestMouseWorkspaceBarAndEditorClickDragScroll(t *testing.T) {
