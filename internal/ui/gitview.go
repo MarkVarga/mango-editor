@@ -1245,6 +1245,10 @@ func wrapWords(s string, maxW int) []string {
 
 func renderModalBox(body []string, boxW int) []string {
 	innerW := max(4, boxW-4)
+	filled := make([]string, len(body))
+	for i, line := range body {
+		filled[i] = boxFill(line, innerW)
+	}
 	border := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color(activeTheme.Accent)).
@@ -1252,7 +1256,7 @@ func renderModalBox(body []string, boxW int) []string {
 		Foreground(pickBoxStyle.GetForeground()).
 		Padding(0, 1).
 		Width(innerW + 2)
-	rendered := border.Render(strings.Join(body, "\n"))
+	rendered := border.Render(strings.Join(filled, "\n"))
 	return strings.Split(rendered, "\n")
 }
 
@@ -1295,9 +1299,13 @@ func placeCenteredModal(lines, box []string, w int) []string {
 			continue
 		}
 		left := ansi.Truncate(out[r], col, "")
-		left += strings.Repeat(" ", max(0, col-ansi.StringWidth(left)))
+		left += editorBgStyle.Render(strings.Repeat(" ", max(0, col-ansi.StringWidth(left))))
 		right := ansi.TruncateLeft(out[r], col+bw, "")
-		out[r] = padRight(ansi.Truncate(left+b+right, w, ""), w)
+		row := ansi.Truncate(left+b+right, w, "")
+		if rw := ansi.StringWidth(row); rw < w {
+			row += editorBgStyle.Render(strings.Repeat(" ", w-rw))
+		}
+		out[r] = row
 	}
 	return out
 }
