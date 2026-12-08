@@ -19,6 +19,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.helpOpen || m.treeHelp {
 		m.helpOpen = false
+		m.helpTop = 0
 		m.treeHelp = false
 		return m, nil
 	}
@@ -64,9 +65,6 @@ func (m Model) handleMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if m.welcome != nil {
-		return m, nil
-	}
 	delta := 0
 	switch msg.Button {
 	case tea.MouseWheelUp:
@@ -74,6 +72,13 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelDown:
 		delta = mouseWheelLines
 	default:
+		return m, nil
+	}
+	if m.helpOpen {
+		m.scrollHelp(delta)
+		return m, nil
+	}
+	if m.welcome != nil {
 		return m, nil
 	}
 

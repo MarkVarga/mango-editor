@@ -108,6 +108,7 @@ type Model struct {
 	smartSelSeq     int               // monotonic counter to drop stale selectionRange replies
 	welcome         *welcomeScreen    // home dashboard when launched with no arguments
 	helpOpen        bool              // Ctrl+K ? full shortcuts cheatsheet modal
+	helpTop         int               // vertical scroll offset inside help modal
 	compSeq         int               // number of the newest completion request
 	compTimeout     time.Duration     // how long a completion request waits for the server
 	chordArmed      bool              // Ctrl+K was pressed, waiting for the second key
