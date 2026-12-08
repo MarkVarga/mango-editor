@@ -6,51 +6,89 @@
 
 :root,
 [data-theme="dark"] {
-  --bg: #19161D;
-  --fg: #EDE6DC;
-  --muted: #A9A0B3;
-  --subtle: #4A4352;
-  --active-line: #26202D;
-  --status-bg: #282330;
-  --status-fg: #D6CFC7;
-  --popup-bg: #231E29;
-  --code-bg: #26202D;
-  --code-border: rgba(237, 230, 220, 0.08);
-  --sel-bg: #3A2F4A;
-  --accent: #F2A65A;
-  --accent-fg: #19161D;
-  --keyword: #E07A5F;
-  --type: #72C1D6;
-  --func: #E8B885;
-  --comment: #8AB17D;
-  --error: #F2645A;
-  --warn: #F2A65A;
-  --shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-  --border: rgba(237, 230, 220, 0.1);
+  color-scheme: dark;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Mango Midnight Dusk (Dark — matches markvarga.github.io) */
+  --bg: #19161d;
+  --bg-alt: #131017;
+  --surface: #231e29;
+  --surface-hover: #2c2636;
+  --nav-bg: rgba(25, 22, 29, 0.9);
+  --fg: #ede6dc;
+  --muted: #9d93a5;
+  --subtle: #4a4352;
+  --active-line: #131017;
+  --status-bg: #231e29;
+  --status-fg: #d6cfc7;
+  --popup-bg: #231e29;
+  --chip-bg: #19161d;
+  --code-bg: #19161d;
+  --code-border: rgba(237, 230, 220, 0.14);
+  --sel-bg: #3a2f4a;
+  --accent: #f2a65a;
+  --accent-strong: #e8b885;
+  --accent-soft: rgba(242, 166, 90, 0.14);
+  --accent-border: rgba(242, 166, 90, 0.36);
+  --accent-fg: #19161d;
+  --keyword: #e07a5f;
+  --type: #72c1d6;
+  --type-soft: rgba(114, 193, 214, 0.14);
+  --type-border: rgba(114, 193, 214, 0.34);
+  --func: #e8b885;
+  --comment: #8ab17d;
+  --comment-soft: rgba(138, 177, 125, 0.14);
+  --comment-border: rgba(138, 177, 125, 0.36);
+  --error: #f2645a;
+  --warn: #f2a65a;
+  --warn-soft: rgba(242, 166, 90, 0.14);
+  --warn-border: rgba(242, 166, 90, 0.36);
+  --shadow: 0 12px 32px -12px rgba(10, 8, 14, 0.78);
+  --border: rgba(237, 230, 220, 0.11);
+  --border-strong: rgba(237, 230, 220, 0.22);
 }
 
 [data-theme="light"] {
-  --bg: #FAF8FC;
-  --fg: #19161D;
-  --muted: #524A5E;
-  --subtle: #B4ADBC;
-  --active-line: #EBE7F2;
-  --status-bg: #E5E0EE;
-  --status-fg: #2D2836;
-  --popup-bg: #F1EEF6;
-  --code-bg: #E8E3F0;
-  --code-border: rgba(25, 22, 29, 0.12);
-  --sel-bg: #D6CEE3;
-  --accent: #9A4D00;
-  --accent-fg: #FAF8FC;
-  --keyword: #9E331A;
-  --type: #166277;
-  --func: #854D14;
-  --comment: #39612C;
-  --error: #B42318;
-  --warn: #9A4D00;
-  --shadow: 0 18px 44px rgba(25, 22, 29, 0.1);
-  --border: rgba(25, 22, 29, 0.14);
+  color-scheme: light;
+  color-scheme: only light;
+  /* Mango Sunlit Parchment (Light — matches markvarga.github.io) */
+  --bg: #f5f2ea;
+  --bg-alt: #ece7db;
+  --surface: #faf8f2;
+  --surface-hover: #efeae0;
+  --nav-bg: rgba(245, 242, 234, 0.94);
+  --fg: #1c1b18;
+  --muted: #5a554c;
+  --subtle: #8f8a7e;
+  --active-line: #ece7db;
+  --status-bg: #eae5d9;
+  --status-fg: #2e2c27;
+  --popup-bg: #faf8f2;
+  --chip-bg: #eae5d9;
+  --code-bg: #eae5d9;
+  --code-border: rgba(28, 27, 24, 0.14);
+  --sel-bg: #ddd4c2;
+  --accent: #c2410c;
+  --accent-strong: #9a3412;
+  --accent-soft: rgba(194, 65, 12, 0.1);
+  --accent-border: rgba(194, 65, 12, 0.3);
+  --accent-fg: #faf8f2;
+  --keyword: #c2410c;
+  --type: #0e7490;
+  --type-soft: rgba(14, 116, 144, 0.1);
+  --type-border: rgba(14, 116, 144, 0.28);
+  --func: #0f766e;
+  --comment: #365314;
+  --comment-soft: rgba(54, 83, 20, 0.1);
+  --comment-border: rgba(54, 83, 20, 0.28);
+  --error: #b91c1c;
+  --warn: #b45309;
+  --warn-soft: rgba(180, 83, 9, 0.1);
+  --warn-border: rgba(180, 83, 9, 0.28);
+  --shadow: 0 10px 28px -12px rgba(28, 27, 24, 0.12);
+  --border: rgba(28, 27, 24, 0.11);
+  --border-strong: rgba(28, 27, 24, 0.22);
 }
 
 * {
@@ -59,6 +97,7 @@
 
 html {
   scroll-behavior: smooth;
+  background-color: var(--bg);
   overflow-x: clip;
 }
 
@@ -66,9 +105,11 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  line-height: 1.6;
+  font-family: var(--font-sans);
+  line-height: 1.65;
   overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
@@ -128,9 +169,10 @@ a:hover {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--status-bg);
+  background: var(--nav-bg);
   border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .ws-bar-inner {
@@ -647,19 +689,35 @@ a:hover {
 .feature-tag {
   display: inline-block;
   max-width: 100%;
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 0.76rem;
   font-weight: 700;
   padding: 3px 9px;
   border-radius: 6px;
-  background: var(--status-bg);
+  background: var(--chip-bg);
   border: 1px solid var(--border);
 }
 
-.tag-accent { color: var(--accent); }
-.tag-type { color: var(--type); }
-.tag-comment { color: var(--comment); }
-.tag-warn { color: var(--warn); }
+.tag-accent {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.tag-type {
+  color: var(--type);
+  background: var(--type-soft);
+  border-color: var(--type-border);
+}
+.tag-comment {
+  color: var(--comment);
+  background: var(--comment-soft);
+  border-color: var(--comment-border);
+}
+.tag-warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
 
 /* ---------- Theme Cards ---------- */
 .theme-cards {
@@ -700,7 +758,7 @@ a:hover {
 }
 
 [data-theme="light"] .theme-card-light {
-  border-color: #9A4D00;
+  border-color: #c2410c;
 }
 
 .theme-card-head {
@@ -747,8 +805,8 @@ a:hover {
 
 [data-theme="light"] [data-active-for="light"] {
   display: inline-block;
-  background: #9A4D00;
-  color: #FAF8FC;
+  background: #c2410c;
+  color: #faf8f2;
 }
 
 .swatches {

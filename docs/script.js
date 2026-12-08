@@ -9,6 +9,10 @@
   function setTheme(name, persist) {
     var next = name === "light" ? "light" : "dark";
     root.setAttribute("data-theme", next);
+    var meta = document.getElementById("theme-color-meta");
+    if (meta) {
+      meta.setAttribute("content", next === "light" ? "#f5f2ea" : "#19161d");
+    }
     if (themeLabel) {
       themeLabel.textContent = next === "light" ? "Sunlit Parchment" : "Midnight Dusk";
     }
