@@ -11,6 +11,7 @@ import (
 
 	"mango-editor/internal/arkaw"
 	"mango-editor/internal/term"
+	"mango-editor/internal/theme"
 )
 
 func testSleepCommand() []string {
@@ -211,5 +212,48 @@ func TestAgentWaitingIndicatorInWorkspaceBarAndQuitGuard(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(m.render()), "Active Agents Running") {
 		t.Fatalf("expected 'Active Agents Running' modal in rendered view")
+	}
+}
+
+func TestLightThemeNoUnstyledResetGapsInAgentsAndGit(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.recordState = false
+	m.width, m.height = 100, 26
+	m.arkaw = arkaw.NewWithInhibitor(arkaw.ModeOff, &stubArkawInhibitor{})
+	defer func() {
+		m.Close()
+		applyTheme(theme.Default())
+	}()
+
+	m.setTheme(theme.MangoSunlitParchment)
+
+	// Agents empty view + right sidebar ("SESSIONS  n new" header + bottom hint).
+	m.workspace = wsAgents
+	av := m.ensureAgentWorkspace()
+	sbLines := m.renderAgentSidebar(av, 20, 26, time.Now())
+	if !strings.HasPrefix(sbLines[0], "\x1b[") {
+		t.Fatalf("expected Light theme ANSI background on sidebar header, got %q", sbLines[0])
+	}
+	// After any reset inside sidebar header, the next bytes must re-open ANSI styling, not bare text.
+	if idx := strings.Index(sbLines[0], "n new"); idx < 0 {
+		t.Fatalf("expected 'n new' in sidebar header, got %q", ansi.Strip(sbLines[0]))
+	} else if !strings.Contains(sbLines[0][:idx], "48;") {
+		t.Fatalf("expected explicit 48; background before 'n new' in Light theme, got %q", sbLines[0])
+	}
+
+	// Git workspace footer must also carry explicit theme background across all segments.
+	m.gitRoot = dir
+	m.gitStatus.Branch = "main"
+	gitLines := m.renderGitWorkspace(20, 100)
+	footer := gitLines[len(gitLines)-1]
+	if !strings.Contains(footer, "48;") {
+		t.Fatalf("expected explicit 48; background in Git footer, got %q", footer)
+	}
+	if strings.Contains(footer, "\x1b[m ") || strings.Contains(footer, "\x1b[0m ") {
+		t.Fatalf("found un-backgrounded space after ANSI reset in Git footer: %q", footer)
 	}
 }

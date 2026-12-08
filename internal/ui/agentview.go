@@ -636,12 +636,24 @@ func (m Model) renderAgentWorkspace(h, w int) []string {
 		sep := separatorStyle.Render("│")
 		out = make([]string, h)
 		for i := 0; i < h; i++ {
-			out[i] = padRight(leftLines[i], termW) + sep + padRight(rightLines[i], sbW)
+			l := leftLines[i]
+			if lipgloss.Width(l) != termW {
+				l = padRightBg(l, termW, editorBgStyle)
+			}
+			r := rightLines[i]
+			if lipgloss.Width(r) != sbW {
+				r = padRightBg(r, sbW, treeItemStyle)
+			}
+			out[i] = l + sep + r
 		}
 	} else {
 		out = make([]string, h)
 		for i := 0; i < h; i++ {
-			out[i] = padRight(leftLines[i], w)
+			l := leftLines[i]
+			if lipgloss.Width(l) != w {
+				l = padRightBg(l, w, editorBgStyle)
+			}
+			out[i] = l
 		}
 	}
 
@@ -1186,7 +1198,7 @@ func (m Model) overlayAgentLauncher(lines []string, w int, l *agentLauncherModal
 		if i == l.sel {
 			rows = append(rows, pickSelStyle.Render(padRight(ansi.Truncate(label, inner, "…"), inner)))
 		} else if !p.Installed {
-			rows = append(rows, wkDimStyle.Render(padRight(ansi.Truncate(label, inner, "…"), inner)))
+			rows = append(rows, boxFill(wkDimStyle.Render(ansi.Truncate(label, inner, "…")), inner))
 		} else {
 			rows = append(rows, boxFill(ansi.Truncate(label, inner, "…"), inner))
 		}
@@ -1281,9 +1293,14 @@ func overlayCenteredModal(lines []string, w int, title, foot string, body []stri
 		}
 		left := ansi.Truncate(out[r], startX, "")
 		if lw := lipgloss.Width(left); lw < startX {
-			left += strings.Repeat(" ", startX-lw)
+			left += editorBgStyle.Render(strings.Repeat(" ", startX-lw))
 		}
-		out[r] = left + b
+		right := ansi.TruncateLeft(out[r], startX+boxW, "")
+		row := ansi.Truncate(left+b+right, w, "")
+		if rw := lipgloss.Width(row); rw < w {
+			row += editorBgStyle.Render(strings.Repeat(" ", w-rw))
+		}
+		out[r] = row
 	}
 	return out
 }

@@ -201,12 +201,17 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 func padRightBg(s string, w int, bg lipgloss.Style) string {
 	n := lipgloss.Width(s)
 	if n > w {
-		return truncate(s, w)
+		s = truncate(s, w)
+	} else if n < w {
+		s += strings.Repeat(" ", w-n)
 	}
-	if n == w {
+	open, closeSeq, ok := strings.Cut(bg.Render("x"), "x")
+	if !ok || open == "" {
 		return s
 	}
-	return s + bg.Render(strings.Repeat(" ", w-n))
+	s = strings.ReplaceAll(s, "\x1b[m", closeSeq+open)
+	s = strings.ReplaceAll(s, "\x1b[0m", closeSeq+open)
+	return open + s + closeSeq
 }
 
 // renderCells draws cells [lft, lft+w) and pads to w, grouping runs of equal style.
