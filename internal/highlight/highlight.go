@@ -62,8 +62,16 @@ func LineSpans(filename, lineText string) []Span {
 	return nil
 }
 
-// MaxBytes is the largest text that gets highlighted.
+// MaxBytes is the largest text that gets highlighted in a single Highlight call.
 const MaxBytes = 1 << 20
+
+// LargeFileLines is the line-count threshold above which the editor switches
+// from whole-file highlighting to viewport-scoped highlighting so 10k-50k+
+// line files stay instantaneous on every edit and scroll.
+const (
+	LargeFileLines     = 2000
+	WindowContextLines = 120
+)
 
 var (
 	styleMu         sync.RWMutex
@@ -286,6 +294,26 @@ func Highlight(filename, text string) [][]Span {
 		}
 	}
 	return out
+}
+
+// HighlightWindow tokenizes only the lines [viewStart-ctxLines, viewEnd+ctxLines)
+// clamped to [0, lineCount). It returns startLine (the 0-based buffer line
+// corresponding to spans[0]) and the per-line spans for that window.
+func HighlightWindow(filename string, lineAt func(int) []rune, lineCount, viewStart, viewEnd, ctxLines int) (int, [][]Span) {
+	if lineCount <= 0 || lineAt == nil {
+		return 0, nil
+	}
+	lo := max(0, viewStart-ctxLines)
+	hi := min(lineCount, max(viewEnd+ctxLines, lo+1))
+	var sb strings.Builder
+	sb.Grow((hi - lo) * 48)
+	for i := lo; i < hi; i++ {
+		if i > lo {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(string(lineAt(i)))
+	}
+	return lo, Highlight(filename, sb.String())
 }
 
 func toLipgloss(e chroma.StyleEntry) lipgloss.Style {

@@ -11,10 +11,12 @@ import (
 
 // tab is one open file and everything the editor keeps per file.
 type tab struct {
-	buf      *buffer.Buffer
-	cur      buffer.Pos
-	top, lft int // editor scroll: first visible line, first visible column
-	spans    [][]highlight.Span
+	buf           *buffer.Buffer
+	cur           buffer.Pos
+	top, lft      int // editor scroll: first visible line, first visible column
+	spans         [][]highlight.Span
+	spansStart    int  // 0-based buffer line corresponding to spans[0] when windowed
+	spansWindowed bool // true when spans cover only a viewport window (large files)
 
 	spansVersion int // buffer version the spans were computed for
 
@@ -125,8 +127,59 @@ func (m Model) findTab(path string) int {
 	return -1
 }
 
-// rehighlight recomputes t's syntax spans.
+// lineSpans returns the cached syntax spans for 0-based buffer line ln.
+func (t *tab) lineSpans(ln int) []highlight.Span {
+	if t == nil || ln < 0 {
+		return nil
+	}
+	idx := ln
+	if t.spansWindowed {
+		idx = ln - t.spansStart
+	}
+	if idx < 0 || idx >= len(t.spans) {
+		return nil
+	}
+	return t.spans[idx]
+}
+
+// ensureViewportSpans slides the highlighted window for large files when the
+// visible viewport approaches the edge of the cached window.
+func (t *tab) ensureViewportSpans(viewTop, viewHeight int) {
+	if t == nil || t.buf == nil || !t.spansWindowed {
+		return
+	}
+	n := t.buf.LineCount()
+	if n == 0 {
+		return
+	}
+	viewHeight = max(1, viewHeight)
+	winEnd := t.spansStart + len(t.spans)
+	margin := 20
+	needBefore := viewTop < t.spansStart+margin && t.spansStart > 0
+	needAfter := viewTop+viewHeight > winEnd-margin && winEnd < n
+	if needBefore || needAfter || len(t.spans) == 0 {
+		t.spansStart, t.spans = highlight.HighlightWindow(
+			t.buf.Path, t.buf.Line, n, viewTop, viewTop+viewHeight, highlight.WindowContextLines,
+		)
+	}
+}
+
+// rehighlight recomputes t's syntax spans (full-file for normal files,
+// viewport-scoped for large files above highlight.LargeFileLines).
 func (t *tab) rehighlight() {
-	t.spans = highlight.Highlight(t.buf.Path, t.buf.Text())
+	if t == nil || t.buf == nil {
+		return
+	}
+	n := t.buf.LineCount()
+	if n > highlight.LargeFileLines {
+		t.spansStart, t.spans = highlight.HighlightWindow(
+			t.buf.Path, t.buf.Line, n, t.top, t.top+80, highlight.WindowContextLines,
+		)
+		t.spansWindowed = true
+	} else {
+		t.spans = highlight.Highlight(t.buf.Path, t.buf.Text())
+		t.spansStart = 0
+		t.spansWindowed = false
+	}
 	t.spansVersion = t.buf.Version
 }

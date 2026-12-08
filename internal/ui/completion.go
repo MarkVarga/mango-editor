@@ -188,7 +188,7 @@ func (m *Model) inCommentOrString(line []rune, col int, afterTrigger bool) bool 
 		}
 		return !(afterTrigger && closesString(spans, line, col-1))
 	}
-	if m.cur.Line < len(m.spans) && blocked(m.spans[m.cur.Line]) {
+	if spans := m.tab.lineSpans(m.cur.Line); spans != nil && blocked(spans) {
 		return true
 	}
 	if m.spansVersion == m.buf.Version {

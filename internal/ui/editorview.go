@@ -148,6 +148,7 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 	}
 	numW := m.gutterWidth() - 2
 	tw := max(1, w-m.gutterWidth())
+	m.tab.ensureViewportSpans(m.top, h)
 	blank := editorBgStyle.Render(strings.Repeat(" ", w))
 	bracketA, bracketB, hasBracket := buffer.Pos{}, buffer.Pos{}, false
 	if m.focus == focusEditor {
@@ -173,10 +174,7 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		} else {
 			gutter = m.lineMarker(ln, hlLine) + m.gitGutterMark(ln, hlLine)
 		}
-		var spans []highlight.Span
-		if ln < len(m.spans) {
-			spans = m.spans[ln]
-		}
+		spans := m.tab.lineSpans(ln)
 		cursorCol := -1
 		if isCurLine {
 			cursorCol = m.cur.Col

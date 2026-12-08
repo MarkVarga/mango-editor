@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"mango-editor/internal/buffer"
-	"mango-editor/internal/highlight"
 )
 
 type splitKind int
@@ -170,6 +169,7 @@ func (m Model) renderInactivePane(w, h int) []string {
 		}
 		return out
 	}
+	t.ensureViewportSpans(m.otherPane.top, h-1)
 
 	b := t.buf
 	numW := len(fmt.Sprint(b.LineCount()))
@@ -197,10 +197,7 @@ func (m Model) renderInactivePane(w, h int) []string {
 		} else {
 			gutter = snap.lineMarker(ln, false) + snap.gitGutterMark(ln, false)
 		}
-		var spans []highlight.Span
-		if ln < len(t.spans) {
-			spans = t.spans[ln]
-		}
+		spans := t.lineSpans(ln)
 		cells := lineCells(b.Line(ln), spans, -1, -1, -1)
 		out[i] = gutter + snap.renderCells(cells, spans, tw, editorBgStyle)
 	}
