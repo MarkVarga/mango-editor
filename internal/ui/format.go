@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -76,10 +78,17 @@ func (m *Model) requestFormatInternal(saveAfter bool) tea.Cmd {
 	if m.buf == nil {
 		return nil
 	}
+	// Check user-configured external formatter for this extension first.
+	ext := strings.ToLower(filepath.Ext(m.buf.Path))
+	if ext != "" {
+		if fc, ok := m.cfg.CustomFormatters[ext]; ok && !strings.EqualFold(fc.Command, "lsp") {
+			return m.runExternalFormatter(fc, saveAfter)
+		}
+	}
 	specs := lsp.ServersForFile(m.buf.Path)
 	if len(specs) == 0 {
 		if !saveAfter {
-			m.status = "no language server for this file"
+			m.noLSPForFile()
 		}
 		return nil
 	}
@@ -111,6 +120,7 @@ func (m *Model) requestFormatInternal(saveAfter bool) tea.Cmd {
 	}
 	if client == nil {
 		if !saveAfter {
+			m.openFormatPicker()
 			m.status = "language server does not support formatting"
 		}
 		return nil

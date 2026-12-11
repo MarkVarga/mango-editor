@@ -89,7 +89,11 @@ func (m *Model) requestSignatureHelp(manual bool, trig lsp.SignatureHelpContext)
 	c, why := m.sigServer()
 	if c == nil {
 		if manual {
-			m.status = why
+			if why == "no language server for this file" {
+				m.noLSPForFile()
+			} else {
+				m.status = why
+			}
 		}
 		return nil
 	}

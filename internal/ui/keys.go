@@ -67,6 +67,15 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.handleTabPickerKey(stroke, k.Text)
 		return m, nil
 	}
+	if m.lspCfg != nil { // Configure / install LSP modal: takes every key
+		return m, m.handleLSPConfigKey(stroke, k.Text)
+	}
+	if m.fmtPick != nil { // Select formatter modal: takes every key
+		return m, m.handleFormatPickerKey(stroke, k.Text)
+	}
+	if m.hunkPop != nil && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" {
+		return m, m.handleHunkPopupKey(stroke, k.Text)
+	}
 	if m.projectPick != nil { // Project switcher modal: takes every key
 		return m, m.handleProjectPickerKey(stroke, k.Text)
 	}
@@ -124,8 +133,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.hover != nil && m.hover.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" { // modal, like the pick list
-		m.focusedHoverKey(stroke)
-		return m, nil
+		return m, m.focusedHoverKey(stroke, k.Text)
 	}
 	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K keeps it, Esc closes only, any other key closes and then acts
 		switch stroke {
@@ -143,8 +151,8 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if m.diagMode && !m.chordArmed {
-		if m.handleDiagTransientKey(stroke, k.Text) {
-			return m, nil
+		if handled, cmd := m.handleDiagTransientKey(stroke, k.Text); handled {
+			return m, cmd
 		}
 	}
 	if m.diagPop != nil && !m.diagMode && !m.chordArmed {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -46,6 +47,7 @@ type diagPopup struct {
 	index int // 1-based index in file (0 = not indexed)
 	total int // total diagnostics in file
 	top   int // vertical scroll offset
+	sel   popupSelection
 }
 
 // diagEntry is one diagnostic in the project-wide diagnostics palette (Ctrl+K E).
@@ -346,33 +348,44 @@ func (m *Model) jumpDiagnostic(delta int) {
 // handleDiagTransientKey handles keystrokes while the File Errors transient
 // state (Ctrl+K e) is active. handled == false means transient mode exited and
 // the caller should dispatch the key normally.
-func (m *Model) handleDiagTransientKey(stroke, text string) bool {
+func (m *Model) handleDiagTransientKey(stroke, text string) (bool, tea.Cmd) {
 	if !m.diagMode {
-		return false
+		return false, nil
+	}
+	if m.diagPop != nil {
+		content := m.diagPop.contentLines(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
+		rows := max(1, min(diagPopupMaxRows, len(content)))
+		plain := stripPopupLines(content)
+		if handled, copied := m.diagPop.sel.handleKey(stroke, text, plain, &m.diagPop.top, rows); handled {
+			if copied != "" {
+				return true, m.copyPopupText(copied)
+			}
+			return true, nil
+		}
 	}
 	switch {
 	case stroke == "n" || text == "n":
 		m.jumpDiagnostic(1)
-		return true
+		return true, nil
 	case stroke == "p" || text == "p":
 		m.jumpDiagnostic(-1)
-		return true
+		return true, nil
 	case stroke == "E" || stroke == "shift+e" || text == "E":
 		m.exitDiagTransient()
 		m.openDiagPalette()
-		return true
+		return true, nil
 	case stroke == "esc" || stroke == "q" || text == "q":
 		m.exitDiagTransient()
-		return true
+		return true, nil
 	case stroke == "up" || stroke == "down" || stroke == "pgup" || stroke == "pgdown":
 		if m.diagPop != nil {
 			m.scrollDiagPopup(stroke)
-			return true
+			return true, nil
 		}
 	}
 	// Any other key exits transient mode and runs normally.
 	m.exitDiagTransient()
-	return false
+	return false, nil
 }
 
 func (m *Model) scrollDiagPopup(stroke string) {
@@ -426,9 +439,17 @@ func (p *diagPopup) lines(editorW, room int) []string {
 	if p.total > 0 {
 		title = fmt.Sprintf(" Diagnostic %d/%d ", p.index, p.total)
 	}
-	foot := ""
-	if len(content) > rows {
-		foot = fmt.Sprintf(" %d-%d of %d · ↑/↓ scroll ", top+1, top+rows, len(content))
+	foot := " Ctrl+C/y copy · v/Shift select "
+	switch {
+	case p.sel.active:
+		foot = " ↑/↓/←/→ move · Shift/v select · Ctrl+C/y copy · Esc "
+	case len(content) > rows:
+		foot = fmt.Sprintf(" %d-%d of %d · ↑/↓ · Ctrl+C copy · v select ", top+1, top+rows, len(content))
+	}
+
+	var plain [][]rune
+	if p.sel.active {
+		plain = stripPopupLines(content)
 	}
 
 	inner := max(ansi.StringWidth(title), ansi.StringWidth(foot))
@@ -439,8 +460,12 @@ func (p *diagPopup) lines(editorW, room int) []string {
 
 	tTrunc := ansi.Truncate(title, inner, "")
 	out := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
-	for _, l := range content[top : top+rows] {
-		out = append(out, pickBoxStyle.Render("│")+boxFill(l, inner)+pickBoxStyle.Render("│"))
+	for i, l := range content[top : top+rows] {
+		rendered := l
+		if p.sel.active {
+			rendered = p.sel.renderLine(top+i, l, plain)
+		}
+		out = append(out, pickBoxStyle.Render("│")+boxFill(rendered, inner)+pickBoxStyle.Render("│"))
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
 	out = append(out, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))

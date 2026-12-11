@@ -176,7 +176,7 @@ func (m *Model) requestCodeActions() tea.Cmd {
 	}
 	specs := lsp.ServersForFile(m.buf.Path)
 	if len(specs) == 0 {
-		m.status = "no language server for this file"
+		m.noLSPForFile()
 		return nil
 	}
 

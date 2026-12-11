@@ -36,6 +36,7 @@ type hoverBox struct {
 	focused bool
 	top     int // first visible content row
 	total   int // content rows; set when a focused key is handled
+	sel     popupSelection
 }
 
 const (
@@ -75,17 +76,30 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 		return nil
 	}
 	top := max(0, min(h.top, len(content)-rows))
+	var plain [][]rune
+	if h.sel.active {
+		plain = stripPopupLines(content)
+	}
 	inner := 1
 	for _, l := range content {
 		inner = max(inner, ansi.StringWidth(l))
 	}
 	footer := ""
-	if len(content) > rows {
+	switch {
+	case h.sel.active:
+		footer = " ↑/↓/←/→ move · Shift/v select · Ctrl+C/y copy · Esc "
+		inner = max(inner, ansi.StringWidth(footer))
+	case len(content) > rows:
 		footer = fmt.Sprintf(" %d-%d of %d", top+1, top+rows, len(content))
 		if !h.focused {
 			footer += " · Ctrl+K i to scroll"
+		} else {
+			footer += " · Ctrl+C copy · v select"
 		}
 		footer += " "
+		inner = max(inner, ansi.StringWidth(footer))
+	case h.focused:
+		footer = " Ctrl+C/y copy · v/Shift select · Esc "
 		inner = max(inner, ansi.StringWidth(footer))
 	}
 	inner = max(1, min(inner, editorW-2))
@@ -93,8 +107,12 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 		return pickBoxStyle.Render(l + mid + r)
 	}
 	out := []string{border("┌", strings.Repeat("─", inner), "┐")}
-	for _, l := range content[top : top+rows] {
-		out = append(out, pickBoxStyle.Render("│")+boxFill(l, inner)+pickBoxStyle.Render("│"))
+	for i, l := range content[top : top+rows] {
+		rendered := l
+		if h.sel.active {
+			rendered = h.sel.renderLine(top+i, l, plain)
+		}
+		out = append(out, pickBoxStyle.Render("│")+boxFill(rendered, inner)+pickBoxStyle.Render("│"))
 	}
 	foot := ansi.Truncate(footer, inner, "")
 	out = append(out, border("└", foot+strings.Repeat("─", inner-ansi.StringWidth(foot)), "┘"))
@@ -155,13 +173,22 @@ func (m Model) overlayHover(lines []string, w int) []string {
 	return overlayBox(lines, box, w, bar, row, col)
 }
 
-// focusedHoverKey scrolls the focused box (or closes it).
-func (m *Model) focusedHoverKey(stroke string) {
+// focusedHoverKey handles scrolling, text selection, and clipboard copy inside
+// a focused hover box (or closes it).
+func (m *Model) focusedHoverKey(stroke, text string) tea.Cmd {
 	content, rows := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
 	m.hover.total = len(content)
+	plain := stripPopupLines(content)
+	if handled, copied := m.hover.sel.handleKey(stroke, text, plain, &m.hover.top, rows); handled {
+		if copied != "" {
+			return m.copyPopupText(copied)
+		}
+		return nil
+	}
 	if m.hover.key(stroke, rows) {
 		m.hover = nil
 	}
+	return nil
 }
 
 // globalKeys win over an armed chord (when not a leader key) and an open hover
@@ -182,7 +209,7 @@ func (m *Model) requestHover() tea.Cmd {
 	}
 	spec, ok := lsp.ForFile(m.buf.Path)
 	if !ok {
-		m.status = "no language server for this file"
+		m.noLSPForFile()
 		return nil
 	}
 	c := m.lsp.clients[spec.Name]

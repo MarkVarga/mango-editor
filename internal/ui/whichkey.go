@@ -45,6 +45,10 @@ var leaderCommands = []leaderCmd{
 		m.openFind(true)
 		return nil
 	}},
+	{key: "H", group: "Files & Search", label: "Git hunk diff / revert", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.openHunkDiff()
+		return nil
+	}},
 	{key: "g", group: "Files & Search", label: "Go to Line", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		m.openGoToLine()
@@ -151,6 +155,10 @@ var leaderCommands = []leaderCmd{
 		m.focus = focusEditor
 		return m.requestFormat()
 	}},
+	{key: "F", group: "Code / LSP", label: "Select formatter", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.openFormatPicker()
+		return nil
+	}},
 	{key: "e", group: "Code / LSP", label: "File errors (n/p)", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.enterDiagTransient()
 		return nil
@@ -161,6 +169,10 @@ var leaderCommands = []leaderCmd{
 	}},
 	{key: "R", group: "Code / LSP", label: "Restart LSPs", run: func(m *Model) tea.Cmd {
 		return m.restartLSPs()
+	}},
+	{key: "L", group: "Code / LSP", label: "Configure LSP", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.openLSPConfigModal()
+		return nil
 	}},
 
 	// Splits / Window

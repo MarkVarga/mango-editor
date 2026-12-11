@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/MarkVarga/mango-editor/internal/install"
@@ -167,6 +168,61 @@ func ellipsize(s string, width int) string {
 		return s
 	}
 	return runewidth.Truncate(s, width, "…")
+}
+
+// overlayInstallPrompt draws a compact non-blocking popup when the active
+// buffer's configured language server is not installed, so narrow screens
+// (e.g. tablets/phones) never truncate the install prompt.
+func (m Model) overlayInstallPrompt(lines []string, w int) []string {
+	if w < 22 || len(lines) < 7 {
+		return lines
+	}
+	// Don't compete with other popups/modals.
+	if m.lspCfg != nil || m.fmtPick != nil || m.tabPick != nil || m.projectPick != nil || m.themePick != nil ||
+		m.quick != nil || m.search != nil || m.diagList != nil || m.treeOp != nil ||
+		m.helpOpen || m.chordArmed || m.hunkPop != nil || m.hover != nil || m.diagPop != nil {
+		return lines
+	}
+	spec, ok := m.pendingInstall()
+	if !ok {
+		return lines
+	}
+	inner := max(20, min(58, w-2))
+	ext := strings.ToLower(filepath.Ext(m.buf.Path))
+	title := " Language Server Not Installed "
+	foot := " Ctrl+R install · Ctrl+K L configure · Esc dismiss "
+
+	msgLines := []string{
+		fmt.Sprintf(" %s is not installed for %s files.", spec.Name, ext),
+		"",
+		" " + wkKeyStyle.Render("Ctrl+R  ") + " Install " + spec.Name + " via Mason",
+		" " + wkKeyStyle.Render("Ctrl+K L") + " Configure or choose another LSP",
+		" " + wkKeyStyle.Render("Esc     ") + " Dismiss (continue without LSP)",
+	}
+
+	tTrunc := ansi.Truncate(title, inner, "")
+	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
+	for _, ml := range msgLines {
+		box = append(box, pickBoxStyle.Render("│")+boxFill(ansi.Truncate(ml, inner, "…"), inner)+pickBoxStyle.Render("│"))
+	}
+	fTrunc := ansi.Truncate(foot, inner, "")
+	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
+
+	bw := ansi.StringWidth(box[0])
+	col := max(0, (w-bw)/2)
+	startRow := max(0, len(lines)-len(box)-1)
+	out := append([]string(nil), lines...)
+	for i, bRow := range box {
+		r := startRow + i
+		if r < 0 || r >= len(out) {
+			continue
+		}
+		left := ansi.Truncate(out[r], col, "")
+		left += strings.Repeat(" ", max(0, col-ansi.StringWidth(left)))
+		right := ansi.TruncateLeft(out[r], col+bw, "")
+		out[r] = padRight(ansi.Truncate(left+bRow+right, w, ""), w)
+	}
+	return out
 }
 
 // shortenHome writes the home folder as ~ to save status-bar space.

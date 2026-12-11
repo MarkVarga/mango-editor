@@ -15,21 +15,44 @@ const (
 	stateFileName  = "state.json"
 )
 
+// LSPServerConfig describes a user-configured language server mapping for a
+// file extension (e.g. ".zig" -> zls, ".toml" -> taplo).
+type LSPServerConfig struct {
+	Name       string   `json:"name"`
+	Command    string   `json:"command"`
+	Args       []string `json:"args,omitempty"`
+	LanguageID string   `json:"languageId,omitempty"`
+	Mason      string   `json:"mason,omitempty"`
+}
+
+// FormatterConfig describes a user-configured formatter for a file extension.
+// Command == "lsp" selects the active language server's formatter; otherwise
+// Command + Args is executed as a stdin -> stdout CLI formatter (supporting
+// "{file}" placeholder substitution in Args).
+type FormatterConfig struct {
+	Name    string   `json:"name"`
+	Command string   `json:"command"`
+	Args    []string `json:"args,omitempty"`
+	Mason   string   `json:"mason,omitempty"`
+}
+
 // Config holds safe, validated user-configurable editor settings.
 // Every field is normalized/clamped on load so invalid or extreme values
 // (whether hand-edited or written by an AI agent) can never break the UI.
 type Config struct {
-	Theme               string            `json:"theme,omitempty"`
-	TabWidth            int               `json:"tabWidth"`
-	FormatOnSave        bool              `json:"formatOnSave"`
-	ShowFileTree        bool              `json:"showFileTree"`
-	FileTreeWidth       int               `json:"fileTreeWidth"`
-	ShowLineNumbers     bool              `json:"showLineNumbers"`
-	HighlightActiveLine bool              `json:"highlightActiveLine"`
-	ShowWelcomeLogo     bool              `json:"showWelcomeLogo"`
-	MouseEnabled        bool              `json:"mouseEnabled"`
-	ArkawMode           string            `json:"arkawMode,omitempty"`
-	CustomColors        map[string]string `json:"customColors,omitempty"`
+	Theme               string                     `json:"theme,omitempty"`
+	TabWidth            int                        `json:"tabWidth"`
+	FormatOnSave        bool                       `json:"formatOnSave"`
+	ShowFileTree        bool                       `json:"showFileTree"`
+	FileTreeWidth       int                        `json:"fileTreeWidth"`
+	ShowLineNumbers     bool                       `json:"showLineNumbers"`
+	HighlightActiveLine bool                       `json:"highlightActiveLine"`
+	ShowWelcomeLogo     bool                       `json:"showWelcomeLogo"`
+	MouseEnabled        bool                       `json:"mouseEnabled"`
+	ArkawMode           string                     `json:"arkawMode,omitempty"`
+	CustomColors        map[string]string          `json:"customColors,omitempty"`
+	CustomLSPs          map[string]LSPServerConfig `json:"customLSPs,omitempty"`
+	CustomFormatters    map[string]FormatterConfig `json:"customFormatters,omitempty"`
 }
 
 // Default returns the built-in default configuration.
@@ -173,6 +196,65 @@ func (c *Config) normalize() {
 			c.CustomColors = nil
 		} else {
 			c.CustomColors = clean
+		}
+	}
+	if len(c.CustomLSPs) > 0 {
+		clean := make(map[string]LSPServerConfig, len(c.CustomLSPs))
+		for ext, srv := range c.CustomLSPs {
+			ext = strings.ToLower(strings.TrimSpace(ext))
+			if ext == "" {
+				continue
+			}
+			if !strings.HasPrefix(ext, ".") {
+				ext = "." + ext
+			}
+			srv.Command = strings.TrimSpace(srv.Command)
+			if srv.Command == "" {
+				continue
+			}
+			srv.Name = strings.TrimSpace(srv.Name)
+			if srv.Name == "" {
+				srv.Name = filepath.Base(srv.Command)
+			}
+			srv.LanguageID = strings.TrimSpace(srv.LanguageID)
+			srv.Mason = strings.TrimSpace(srv.Mason)
+			clean[ext] = srv
+		}
+		if len(clean) == 0 {
+			c.CustomLSPs = nil
+		} else {
+			c.CustomLSPs = clean
+		}
+	}
+	if len(c.CustomFormatters) > 0 {
+		clean := make(map[string]FormatterConfig, len(c.CustomFormatters))
+		for ext, f := range c.CustomFormatters {
+			ext = strings.ToLower(strings.TrimSpace(ext))
+			if ext == "" {
+				continue
+			}
+			if !strings.HasPrefix(ext, ".") {
+				ext = "." + ext
+			}
+			f.Command = strings.TrimSpace(f.Command)
+			if f.Command == "" {
+				continue
+			}
+			f.Name = strings.TrimSpace(f.Name)
+			if f.Name == "" {
+				if strings.EqualFold(f.Command, "lsp") {
+					f.Name = "LSP"
+				} else {
+					f.Name = filepath.Base(f.Command)
+				}
+			}
+			f.Mason = strings.TrimSpace(f.Mason)
+			clean[ext] = f
+		}
+		if len(clean) == 0 {
+			c.CustomFormatters = nil
+		} else {
+			c.CustomFormatters = clean
 		}
 	}
 }

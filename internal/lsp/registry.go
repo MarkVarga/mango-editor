@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // ErrNotInstalled means the server's command was not found.
@@ -69,6 +70,100 @@ var byExt = map[string]struct {
 	".hpp":  {spec: clangd, lang: "cpp"},
 }
 
+// CatalogEntry describes an available language server in the configure/install
+// picker along with the file extensions it commonly handles.
+type CatalogEntry struct {
+	Spec       ServerSpec
+	Extensions []string
+	Summary    string
+}
+
+var (
+	customMu    sync.RWMutex
+	customByExt = map[string]ServerSpec{}
+)
+
+// SetCustomServers replaces all user-configured extension -> ServerSpec mappings.
+func SetCustomServers(m map[string]ServerSpec) {
+	customMu.Lock()
+	defer customMu.Unlock()
+	customByExt = make(map[string]ServerSpec, len(m))
+	for ext, spec := range m {
+		ext = normalizeExt(ext)
+		if ext == "" || strings.TrimSpace(spec.Command) == "" {
+			continue
+		}
+		if spec.Name == "" {
+			spec.Name = filepath.Base(spec.Command)
+		}
+		if spec.LanguageID == "" {
+			spec.LanguageID = strings.TrimPrefix(ext, ".")
+		}
+		spec.Args = append([]string(nil), spec.Args...)
+		customByExt[ext] = spec
+	}
+}
+
+// SetCustomServer registers or updates a single extension -> ServerSpec mapping.
+func SetCustomServer(ext string, spec ServerSpec) {
+	ext = normalizeExt(ext)
+	if ext == "" || strings.TrimSpace(spec.Command) == "" {
+		return
+	}
+	if spec.Name == "" {
+		spec.Name = filepath.Base(spec.Command)
+	}
+	if spec.LanguageID == "" {
+		spec.LanguageID = strings.TrimPrefix(ext, ".")
+	}
+	spec.Args = append([]string(nil), spec.Args...)
+	customMu.Lock()
+	customByExt[ext] = spec
+	customMu.Unlock()
+}
+
+func normalizeExt(ext string) string {
+	ext = strings.ToLower(strings.TrimSpace(ext))
+	if ext == "" {
+		return ""
+	}
+	if !strings.HasPrefix(ext, ".") {
+		ext = "." + ext
+	}
+	return ext
+}
+
+// ServerCatalog returns built-in and popular Mason-installable language servers
+// that users can bind to any file extension.
+func ServerCatalog() []CatalogEntry {
+	return []CatalogEntry{
+		{Spec: gopls, Extensions: []string{".go"}, Summary: "Go"},
+		{Spec: tsls, Extensions: []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}, Summary: "TypeScript / JavaScript"},
+		{Spec: pyright, Extensions: []string{".py", ".pyw"}, Summary: "Python"},
+		{Spec: rustAnalyzer, Extensions: []string{".rs"}, Summary: "Rust"},
+		{Spec: clangd, Extensions: []string{".c", ".h", ".cpp", ".cc", ".hpp"}, Summary: "C / C++"},
+		{Spec: luals, Extensions: []string{".lua"}, Summary: "Lua"},
+		{Spec: jsonls, Extensions: []string{".json", ".jsonc"}, Summary: "JSON"},
+		{Spec: cssls, Extensions: []string{".css", ".scss", ".less"}, Summary: "CSS / SCSS / Less"},
+		{Spec: htmlls, Extensions: []string{".html", ".htm"}, Summary: "HTML"},
+		{Spec: yamlls, Extensions: []string{".yaml", ".yml"}, Summary: "YAML"},
+		{Spec: bashls, Extensions: []string{".sh", ".bash", ".zsh"}, Summary: "Bash / Shell"},
+		{Spec: ServerSpec{Name: "taplo", Command: "taplo", Args: []string{"lsp", "stdio"}, LanguageID: "toml", Mason: "taplo", InstallHint: "cargo install taplo-cli --features lsp"}, Extensions: []string{".toml"}, Summary: "TOML"},
+		{Spec: ServerSpec{Name: "marksman", Command: "marksman", Args: []string{"server"}, LanguageID: "markdown", Mason: "marksman", InstallHint: "see github.com/artempyanykh/marksman"}, Extensions: []string{".md", ".markdown"}, Summary: "Markdown"},
+		{Spec: ServerSpec{Name: "zls", Command: "zls", LanguageID: "zig", Mason: "zls", InstallHint: "see github.com/zigtools/zls"}, Extensions: []string{".zig"}, Summary: "Zig"},
+		{Spec: ServerSpec{Name: "terraform-ls", Command: "terraform-ls", Args: []string{"serve"}, LanguageID: "terraform", Mason: "terraform-ls", InstallHint: "see github.com/hashicorp/terraform-ls"}, Extensions: []string{".tf", ".tfvars"}, Summary: "Terraform"},
+		{Spec: ServerSpec{Name: "docker-langserver", Command: "docker-langserver", Args: []string{"--stdio"}, LanguageID: "dockerfile", Mason: "dockerfile-language-server", InstallHint: "npm i -g dockerfile-language-server-nodejs"}, Extensions: []string{".dockerfile"}, Summary: "Dockerfile"},
+		{Spec: ServerSpec{Name: "kotlin-language-server", Command: "kotlin-language-server", LanguageID: "kotlin", Mason: "kotlin-language-server", InstallHint: "see github.com/fwcd/kotlin-language-server"}, Extensions: []string{".kt", ".kts"}, Summary: "Kotlin"},
+		{Spec: ServerSpec{Name: "jdtls", Command: "jdtls", LanguageID: "java", Mason: "jdtls", InstallHint: "see github.com/eclipse-jdtls/eclipse.jdt.ls"}, Extensions: []string{".java"}, Summary: "Java"},
+		{Spec: ServerSpec{Name: "ruby-lsp", Command: "ruby-lsp", LanguageID: "ruby", Mason: "ruby-lsp", InstallHint: "gem install ruby-lsp"}, Extensions: []string{".rb"}, Summary: "Ruby"},
+		{Spec: ServerSpec{Name: "intelephense", Command: "intelephense", Args: []string{"--stdio"}, LanguageID: "php", Mason: "intelephense", InstallHint: "npm i -g intelephense"}, Extensions: []string{".php"}, Summary: "PHP"},
+		{Spec: ServerSpec{Name: "svelteserver", Command: "svelteserver", Args: []string{"--stdio"}, LanguageID: "svelte", Mason: "svelte-language-server", InstallHint: "npm i -g svelte-language-server"}, Extensions: []string{".svelte"}, Summary: "Svelte"},
+		{Spec: ServerSpec{Name: "vue-language-server", Command: "vue-language-server", Args: []string{"--stdio"}, LanguageID: "vue", Mason: "vue-language-server", InstallHint: "npm i -g @vue/language-server"}, Extensions: []string{".vue"}, Summary: "Vue"},
+		{Spec: ServerSpec{Name: "sqls", Command: "sqls", LanguageID: "sql", Mason: "sqls", InstallHint: "go install github.com/sqls-server/sqls@latest"}, Extensions: []string{".sql"}, Summary: "SQL"},
+		{Spec: ServerSpec{Name: "graphql-lsp", Command: "graphql-lsp", Args: []string{"server", "-m", "stream"}, LanguageID: "graphql", Mason: "graphql-language-service-cli", InstallHint: "npm i -g graphql-language-service-cli"}, Extensions: []string{".graphql", ".gql"}, Summary: "GraphQL"},
+	}
+}
+
 // ForFile returns the primary server for path's extension, with LanguageID filled in.
 func ForFile(path string) (ServerSpec, bool) {
 	specs := ServersForFile(path)
@@ -80,8 +175,22 @@ func ForFile(path string) (ServerSpec, bool) {
 
 // ServersForFile returns all servers for path's extension (primary first, then
 // any auxiliary servers such as linters), each with LanguageID filled in.
+// User-configured mappings (SetCustomServer / SetCustomServers) take precedence.
 func ServersForFile(path string) []ServerSpec {
-	e, ok := byExt[strings.ToLower(filepath.Ext(path))]
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext != "" {
+		customMu.RLock()
+		spec, ok := customByExt[ext]
+		customMu.RUnlock()
+		if ok {
+			spec.Args = append([]string(nil), spec.Args...)
+			if spec.LanguageID == "" {
+				spec.LanguageID = strings.TrimPrefix(ext, ".")
+			}
+			return []ServerSpec{spec}
+		}
+	}
+	e, ok := byExt[ext]
 	if !ok {
 		return nil
 	}

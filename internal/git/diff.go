@@ -15,6 +15,101 @@ const (
 	LineDeleted
 )
 
+// LineHunk is one contiguous diff block between HEAD and the current buffer.
+// OldStart/OldLines are 0-based in HEAD; NewStart/NewLines are 0-based in the buffer.
+type LineHunk struct {
+	OldStart int
+	OldLines []string
+	NewStart int
+	NewLines []string
+}
+
+// AnchorLine returns the 0-based buffer line where h should be anchored.
+func (h LineHunk) AnchorLine(curLineCount int) int {
+	if curLineCount <= 0 {
+		return 0
+	}
+	if h.NewStart >= curLineCount {
+		return curLineCount - 1
+	}
+	if h.NewStart < 0 {
+		return 0
+	}
+	return h.NewStart
+}
+
+// ContainsLine reports whether 0-based buffer line falls on hunk h.
+func (h LineHunk) ContainsLine(line, curLineCount int) bool {
+	if len(h.NewLines) > 0 {
+		return line >= h.NewStart && line < h.NewStart+len(h.NewLines)
+	}
+	return line == h.AnchorLine(curLineCount)
+}
+
+// ComputeLineHunks computes ordered diff hunks comparing committed headLines
+// against current buffer curLines.
+func ComputeLineHunks(headLines, curLines []string) []LineHunk {
+	if len(headLines) == 0 && len(curLines) == 0 {
+		return nil
+	}
+	prefix := 0
+	for prefix < len(headLines) && prefix < len(curLines) && headLines[prefix] == curLines[prefix] {
+		prefix++
+	}
+	if prefix == len(headLines) && prefix == len(curLines) {
+		return nil
+	}
+	headEnd := len(headLines)
+	curEnd := len(curLines)
+	for headEnd > prefix && curEnd > prefix && headLines[headEnd-1] == curLines[curEnd-1] {
+		headEnd--
+		curEnd--
+	}
+
+	a := headLines[prefix:headEnd]
+	b := curLines[prefix:curEnd]
+
+	ops := myersDiff(a, b)
+	if ops == nil {
+		return []LineHunk{{
+			OldStart: prefix,
+			OldLines: append([]string(nil), a...),
+			NewStart: prefix,
+			NewLines: append([]string(nil), b...),
+		}}
+	}
+
+	var hunks []LineHunk
+	oldIdx, newIdx := prefix, prefix
+	for i := 0; i < len(ops); {
+		if ops[i] == opEqual {
+			oldIdx++
+			newIdx++
+			i++
+			continue
+		}
+		hOldStart, hNewStart := oldIdx, newIdx
+		var oldL, newL []string
+		for i < len(ops) && ops[i] != opEqual {
+			if ops[i] == opDelete {
+				oldL = append(oldL, headLines[oldIdx])
+				oldIdx++
+			} else {
+				newL = append(newL, curLines[newIdx])
+				newIdx++
+			}
+			i++
+		}
+		hunks = append(hunks, LineHunk{
+			OldStart: hOldStart,
+			OldLines: oldL,
+			NewStart: hNewStart,
+			NewLines: newL,
+		})
+	}
+	return hunks
+}
+
 // HeadFile returns the committed contents of relPath at HEAD.
 // If the file is not tracked in HEAD (e.g. untracked, newly added, or empty repo),
 // it returns ("", false, nil).

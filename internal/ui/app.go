@@ -97,12 +97,15 @@ type Model struct {
 	lastSearchCase  bool
 	diagMode        bool              // Ctrl+K e Spacemacs-style File Errors transient state
 	diagPop         *diagPopup        // hover-style diagnostic detail popup
+	hunkPop         *hunkPopup        // Ctrl+K H inline/anchored git hunk diff & revert popup
 	diagList        *diagPalette      // Ctrl+K E project-wide diagnostics modal with preview
 	treeOp          *treeOpModal      // file tree create/rename/delete modal
 	treeHelp        bool              // ? file tree shortcuts Which-Key popup
 	themePick       *themePicker      // Ctrl+K t theme selector modal
-	tabPick         *tabPicker        // Ctrl+K Tab open tabs switcher modal
-	projectPick     *projectPicker    // Ctrl+K P in-app project switcher modal
+	tabPick         *tabPicker         // Ctrl+K Tab open tabs switcher modal
+	lspCfg          *lspConfigModal    // Ctrl+K L / no-LSP configure or install server modal
+	fmtPick         *formatPickerModal // Ctrl+K F select formatter for filetype modal
+	projectPick     *projectPicker     // Ctrl+K P in-app project switcher modal
 	jump            *jumpSession      // Ctrl+K j Jump/Select word mode
 	smartSel        *smartSelectState // Ctrl+K S Smart Expand/Shrink Selection transient state
 	smartSelSeq     int               // monotonic counter to drop stale selectionRange replies
@@ -132,6 +135,7 @@ func NewModel(root string) (Model, error) {
 		return Model{}, err
 	}
 	cfg, _ := config.Load()
+	loadCustomLSPs(cfg)
 	p, _ := theme.ByName(cfg.Theme)
 	applyTheme(p.WithOverrides(cfg.CustomColors))
 	initFocus := focusTree
@@ -182,12 +186,25 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.status = "restarting language servers..."
 					}
 				}
+			case serverInstalledMsg:
+				if lm.err != nil && (strings.HasPrefix(m.status, "installing ") || strings.HasPrefix(m.status, "configured ")) {
+					m.status = ""
+				}
 			case serverStartedMsg:
-				if lm.gen == m.lsp.gen && (strings.HasPrefix(m.status, "restarting ") || strings.HasPrefix(m.status, "stopping ")) {
-					if lm.err == nil {
-						m.status = lm.name + " restarted"
-					} else {
-						m.status = ""
+				if lm.gen == m.lsp.gen {
+					switch {
+					case strings.HasPrefix(m.status, "restarting ") || strings.HasPrefix(m.status, "stopping "):
+						if lm.err == nil {
+							m.status = lm.name + " restarted"
+						} else {
+							m.status = ""
+						}
+					case strings.HasPrefix(m.status, "installing ") || strings.HasPrefix(m.status, "configured "):
+						if lm.err == nil {
+							m.status = lm.name + " ready"
+						} else {
+							m.status = ""
+						}
 					}
 				}
 			}
@@ -280,6 +297,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyCodeActionDone(msg)
 	case formatMsg:
 		return m, m.applyFormat(msg)
+	case formatterInstalledMsg:
+		if msg.err != nil {
+			m.status = msg.fc.Name + " install failed: " + msg.err.Error()
+			return m, nil
+		}
+		m.status = msg.fc.Name + " installed"
+		return m, m.requestFormatInternal(false)
 	case smartSelectMsg:
 		m.handleSmartSelectMsg(msg)
 		return m, nil
@@ -361,6 +385,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.tabPick != nil {
 			m.tabPick = nil
+			return m, nil
+		}
+		if m.lspCfg != nil {
+			m.handleLSPConfigKey("", msg.Content)
+			return m, nil
+		}
+		if m.fmtPick != nil {
+			m.handleFormatPickerKey("", msg.Content)
 			return m, nil
 		}
 		if m.jump != nil {
@@ -667,6 +699,7 @@ func (m Model) render() string {
 	editorLines = m.overlayPick(editorLines, totalW)
 	editorLines = m.overlayHover(editorLines, totalW)
 	editorLines = m.overlayDiagPopup(editorLines, totalW)
+	editorLines = m.overlayHunkPopup(editorLines, totalW)
 	editorLines = m.overlaySignature(editorLines, totalW)
 	editorLines = m.overlayCompletion(editorLines, totalW)
 	editorLines = m.overlayActions(editorLines, totalW)
@@ -678,6 +711,9 @@ func (m Model) render() string {
 	editorLines = m.overlayTreeOp(editorLines, totalW)
 	editorLines = m.overlayThemePicker(editorLines, totalW)
 	editorLines = m.overlayTabPicker(editorLines, totalW)
+	editorLines = m.overlayLSPConfig(editorLines, totalW)
+	editorLines = m.overlayFormatPicker(editorLines, totalW)
+	editorLines = m.overlayInstallPrompt(editorLines, totalW)
 	editorLines = m.overlayProjectPicker(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)

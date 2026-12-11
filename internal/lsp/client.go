@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -76,10 +78,77 @@ func LogPath(name string) string {
 	return filepath.Join(os.TempDir(), "mango-lsp-"+name+".log")
 }
 
+// ResolveShebangCommand handles script-based executables (e.g. npm/pypi
+// packages with `#!/usr/bin/env node` or `#!/usr/bin/env python3`) on Unix
+// environments like Termux where /usr/bin/env or /bin/sh does not exist at the
+// hardcoded shebang path.
+func ResolveShebangCommand(exe string, args []string) (string, []string) {
+	if runtime.GOOS == "windows" {
+		return exe, args
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		return exe, args
+	}
+	var buf [256]byte
+	n, _ := f.Read(buf[:])
+	f.Close()
+	if n < 3 || buf[0] != '#' || buf[1] != '!' {
+		return exe, args
+	}
+	line := string(buf[2:n])
+	if idx := strings.IndexByte(line, '\n'); idx >= 0 {
+		line = line[:idx]
+	}
+	line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return exe, args
+	}
+	interp := fields[0]
+	interpArgs := fields[1:]
+	if _, err := os.Stat(interp); err == nil {
+		return exe, args // interpreter exists at its shebang path
+	}
+	if filepath.Base(interp) == "env" {
+		// Resolve the target tool directly if possible (e.g. "node").
+		idx := 0
+		if idx < len(interpArgs) && interpArgs[idx] == "-S" {
+			idx++
+		}
+		if idx < len(interpArgs) {
+			if resolved, err := exec.LookPath(interpArgs[idx]); err == nil {
+				out := make([]string, 0, len(interpArgs)-idx-1+1+len(args))
+				out = append(out, interpArgs[idx+1:]...)
+				out = append(out, exe)
+				out = append(out, args...)
+				return resolved, out
+			}
+		}
+		if envPath, err := exec.LookPath("env"); err == nil {
+			out := make([]string, 0, len(interpArgs)+1+len(args))
+			out = append(out, interpArgs...)
+			out = append(out, exe)
+			out = append(out, args...)
+			return envPath, out
+		}
+		return exe, args
+	}
+	if resolved, err := exec.LookPath(filepath.Base(interp)); err == nil {
+		out := make([]string, 0, len(interpArgs)+1+len(args))
+		out = append(out, interpArgs...)
+		out = append(out, exe)
+		out = append(out, args...)
+		return resolved, out
+	}
+	return exe, args
+}
+
 // Start launches exe, performs the initialize handshake and returns a ready client.
 func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*Client, error) {
 	root := Canonical(rootDir)
-	cmd := exec.Command(exe, spec.Args...)
+	runExe, runArgs := ResolveShebangCommand(exe, spec.Args)
+	cmd := exec.Command(runExe, runArgs...)
 	proc.Configure(cmd) // killing a .cmd shim server must stop its node.exe as well
 	cmd.Dir = root
 	logFile, err := os.Create(LogPath(spec.Name))

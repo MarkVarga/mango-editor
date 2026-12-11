@@ -248,7 +248,11 @@ func (m *Model) requestCompletion(manual bool, trig lsp.CompletionTrigger) tea.C
 					m.endCompletion()
 				}
 			}
-			m.status = why
+			if why == "no language server for this file" {
+				m.noLSPForFile()
+			} else {
+				m.status = why
+			}
 		}
 		return nil
 	}

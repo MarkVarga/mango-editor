@@ -263,7 +263,7 @@ func (m *Model) startRename() tea.Cmd {
 	}
 	spec, ok := lsp.ForFile(m.buf.Path)
 	if !ok {
-		m.status = "no language server for this file"
+		m.noLSPForFile()
 		return nil
 	}
 	c := m.lsp.clients[spec.Name]
@@ -355,7 +355,7 @@ func (m *Model) submitRename() tea.Cmd {
 	}
 	spec, ok := lsp.ForFile(m.buf.Path)
 	if !ok {
-		m.status = "no language server for this file"
+		m.noLSPForFile()
 		return nil
 	}
 	c := m.lsp.clients[spec.Name]
