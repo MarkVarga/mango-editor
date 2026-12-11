@@ -269,14 +269,15 @@ func TestCompletionFallbackBindings(t *testing.T) {
 			t.Fatalf("expected alt+space to keep completion open")
 		}
 	})
-	t.Run("ctrl+k space triggers completion", func(t *testing.T) {
+	t.Run("ctrl+k l space triggers completion", func(t *testing.T) {
 		m, dir := newTestModel(t, map[string]string{"a.go": "package a\nfunc f() {\n\tiferr\n}\n"})
 		m = openFile(t, m, dir, "a.go")
 		m.cur = buffer.Pos{Line: 2, Col: 6}
 		m = update(t, m, key("ctrl+k"))
+		m = update(t, m, runes("l"))
 		m = update(t, m, key("space"))
 		if m.comp == nil || !m.comp.manual {
-			t.Fatalf("expected manual completion via Ctrl+K Space, got comp=%+v status=%q", m.comp, m.status)
+			t.Fatalf("expected manual completion via Ctrl+K l Space, got comp=%+v status=%q", m.comp, m.status)
 		}
 	})
 }

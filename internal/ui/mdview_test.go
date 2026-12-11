@@ -21,8 +21,8 @@ func TestMarkdownPreviewToggleRenderScrollAndExit(t *testing.T) {
 	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
 	m = openFile(t, m, dir, "README.md")
 
-	// Toggle Markdown Preview via Ctrl+K M.
-	m = press(t, m, "ctrl+k", "M")
+	// Toggle Markdown Preview via Ctrl+K v m.
+	m = press(t, m, "ctrl+k", "v", "m")
 	if !m.tab.mdPreview {
 		t.Fatal("expected mdPreview active after Ctrl+K M")
 	}

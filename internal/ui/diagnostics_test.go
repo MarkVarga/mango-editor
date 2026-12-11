@@ -93,9 +93,8 @@ func TestProjectDiagnosticsPalettePreviewAndJump(t *testing.T) {
 		{Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 13}, End: lsp.Position{Line: 1, Character: 21}}, Severity: lsp.SeverityError, Message: "too many return values"},
 	}
 
-	// Open Project Diagnostics via Ctrl+K E (Shift+E).
-	m = press(t, m, "ctrl+k")
-	m = update(t, m, tea.KeyPressMsg{Code: 'E', Text: "E", Mod: tea.ModShift})
+	// Open Project Diagnostics via Ctrl+K l e.
+	m = press(t, m, "ctrl+k", "l", "e")
 	if m.diagList == nil || len(m.diagList.items) != 3 {
 		t.Fatalf("expected 3 items in project diagnostics, got %+v", m.diagList)
 	}

@@ -41,11 +41,12 @@ func TestArkawCycleAndWorkspaceBadge(t *testing.T) {
 		m = next.(Model)
 	}
 
-	// Cycle via Ctrl+K W -> ON -> badge appears.
+	// Cycle via Ctrl+K v w -> ON -> badge appears.
 	send(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	send(tea.KeyPressMsg{Code: 'W', Text: "W"})
+	send(tea.KeyPressMsg{Code: 'v', Text: "v"})
+	send(tea.KeyPressMsg{Code: 'w', Text: "w"})
 	if !m.arkaw.Holding() {
-		t.Fatal("expected ARKAW to be holding after Ctrl+K W (auto -> on)")
+		t.Fatal("expected ARKAW to be holding after Ctrl+K v w (auto -> on)")
 	}
 	bar = m.renderWorkspaceBar()
 	if !strings.Contains(bar, "ARKAW") {
@@ -54,9 +55,10 @@ func TestArkawCycleAndWorkspaceBadge(t *testing.T) {
 
 	// Cycle again -> OFF -> badge disappears.
 	send(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	send(tea.KeyPressMsg{Code: 'W', Text: "W"})
+	send(tea.KeyPressMsg{Code: 'v', Text: "v"})
+	send(tea.KeyPressMsg{Code: 'w', Text: "w"})
 	if m.arkaw.Holding() {
-		t.Fatal("expected ARKAW to release after second Ctrl+K W (on -> off)")
+		t.Fatal("expected ARKAW to release after second Ctrl+K v w (on -> off)")
 	}
 	bar = m.renderWorkspaceBar()
 	if strings.Contains(bar, "ARKAW") {

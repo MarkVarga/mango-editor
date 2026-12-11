@@ -59,8 +59,8 @@ func TestLSPConfigPersistsAndStartsCustomServer(t *testing.T) {
 	t.Cleanup(m.lsp.shutdownAll)
 
 	m = openFile(t, m, dir, "hello.custom")
-	// Open via Ctrl+K L.
-	m = press(t, m, "ctrl+k", "L")
+	// Open via Ctrl+K l c.
+	m = press(t, m, "ctrl+k", "l", "c")
 	if m.lspCfg == nil {
 		t.Fatal("expected Ctrl+K L to open LSP config modal")
 	}
@@ -103,7 +103,7 @@ func TestMissingServerShowsInstallPopupOnNarrowScreen(t *testing.T) {
 	// Narrow tablet-width terminal (64 cols).
 	m = update(t, m, tea.WindowSizeMsg{Width: 64, Height: 24})
 	v := viewText(m)
-	if !strings.Contains(v, "Language Server Not Installed") || !strings.Contains(v, "pyright") || !strings.Contains(v, "Ctrl+K L") {
+	if !strings.Contains(v, "Language Server Not Installed") || !strings.Contains(v, "pyright") || !strings.Contains(v, "Ctrl+K l c") {
 		t.Fatalf("narrow-screen install popup missing expected content:\n%s", v)
 	}
 }

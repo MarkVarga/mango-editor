@@ -40,8 +40,10 @@ func TestSmartSelectStructuralExpandShrinkAndEscRestore(t *testing.T) {
 	col := strings.Index(string(m.buf.Line(3)), "world") + 2
 	m.cur = buffer.Pos{Line: 3, Col: col}
 
-	// Trigger Ctrl+K S -> enters transient mode and selects "world".
+	// Trigger Ctrl+K l S -> enters transient mode and selects "world".
 	next, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
 	m = next.(Model)
 	next, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 	m = next.(Model)

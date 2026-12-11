@@ -3,12 +3,14 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/MarkVarga/mango-editor/internal/arkaw"
 	"github.com/MarkVarga/mango-editor/internal/buffer"
@@ -719,6 +721,7 @@ func (m Model) render() string {
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)
 	editorLines = m.overlayWhichKey(editorLines, totalW)
+	editorLines = m.overlayConfirmPrompt(editorLines, totalW)
 	editorLines = m.overlayHelp(editorLines, totalW)
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
 		editorLines[i] = padRight(l, totalW)
@@ -734,6 +737,87 @@ func (m Model) render() string {
 	}
 	sb.WriteString(m.renderStatus())
 	return sb.String()
+}
+
+// overlayConfirmPrompt draws a centered confirmation popup when quitting,
+// closing a dirty tab, or saving over an externally modified file, so narrow
+// screens never truncate the warning.
+func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
+	if (!m.quitArmed && !m.closeArmed && !m.overwriteArmed) || w < 22 || len(lines) < 7 {
+		return lines
+	}
+	var title, foot string
+	var msgLines []string
+	switch {
+	case m.quitArmed:
+		n := m.dirtyCount()
+		noun := "file has"
+		if n != 1 {
+			noun = "files have"
+		}
+		title = " Unsaved Changes "
+		foot = " Ctrl+Q quit · Ctrl+S save · Esc cancel "
+		msgLines = []string{
+			fmt.Sprintf(" %d %s unsaved changes.", n, noun),
+			"",
+			" " + wkKeyStyle.Render("Ctrl+Q") + "  Quit without saving",
+			" " + wkKeyStyle.Render("Ctrl+S") + "  Save current file",
+			" " + wkKeyStyle.Render("Esc   ") + "  Cancel and stay in editor",
+		}
+	case m.closeArmed:
+		name := "file"
+		if m.buf != nil {
+			name = filepath.Base(m.buf.Path)
+		}
+		title = " Close Unsaved File "
+		foot = " Ctrl+S save & close · Ctrl+W discard · Esc cancel "
+		msgLines = []string{
+			fmt.Sprintf(" %s has unsaved changes.", name),
+			"",
+			" " + wkKeyStyle.Render("Ctrl+S") + "  Save and close tab",
+			" " + wkKeyStyle.Render("Ctrl+W") + "  Discard changes and close",
+			" " + wkKeyStyle.Render("Esc   ") + "  Cancel",
+		}
+	case m.overwriteArmed:
+		name := "file"
+		if m.buf != nil {
+			name = filepath.Base(m.buf.Path)
+		}
+		title = " File Modified on Disk "
+		foot = " Ctrl+S overwrite · Ctrl+R reload · Esc cancel "
+		msgLines = []string{
+			fmt.Sprintf(" %s changed on disk since last load.", name),
+			"",
+			" " + wkKeyStyle.Render("Ctrl+S") + "  Overwrite disk with buffer",
+			" " + wkKeyStyle.Render("Ctrl+R") + "  Reload from disk (discard edits)",
+			" " + wkKeyStyle.Render("Esc   ") + "  Cancel",
+		}
+	}
+
+	inner := max(20, min(56, w-2))
+	tTrunc := ansi.Truncate(title, inner, "")
+	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
+	for _, ml := range msgLines {
+		box = append(box, pickBoxStyle.Render("│")+boxFill(ansi.Truncate(ml, inner, "…"), inner)+pickBoxStyle.Render("│"))
+	}
+	fTrunc := ansi.Truncate(foot, inner, "")
+	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
+
+	bw := ansi.StringWidth(box[0])
+	col := max(0, (w-bw)/2)
+	startRow := max(0, (len(lines)-len(box))/2)
+	out := append([]string(nil), lines...)
+	for i, bRow := range box {
+		r := startRow + i
+		if r < 0 || r >= len(out) {
+			continue
+		}
+		left := ansi.Truncate(out[r], col, "")
+		left += strings.Repeat(" ", max(0, col-ansi.StringWidth(left)))
+		right := ansi.TruncateLeft(out[r], col+bw, "")
+		out[r] = padRight(ansi.Truncate(left+bRow+right, w, ""), w)
+	}
+	return out
 }
 
 // padRight pads or truncates s (which may contain ANSI codes) to w cells.

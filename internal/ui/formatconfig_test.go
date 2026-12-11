@@ -18,7 +18,7 @@ func TestFormatPickerRecommendedAndCustomPersistence(t *testing.T) {
 	m = openFile(t, m, dir, "app.py")
 
 	// Open formatter picker via Ctrl+K F.
-	m = press(t, m, "ctrl+k", "F")
+	m = press(t, m, "ctrl+k", "l", "f")
 	if m.fmtPick == nil {
 		t.Fatal("expected Ctrl+K F to open formatter picker")
 	}
@@ -51,7 +51,7 @@ func TestExternalFormatterRunsPersistsAndUndoes(t *testing.T) {
 	m = openFile(t, m, dir, "main.go")
 
 	// Select gofmt via Ctrl+K F -> Enter (gofmt is recommended first for .go).
-	m = press(t, m, "ctrl+k", "F")
+	m = press(t, m, "ctrl+k", "l", "f")
 	if m.fmtPick == nil || m.fmtPick.shown[0].cfg.Command != "gofmt" {
 		t.Fatalf("expected gofmt first for .go, got %+v", m.fmtPick)
 	}
@@ -86,7 +86,7 @@ func TestExternalFormatterRunsPersistsAndUndoes(t *testing.T) {
 	}
 
 	// Selecting "LSP (default)" clears the custom formatter from config.json.
-	m = press(t, m, "ctrl+k", "F")
+	m = press(t, m, "ctrl+k", "l", "f")
 	m = typeText(t, m, "LSP")
 	m = press(t, m, "enter")
 	saved, err = config.LoadFrom(cfgDir)
@@ -112,7 +112,7 @@ func TestFormatterAutoInstallsViaMasonAndFormats(t *testing.T) {
 	m = openFile(t, m, dir, "app.py")
 
 	// Open Ctrl+K F on .py: ruff should show [install] badge when not on PATH.
-	m = press(t, m, "ctrl+k", "F")
+	m = press(t, m, "ctrl+k", "l", "f")
 	if m.fmtPick == nil || m.fmtPick.shown[0].cfg.Mason != "ruff" {
 		t.Fatalf("expected ruff with Mason recipe first, got %+v", m.fmtPick)
 	}

@@ -16,7 +16,7 @@ func TestComputeHunksAndEditorRevert(t *testing.T) {
 	m = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 28})
 	m = openFile(t, m, dir, "a.go")
 
-	m = press(t, m, "ctrl+k", "H")
+	m = press(t, m, "ctrl+k", "v", "h")
 	if m.hunkPop != nil || m.status != "no git diff for this file" {
 		t.Fatalf("untracked: pop=%v status=%q", m.hunkPop, m.status)
 	}
@@ -27,7 +27,7 @@ func TestComputeHunksAndEditorRevert(t *testing.T) {
 		tracked:   true,
 		headLines: []string{"line1", "line2", "line3", "line4", "line5"},
 	})
-	m = press(t, m, "ctrl+k", "H")
+	m = press(t, m, "ctrl+k", "v", "h")
 	if m.hunkPop != nil || m.status != "no changes from HEAD" {
 		t.Fatalf("clean: pop=%v status=%q", m.hunkPop, m.status)
 	}
@@ -40,7 +40,7 @@ func TestComputeHunksAndEditorRevert(t *testing.T) {
 
 	// Open hunk diff popup with Ctrl+K H.
 	m.cur = buffer.Pos{Line: 1, Col: 0}
-	m = press(t, m, "ctrl+k", "H")
+	m = press(t, m, "ctrl+k", "v", "h")
 	if m.hunkPop == nil || len(m.hunkPop.hunks) != 2 {
 		t.Fatalf("expected 2 hunks, got pop=%+v", m.hunkPop)
 	}
@@ -98,7 +98,7 @@ func TestRevertPureDeletionHunk(t *testing.T) {
 		t.Fatalf("unexpected hunks: %+v", hunks)
 	}
 
-	m = press(t, m, "ctrl+k", "H")
+	m = press(t, m, "ctrl+k", "v", "h")
 	if m.hunkPop == nil {
 		t.Fatal("expected hunk popup open")
 	}

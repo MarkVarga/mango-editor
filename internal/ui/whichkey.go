@@ -18,7 +18,6 @@ type leaderCmd struct {
 	group     string // display group in Which-Key
 	label     string // short description
 	needsFile bool   // requires an open buffer in the editor
-	hidden    bool   // still dispatched as a direct alias, but omitted from root Which-Key popup
 	run       func(m *Model) tea.Cmd
 }
 
@@ -51,14 +50,6 @@ var leaderCommands = []leaderCmd{
 		m.openFind(true)
 		return nil
 	}},
-	{key: "H", group: "Files & Search", label: "Git hunk diff / revert", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.openHunkDiff()
-		return nil
-	}},
-	{key: "M", group: "Files & Search", label: "Markdown preview", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.toggleMarkdownPreview()
-		return nil
-	}},
 	{key: "g", group: "Files & Search", label: "Go to Line", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		m.openGoToLine()
@@ -88,14 +79,6 @@ var leaderCommands = []leaderCmd{
 		m.scrollToCursor()
 		return nil
 	}},
-	{key: "B", group: "Files & Search", label: "Show/Hide file tree", hidden: true, run: func(m *Model) tea.Cmd {
-		m.treeVisible = !m.treeVisible
-		if !m.treeVisible && m.focus == focusTree {
-			m.focus = focusEditor
-		}
-		m.scrollToCursor()
-		return nil
-	}},
 	{key: "tab", group: "Files & Search", label: "Open tabs list", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.openTabPicker()
 		return nil
@@ -108,19 +91,15 @@ var leaderCommands = []leaderCmd{
 		}
 		return m.closeTab(m.active)
 	}},
-	{key: "]", group: "Files & Search", label: "Next tab", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.nextTab(1)
-		return nil
-	}},
-	{key: "[", group: "Files & Search", label: "Previous tab", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.nextTab(-1)
-		return nil
-	}},
 
 	// Code / LSP (daily drivers shown flat; admin/rare commands live under Ctrl+K l)
-	{key: "space", group: "Code / LSP", label: "Completion", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
+	{key: "d", group: "Code / LSP", label: "Go to Definition", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
-		return m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
+		return m.gotoDefinition()
+	}},
+	{key: "r", group: "Code / LSP", label: "Find References", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.focus = focusEditor
+		return m.findReferences()
 	}},
 	{key: "i", group: "Code / LSP", label: "Hover info (2× focus)", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
@@ -131,31 +110,13 @@ var leaderCommands = []leaderCmd{
 		}
 		return m.requestHover()
 	}},
-	{key: "d", group: "Code / LSP", label: "Go to Definition", needsFile: true, run: func(m *Model) tea.Cmd {
-		m.focus = focusEditor
-		return m.gotoDefinition()
-	}},
-	{key: "r", group: "Code / LSP", label: "Find References", needsFile: true, run: func(m *Model) tea.Cmd {
-		m.focus = focusEditor
-		return m.findReferences()
-	}},
-	{key: "n", group: "Code / LSP", label: "Rename Symbol", needsFile: true, run: func(m *Model) tea.Cmd {
-		m.focus = focusEditor
-		return m.startRename()
-	}},
 	{key: "a", group: "Code / LSP", label: "Code Actions", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		return m.requestCodeActions()
 	}},
-	{key: "s", group: "Code / LSP", label: "Signature Help", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
+	{key: "n", group: "Code / LSP", label: "Rename Symbol", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
-		return m.requestSignatureHelp(true, lsp.SignatureHelpContext{
-			TriggerKind: lsp.SigTriggerInvoked,
-			IsRetrigger: m.sig != nil,
-		})
-	}},
-	{key: "S", group: "Code / LSP", label: "Smart select (←/→)", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		return m.startSmartSelect()
+		return m.startRename()
 	}},
 	{key: "c", group: "Code / LSP", label: "Toggle line comment", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
@@ -165,47 +126,14 @@ var leaderCommands = []leaderCmd{
 		m.focus = focusEditor
 		return m.requestFormat()
 	}},
-	{key: "F", group: "Code / LSP", label: "Select formatter", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.openFormatPicker()
-		return nil
-	}},
 	{key: "e", group: "Code / LSP", label: "File errors (n/p)", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.enterDiagTransient()
-		return nil
-	}},
-	{key: "E", group: "Code / LSP", label: "Project diagnostics", hidden: true, run: func(m *Model) tea.Cmd {
-		m.openDiagPalette()
-		return nil
-	}},
-	{key: "R", group: "Code / LSP", label: "Restart LSPs", hidden: true, run: func(m *Model) tea.Cmd {
-		return m.restartLSPs()
-	}},
-	{key: "L", group: "Code / LSP", label: "Configure LSP", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.openLSPConfigModal()
-		return nil
-	}},
-
-	// Splits / Window (direct aliases kept; grouped visually under Ctrl+K V)
-	{key: "v", group: "Splits", label: "Split vertical", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.splitOpen(splitVertical)
-		return nil
-	}},
-	{key: "-", group: "Splits", label: "Split horizontal", needsFile: true, hidden: true, run: func(m *Model) tea.Cmd {
-		m.splitOpen(splitHorizontal)
-		return nil
-	}},
-	{key: "o", group: "Splits", label: "Switch pane (or ←/→/↑/↓)", hidden: true, run: func(m *Model) tea.Cmd {
-		m.switchSplitPane()
-		return nil
-	}},
-	{key: "x", group: "Splits", label: "Close split pane", hidden: true, run: func(m *Model) tea.Cmd {
-		m.closeSplitPane()
 		return nil
 	}},
 
 	// Sub-menus & Workspace
 	{key: "l", group: "Menus & Workspace", label: "+LSP & Tools"},
-	{key: "V", group: "Menus & Workspace", label: "+View & Splits"},
+	{key: "v", group: "Menus & Workspace", label: "+View & Splits"},
 	{key: "G", group: "Menus & Workspace", label: "Git workspace (Magit)", run: func(m *Model) tea.Cmd {
 		return m.switchWorkspace(wsGit)
 	}},
@@ -214,10 +142,6 @@ var leaderCommands = []leaderCmd{
 	}},
 	{key: "P", group: "Menus & Workspace", label: "Switch project", run: func(m *Model) tea.Cmd {
 		m.openProjectPicker()
-		return nil
-	}},
-	{key: "W", group: "Menus & Workspace", label: "ARKAW keep-awake mode", hidden: true, run: func(m *Model) tea.Cmd {
-		m.cycleArkawMode()
 		return nil
 	}},
 	{key: "t", group: "Menus & Workspace", label: "Select theme", run: func(m *Model) tea.Cmd {
@@ -231,7 +155,7 @@ var leaderCommands = []leaderCmd{
 	}},
 }
 
-var leaderSubmenuOrder = []string{"l", "V"}
+var leaderSubmenuOrder = []string{"l", "v"}
 
 var leaderSubmenus = map[string]leaderSubmenu{
 	"l": {
@@ -268,7 +192,7 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			}},
 		},
 	},
-	"V": {
+	"v": {
 		title: "View & Splits",
 		cmds: []leaderCmd{
 			{key: "v", label: "Split vertical", needsFile: true, run: func(m *Model) tea.Cmd {
@@ -590,15 +514,12 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 	}
 
 	title := " Ctrl+K — Which-Key "
-	foot := " Press a key · Esc cancel "
+	foot := " Press a key · ←/→/↑/↓ switch pane · Esc cancel "
 
-	// Group visible commands in declaration order (hidden direct aliases stay out of the popup).
+	// Group visible commands in declaration order.
 	var groups []string
 	byGroup := map[string][]leaderCmd{}
 	for _, lc := range leaderCommands {
-		if lc.hidden {
-			continue
-		}
 		if _, seen := byGroup[lc.group]; !seen {
 			groups = append(groups, lc.group)
 		}
@@ -812,12 +733,13 @@ func helpModalLines() []string {
 		{"Ctrl+Z / Ctrl+Y", "Undo / Redo (or Ctrl+Shift+Z)"},
 		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
 		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
-		{"Ctrl/Alt+Space", "Completion (or Ctrl+K Space)"},
+		{"Ctrl/Alt+Space", "Completion (or Ctrl+K l Space)"},
 		{"Ctrl+(Shift+)Enter", "Insert line below / above"},
 		{"Alt+↑ / Alt+↓", "Move line(s) up / down"},
 		{"Tab / Shift+Tab", "Indent / Dedent"},
 		{"Ctrl+PgUp / PgDn", "Previous / Next tab (or Ctrl+Tab)"},
 		{"Alt+← / Alt+→", "Navigate back / forward"},
+		{"Ctrl+K ←/→/↑/↓", "Switch split pane directionally"},
 		{"Ctrl+K", "Open Which-Key leader menu"},
 	}
 	for _, d := range direct {
@@ -839,7 +761,7 @@ func helpModalLines() []string {
 	body = append(body, "")
 	body = append(body, " "+wkGroupStyle.Render("Leader Commands (Ctrl+K …)"))
 	for _, lc := range leaderCommands {
-		if lc.hidden || lc.run == nil {
+		if lc.run == nil {
 			continue
 		}
 		kl := lc.key

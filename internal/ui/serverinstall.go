@@ -190,14 +190,14 @@ func (m Model) overlayInstallPrompt(lines []string, w int) []string {
 	inner := max(20, min(58, w-2))
 	ext := strings.ToLower(filepath.Ext(m.buf.Path))
 	title := " Language Server Not Installed "
-	foot := " Ctrl+R install · Ctrl+K L configure · Esc dismiss "
+	foot := " Ctrl+R install · Ctrl+K l c configure · Esc dismiss "
 
 	msgLines := []string{
 		fmt.Sprintf(" %s is not installed for %s files.", spec.Name, ext),
 		"",
-		" " + wkKeyStyle.Render("Ctrl+R  ") + " Install " + spec.Name + " via Mason",
-		" " + wkKeyStyle.Render("Ctrl+K L") + " Configure or choose another LSP",
-		" " + wkKeyStyle.Render("Esc     ") + " Dismiss (continue without LSP)",
+		" " + wkKeyStyle.Render("Ctrl+R    ") + " Install " + spec.Name + " via Mason",
+		" " + wkKeyStyle.Render("Ctrl+K l c") + " Configure or choose another LSP",
+		" " + wkKeyStyle.Render("Esc       ") + " Dismiss (continue without LSP)",
 	}
 
 	tTrunc := ansi.Truncate(title, inner, "")

@@ -18,8 +18,8 @@ func TestSplitVerticalSwitchCloseAndTabClose(t *testing.T) {
 	m = openFile(t, m, dir, "a.go")
 	m.cur = buffer.Pos{Line: 1, Col: 2}
 
-	// Split vertically (Ctrl+K v).
-	m = press(t, m, "ctrl+k", "v")
+	// Split vertically (Ctrl+K v v).
+	m = press(t, m, "ctrl+k", "v", "v")
 	if m.split != splitVertical || m.activePane != 1 {
 		t.Fatalf("expected vertical split pane 1, got split=%v pane=%d", m.split, m.activePane)
 	}
@@ -30,20 +30,20 @@ func TestSplitVerticalSwitchCloseAndTabClose(t *testing.T) {
 		t.Fatalf("both split panes should render side-by-side:\n%s", v)
 	}
 
-	// Switch to left pane (Ctrl+K o) -> restores a.go and its cursor (1,2).
-	m = press(t, m, "ctrl+k", "o")
+	// Switch to left pane (Ctrl+K v o) -> restores a.go and its cursor (1,2).
+	m = press(t, m, "ctrl+k", "v", "o")
 	if m.activePane != 0 || !strings.HasSuffix(m.buf.Path, "a.go") || m.cur != (buffer.Pos{Line: 1, Col: 2}) {
 		t.Fatalf("after switch: pane=%d path=%q cur=%+v", m.activePane, m.buf.Path, m.cur)
 	}
 
 	// Switch back to right pane -> b.go.
-	m = press(t, m, "ctrl+k", "o")
+	m = press(t, m, "ctrl+k", "v", "o")
 	if m.activePane != 1 || !strings.HasSuffix(m.buf.Path, "b.go") {
 		t.Fatalf("after 2nd switch: pane=%d path=%q", m.activePane, m.buf.Path)
 	}
 
-	// Close split (Ctrl+K x) -> returns to single pane.
-	m = press(t, m, "ctrl+k", "x")
+	// Close split (Ctrl+K v x) -> returns to single pane.
+	m = press(t, m, "ctrl+k", "v", "x")
 	if m.split != splitNone {
 		t.Fatalf("expected split closed, got %v", m.split)
 	}
@@ -54,8 +54,8 @@ func TestSplitHorizontalAndCloseTabCleansUpSplit(t *testing.T) {
 	m = update(t, m, tea.WindowSizeMsg{Width: 90, Height: 24})
 	m = openFile(t, m, dir, "a.go")
 
-	// Split horizontally (Ctrl+K -).
-	m = press(t, m, "ctrl+k", "-")
+	// Split horizontally (Ctrl+K v -).
+	m = press(t, m, "ctrl+k", "v", "-")
 	if m.split != splitHorizontal {
 		t.Fatalf("expected horizontal split, got %v", m.split)
 	}
@@ -97,7 +97,7 @@ func TestFileTreeQuestionMarkIndicatorAndWhichKey(t *testing.T) {
 	// Ctrl+K while focused in tree also shows File Tree direct keys in Which-Key.
 	m = press(t, m, "ctrl+k")
 	v = viewText(m)
-	if !strings.Contains(v, "File Tree (direct keys)") || !strings.Contains(v, "Split vertical") {
+	if !strings.Contains(v, "File Tree (direct keys)") || !strings.Contains(v, "+View & Splits") {
 		t.Fatalf("Which-Key in tree missing tree shortcuts or split commands:\n%s", v)
 	}
 }
@@ -111,18 +111,18 @@ func TestSplitDirectionalKeysAndLeaderTabSwitch(t *testing.T) {
 	m = openFile(t, m, dir, "a.go")
 	m = openFile(t, m, dir, "b.go")
 
-	// Ctrl+K [ and Ctrl+K ] switch tabs reliably in every terminal.
-	m = press(t, m, "ctrl+k", "[")
+	// Ctrl+PgUp and Ctrl+PgDown switch tabs.
+	m = press(t, m, "ctrl+pgup")
 	if !strings.HasSuffix(m.buf.Path, "a.go") {
-		t.Fatalf("Ctrl+K [: got %q, want a.go", m.buf.Path)
+		t.Fatalf("Ctrl+PgUp: got %q, want a.go", m.buf.Path)
 	}
-	m = press(t, m, "ctrl+k", "]")
+	m = press(t, m, "ctrl+pgdown")
 	if !strings.HasSuffix(m.buf.Path, "b.go") {
-		t.Fatalf("Ctrl+K ]: got %q, want b.go", m.buf.Path)
+		t.Fatalf("Ctrl+PgDown: got %q, want b.go", m.buf.Path)
 	}
 
 	// Vertical split: Ctrl+K left -> pane 0, Ctrl+K right -> pane 1.
-	m = press(t, m, "ctrl+k", "v")
+	m = press(t, m, "ctrl+k", "v", "v")
 	if m.activePane != 1 {
 		t.Fatalf("expected pane 1 after split, got %d", m.activePane)
 	}

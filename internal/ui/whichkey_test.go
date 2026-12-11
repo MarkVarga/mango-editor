@@ -41,13 +41,35 @@ func TestWhichKeySubmenusAndDeclutteredRoot(t *testing.T) {
 		t.Fatalf("expected backspace to return to root menu: armed=%v group=%q", m.chordArmed, m.chordGroup)
 	}
 
-	// Ctrl+K V m toggles Markdown preview via the +View & Splits sub-menu.
-	m = press(t, m, "V")
-	if !m.chordArmed || m.chordGroup != "V" {
-		t.Fatalf("expected 'V' sub-menu armed: armed=%v group=%q", m.chordArmed, m.chordGroup)
+	// Ctrl+K v m toggles Markdown preview via the +View & Splits sub-menu.
+	m = press(t, m, "v")
+	if !m.chordArmed || m.chordGroup != "v" {
+		t.Fatalf("expected 'v' sub-menu armed: armed=%v group=%q", m.chordArmed, m.chordGroup)
 	}
 	m = press(t, m, "m")
 	if m.chordArmed || !m.tab.mdPreview {
-		t.Fatalf("expected Ctrl+K V m to activate markdown preview: armed=%v md=%v", m.chordArmed, m.tab.mdPreview)
+		t.Fatalf("expected Ctrl+K v m to activate markdown preview: armed=%v md=%v", m.chordArmed, m.tab.mdPreview)
+	}
+}
+
+func TestQuitWithUnsavedChangesShowsPopup(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "package a\n"})
+	m = update(t, m, tea.WindowSizeMsg{Width: 64, Height: 24})
+	m = openFile(t, m, dir, "a.go")
+	m = typeText(t, m, "// edit\n")
+
+	m = press(t, m, "ctrl+q")
+	if !m.quitArmed {
+		t.Fatal("expected quitArmed on Ctrl+Q with dirty buffer")
+	}
+	v := viewText(m)
+	if !strings.Contains(v, "Unsaved Changes") || !strings.Contains(v, "Quit without saving") {
+		t.Fatalf("expected centered quit confirmation popup:\n%s", v)
+	}
+
+	// Esc cancels cleanly.
+	m = press(t, m, "esc")
+	if m.quitArmed {
+		t.Fatal("expected Esc to clear quitArmed")
 	}
 }

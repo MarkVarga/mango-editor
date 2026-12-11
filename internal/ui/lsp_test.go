@@ -338,10 +338,12 @@ func TestRestartLSPs(t *testing.T) {
 	})
 	oldClient := m.lsp.clients["gopls"]
 
-	// Trigger Ctrl+K R to restart LSPs.
+	// Trigger Ctrl+K l r to restart LSPs.
 	next, _ := m.Update(key("ctrl+k"))
 	m = next.(Model)
-	next, restartCmd := m.Update(runes("R"))
+	next, _ = m.Update(runes("l"))
+	m = next.(Model)
+	next, restartCmd := m.Update(runes("r"))
 	m = next.(Model)
 
 	// Stale diagnostics and client references are cleared immediately, and status bar shows stopping.
@@ -397,7 +399,7 @@ func TestRestartLSPs(t *testing.T) {
 
 	// Restarting with no open LSP-backed tabs reports a clear status.
 	m2, _ := newTestModel(t, map[string]string{"notes.txt": "hello\n"})
-	m2 = press(t, m2, "ctrl+k", "R")
+	m2 = press(t, m2, "ctrl+k", "l", "r")
 	if !strings.Contains(m2.status, "no active language servers") {
 		t.Fatalf("empty restart status = %q", m2.status)
 	}
