@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/vt"
 	"github.com/charmbracelet/x/xpty"
 )
@@ -52,6 +53,7 @@ type SessionConfig struct {
 	Width         int
 	Height        int
 	IdleThreshold time.Duration
+	Theme         Theme
 	OnUpdate      func()
 }
 
@@ -68,6 +70,7 @@ type Session struct {
 	name          string
 	width         int
 	height        int
+	theme         Theme
 	idleThreshold time.Duration
 	startedAt     time.Time
 	lastOutputAt  time.Time
@@ -105,13 +108,14 @@ func StartSession(cfg SessionConfig) (*Session, error) {
 
 	emu := vt.NewSafeEmulator(w, h)
 	emu.SetScrollbackSize(DefaultScrollbackLines)
+	applyThemeToEmulator(emu, cfg.Theme)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
 	if cfg.WorkDir != "" {
 		cmd.Dir = cfg.WorkDir
 	}
-	cmd.Env = buildEnv(os.Environ())
+	cmd.Env = buildEnv(os.Environ(), cfg.Theme)
 
 	if err := p.Start(cmd); err != nil {
 		cancel()
@@ -129,6 +133,7 @@ func StartSession(cfg SessionConfig) (*Session, error) {
 		name:          cfg.Name,
 		width:         w,
 		height:        h,
+		theme:         cfg.Theme,
 		idleThreshold: idle,
 		startedAt:     now,
 		lastOutputAt:  now,
@@ -147,10 +152,36 @@ func StartSession(cfg SessionConfig) (*Session, error) {
 	return s, nil
 }
 
-func buildEnv(base []string) []string {
-	out := make([]string, 0, len(base)+3)
+func applyThemeToEmulator(emu *vt.SafeEmulator, th Theme) {
+	if emu == nil || !th.enabled() {
+		return
+	}
+	if th.Foreground != nil {
+		emu.SetForegroundColor(th.Foreground)
+	}
+	if th.Background != nil {
+		emu.SetBackgroundColor(th.Background)
+	}
+	if !th.IsDark {
+		for i, c := range lightANSI16 {
+			emu.SetIndexedColor(i, c)
+		}
+	}
+}
+
+func buildEnv(base []string, th Theme) []string {
+	out := make([]string, 0, len(base)+4)
 	hasTerm := false
 	hasColorTerm := false
+	hasColorFGBG := false
+	colorFGBG := ""
+	if th.enabled() {
+		if th.IsDark {
+			colorFGBG = "COLORFGBG=15;0"
+		} else {
+			colorFGBG = "COLORFGBG=0;15"
+		}
+	}
 	for _, kv := range base {
 		switch {
 		case strings.HasPrefix(kv, "TERM="):
@@ -159,6 +190,9 @@ func buildEnv(base []string) []string {
 		case strings.HasPrefix(kv, "COLORTERM="):
 			out = append(out, "COLORTERM=truecolor")
 			hasColorTerm = true
+		case colorFGBG != "" && strings.HasPrefix(kv, "COLORFGBG="):
+			out = append(out, colorFGBG)
+			hasColorFGBG = true
 		default:
 			out = append(out, kv)
 		}
@@ -168,6 +202,9 @@ func buildEnv(base []string) []string {
 	}
 	if !hasColorTerm {
 		out = append(out, "COLORTERM=truecolor")
+	}
+	if colorFGBG != "" && !hasColorFGBG {
+		out = append(out, colorFGBG)
 	}
 	return out
 }
@@ -334,13 +371,42 @@ func (s *Session) ScrollbackLen() int {
 	return s.emu.ScrollbackLen()
 }
 
+// SetTheme updates the session's canvas colors and light/dark mode contrast
+// handling, updating the VT emulator's OSC 10/11 default colors as well.
+func (s *Session) SetTheme(th Theme) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.theme = th
+	emu := s.emu
+	s.mu.Unlock()
+	applyThemeToEmulator(emu, th)
+}
+
+// HasTheme reports whether the session renders with explicit theme canvas colors.
+func (s *Session) HasTheme() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.theme.enabled()
+}
+
 // Render returns the styled ANSI lines for the terminal viewport.
 // scrollOffset == 0 renders the live screen; scrollOffset > 0 scrolls up into
 // the scrollback history (when not in alternate screen mode).
 func (s *Session) Render(scrollOffset int) []string {
 	s.mu.Lock()
+	w := s.width
 	h := s.height
+	th := s.theme
 	s.mu.Unlock()
+
+	if th.enabled() {
+		return s.renderThemed(w, h, scrollOffset, th)
+	}
 
 	live := strings.Split(s.emu.Render(), "\n")
 	if len(live) > h {
@@ -371,6 +437,32 @@ func (s *Session) Render(scrollOffset int) []string {
 	}
 	for i := 0; i < len(live) && len(out) < h; i++ {
 		out = append(out, live[i])
+	}
+	return out
+}
+
+func (s *Session) renderThemed(w, h, scrollOffset int, th Theme) []string {
+	out := make([]string, 0, h)
+	if scrollOffset > 0 && !s.emu.IsAltScreen() {
+		sbLen := s.emu.ScrollbackLen()
+		if sbLen > 0 {
+			if scrollOffset > sbLen {
+				scrollOffset = sbLen
+			}
+			start := sbLen - scrollOffset
+			for i := start; i < sbLen && len(out) < h; i++ {
+				rowIdx := i
+				out = append(out, renderThemedRow(w, func(x int) *uv.Cell {
+					return s.emu.ScrollbackCellAt(x, rowIdx)
+				}, th))
+			}
+		}
+	}
+	for y := 0; y < h && len(out) < h; y++ {
+		rowIdx := y
+		out = append(out, renderThemedRow(w, func(x int) *uv.Cell {
+			return s.emu.CellAt(x, rowIdx)
+		}, th))
 	}
 	return out
 }

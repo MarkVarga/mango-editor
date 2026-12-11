@@ -346,3 +346,70 @@ func TestCtrlXDeletesLineWithoutSelection(t *testing.T) {
 		t.Fatal("ctrl+x on empty buffer should not mark dirty")
 	}
 }
+
+func TestCtrlEnterInsertLineBelow(t *testing.T) {
+	// Cursor in middle of indented line: does not split the line, carries indent.
+	m := openEditModel(t, "main.go", "func f() {\n\tx := 1\n}")
+	m.cur = buffer.Pos{Line: 1, Col: 3}
+	m = press(t, m, "ctrl+enter")
+	if got, want := m.buf.Text(), "func f() {\n\tx := 1\n\t\n}"; got != want {
+		t.Fatalf("after ctrl+enter: got %q, want %q", got, want)
+	}
+	if m.cur != (buffer.Pos{Line: 2, Col: 1}) {
+		t.Fatalf("cursor = %+v, want {2 1}", m.cur)
+	}
+	// Single undo removes both newline and indent.
+	m = press(t, m, "ctrl+z")
+	if got, want := m.buf.Text(), "func f() {\n\tx := 1\n}"; got != want {
+		t.Fatalf("after undo: got %q, want %q", got, want)
+	}
+
+	// Opening brace adds one extra indent level.
+	m.cur = buffer.Pos{Line: 0, Col: 2}
+	m = press(t, m, "ctrl+enter")
+	if got, want := m.buf.Text(), "func f() {\n\t\n\tx := 1\n}"; got != want {
+		t.Fatalf("after ctrl+enter on opener: got %q, want %q", got, want)
+	}
+	if m.cur != (buffer.Pos{Line: 1, Col: 1}) {
+		t.Fatalf("cursor = %+v, want {1 1}", m.cur)
+	}
+
+	// Legacy Ctrl+J fallback behaves identically.
+	m2 := openEditModel(t, "a.txt", "  hello\nworld")
+	m2.cur = buffer.Pos{Line: 0, Col: 4}
+	m2 = press(t, m2, "ctrl+j")
+	if got, want := m2.buf.Text(), "  hello\n  \nworld"; got != want {
+		t.Fatalf("after ctrl+j: got %q, want %q", got, want)
+	}
+	if m2.cur != (buffer.Pos{Line: 1, Col: 2}) {
+		t.Fatalf("cursor = %+v, want {1 2}", m2.cur)
+	}
+}
+
+func TestCtrlShiftEnterInsertLineAbove(t *testing.T) {
+	// Cursor in middle of indented line: inserts indented line above without splitting.
+	m := openEditModel(t, "main.go", "func f() {\n\tx := 1\n}")
+	m.cur = buffer.Pos{Line: 1, Col: 4}
+	m = press(t, m, "ctrl+shift+enter")
+	if got, want := m.buf.Text(), "func f() {\n\t\n\tx := 1\n}"; got != want {
+		t.Fatalf("after ctrl+shift+enter: got %q, want %q", got, want)
+	}
+	if m.cur != (buffer.Pos{Line: 1, Col: 1}) {
+		t.Fatalf("cursor = %+v, want {1 1}", m.cur)
+	}
+	// Single undo restores original buffer.
+	m = press(t, m, "ctrl+z")
+	if got, want := m.buf.Text(), "func f() {\n\tx := 1\n}"; got != want {
+		t.Fatalf("after undo: got %q, want %q", got, want)
+	}
+
+	// Works cleanly at line 0.
+	m.cur = buffer.Pos{Line: 0, Col: 5}
+	m = press(t, m, "ctrl+shift+enter")
+	if got, want := m.buf.Text(), "\nfunc f() {\n\tx := 1\n}"; got != want {
+		t.Fatalf("after ctrl+shift+enter at line 0: got %q, want %q", got, want)
+	}
+	if m.cur != (buffer.Pos{Line: 0, Col: 0}) {
+		t.Fatalf("cursor = %+v, want {0 0}", m.cur)
+	}
+}

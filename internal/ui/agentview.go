@@ -219,6 +219,7 @@ func (m *Model) launchAgentSession(name, presetID string, cmd []string, isAgent 
 		IsAgent:  isAgent,
 		Width:    w,
 		Height:   h,
+		Theme:    termThemeFromPalette(activeTheme),
 		OnUpdate: func() {
 			select {
 			case av.notifyCh <- struct{}{}:
@@ -1095,12 +1096,20 @@ func (m Model) renderAgentTerminalPane(av *agentWorkspace, h, w int, now time.Ti
 	// Rows 1..h-1: live or scrollback VT content.
 	termH := max(1, h-1)
 	rendered := s.Render(off)
+	hasTheme := s.HasTheme()
 	for i := 0; i < termH; i++ {
 		var row string
 		if i < len(rendered) {
 			row = ansi.Truncate(rendered[i], w, "")
 		}
-		lines[i+1] = padRightBg(row, w, editorBgStyle)
+		if hasTheme {
+			if rw := lipgloss.Width(row); rw < w {
+				row += editorBgStyle.Render(strings.Repeat(" ", w-rw))
+			}
+			lines[i+1] = row
+		} else {
+			lines[i+1] = padRightBg(row, w, editorBgStyle)
+		}
 	}
 	return lines
 }

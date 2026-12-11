@@ -104,6 +104,10 @@ var leaderCommands = []leaderCmd{
 	}},
 
 	// Code / LSP
+	{key: "space", group: "Code / LSP", label: "Completion", needsFile: true, run: func(m *Model) tea.Cmd {
+		m.focus = focusEditor
+		return m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
+	}},
 	{key: "i", group: "Code / LSP", label: "Hover info (2× focus)", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		if m.hover != nil {
@@ -367,8 +371,11 @@ func (m Model) jumpWhichKeyLines(editorW, maxH int) []string {
 func (m Model) formatLeaderEntry(lc leaderCmd, colW int) string {
 	var entry string
 	keyLabel := lc.key
-	if keyLabel == "tab" {
+	switch keyLabel {
+	case "tab":
 		keyLabel = "Tab"
+	case "space":
+		keyLabel = "Spc"
 	}
 	if lc.needsFile && m.buf == nil {
 		entry = " " + wkDimStyle.Render(fmt.Sprintf("%-3s %s", keyLabel, lc.label))
@@ -398,6 +405,7 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		{"A", "New folder"},
 		{"r", "Rename (or F2)"},
 		{"d", "Delete (or Del)"},
+		{"R", "Refresh (Ctrl+R/F5)"},
 		{"?", "Tree shortcuts"},
 	}
 
@@ -467,8 +475,11 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		colW := max(12, inner/numCols)
 		fmtNarrow := func(key, label string, dim bool) string {
 			kl := key
-			if kl == "tab" {
+			switch kl {
+			case "tab":
 				kl = "Tab"
+			case "space":
+				kl = "Spc"
 			}
 			var entry string
 			if dim {
@@ -540,6 +551,7 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 		{"A", "New folder"},
 		{"r / F2", "Rename"},
 		{"d / Del", "Delete"},
+		{"R / Ctrl+R", "Refresh tree"},
 		{"Ctrl+K b", "Focus editor"},
 		{"Ctrl+K B", "Hide file tree"},
 	}
@@ -595,7 +607,8 @@ func helpModalLines() []string {
 		{"Ctrl+Z / Ctrl+Y", "Undo / Redo (or Ctrl+Shift+Z)"},
 		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
 		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
-		{"Ctrl+Space", "Completion"},
+		{"Ctrl/Alt+Space", "Completion (or Ctrl+K Space)"},
+		{"Ctrl+(Shift+)Enter", "Insert line below / above"},
 		{"Tab / Shift+Tab", "Indent / Dedent"},
 		{"Ctrl+PgUp / PgDn", "Previous / Next tab (or Ctrl+Tab)"},
 		{"Alt+← / Alt+→", "Navigate back / forward"},
@@ -611,6 +624,7 @@ func helpModalLines() []string {
 		{"a / A", "New file / New folder"},
 		{"r / F2", "Rename file or folder"},
 		{"d / Del", "Delete file or folder"},
+		{"R / Ctrl+R", "Refresh file tree (or F5)"},
 	}
 	for _, tc := range treeCmds {
 		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", tc[0]))
@@ -619,7 +633,14 @@ func helpModalLines() []string {
 	body = append(body, "")
 	body = append(body, " "+wkGroupStyle.Render("Leader Commands (Ctrl+K …)"))
 	for _, lc := range leaderCommands {
-		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", "Ctrl+K "+lc.key))
+		kl := lc.key
+		switch kl {
+		case "tab":
+			kl = "Tab"
+		case "space":
+			kl = "Space"
+		}
+		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", "Ctrl+K "+kl))
 		body = append(body, " "+k+" "+lc.label)
 	}
 	return body

@@ -1,12 +1,14 @@
 package term
 
 import (
+	"image/color"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
 )
@@ -210,5 +212,94 @@ func TestSessionCursorState(t *testing.T) {
 	s.exited = true
 	if s.Cursor().Visible {
 		t.Fatal("expected cursor hidden after session exits")
+	}
+}
+
+func TestLightModeTerminalContrast(t *testing.T) {
+	lightBg := color.RGBA{R: 0xF5, G: 0xF2, B: 0xEA, A: 0xFF} // Mango Sunlit Parchment
+	lightFg := color.RGBA{R: 0x1C, G: 0x1B, B: 0x18, A: 0xFF}
+	lightTheme := Theme{IsDark: false, Foreground: lightFg, Background: lightBg}
+
+	// 1. Default unstyled text uses theme fg/bg.
+	st := adaptCellStyle(uv.Style{}, lightTheme)
+	if toRGBA(st.Fg) != lightFg || toRGBA(st.Bg) != lightBg {
+		t.Fatalf("default cell = (%v, %v), want (%v, %v)", st.Fg, st.Bg, lightFg, lightBg)
+	}
+
+	// 2. Every ANSI 16 color (including white=7, bright white=15, yellow=3, bright gray=8)
+	// achieves readable contrast (>= 4.0) on light parchment background.
+	for i := 0; i < 16; i++ {
+		got := adaptCellStyle(uv.Style{Fg: ansi.BasicColor(i)}, lightTheme)
+		ratio := contrastRatio(toRGBA(got.Fg), lightBg)
+		if ratio < 4.0 {
+			t.Fatalf("ANSI color %d contrast = %.2f (fg=%v on bg=%v), want >= 4.0", i, ratio, got.Fg, lightBg)
+		}
+	}
+
+	// 3. Low-contrast TrueColor (e.g. near-white #EEEEEE or pale yellow #FFFFAA from a dark-assuming CLI)
+	// is darkened to >= 4.5 contrast against lightBg.
+	for _, c := range []color.RGBA{
+		{R: 0xEE, G: 0xEE, B: 0xEE, A: 0xFF},
+		{R: 0xFF, G: 0xFF, B: 0xAA, A: 0xFF},
+		{R: 0xA0, G: 0xE0, B: 0xFF, A: 0xFF},
+	} {
+		got := adaptCellStyle(uv.Style{Fg: c}, lightTheme)
+		ratio := contrastRatio(toRGBA(got.Fg), lightBg)
+		if ratio < 4.5 {
+			t.Fatalf("TrueColor %v contrast = %.2f (adapted=%v), want >= 4.5", c, ratio, got.Fg)
+		}
+	}
+
+	// 4. White text on an explicit dark blue background stays light and readable.
+	darkBlue := color.RGBA{R: 0x10, G: 0x20, B: 0x80, A: 0xFF}
+	white := color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	gotExplicit := adaptCellStyle(uv.Style{Fg: white, Bg: darkBlue}, lightTheme)
+	if toRGBA(gotExplicit.Fg) != white || toRGBA(gotExplicit.Bg) != darkBlue {
+		t.Fatalf("explicit dark-bg badge modified: fg=%v bg=%v", gotExplicit.Fg, gotExplicit.Bg)
+	}
+
+	// 5. Reverse video on default fg/bg swaps to light text on dark ink.
+	gotRev := adaptCellStyle(uv.Style{Attrs: uv.AttrReverse}, lightTheme)
+	if toRGBA(gotRev.Bg) != lightFg || toRGBA(gotRev.Fg) != lightBg {
+		t.Fatalf("reverse cell = (fg=%v, bg=%v), want (fg=%v, bg=%v)", gotRev.Fg, gotRev.Bg, lightBg, lightFg)
+	}
+
+	// 6. Dark mode leaves explicit bright colors untouched.
+	darkTheme := Theme{
+		IsDark:     true,
+		Foreground: color.RGBA{R: 0xED, G: 0xE6, B: 0xDC, A: 0xFF},
+		Background: color.RGBA{R: 0x19, G: 0x16, B: 0x1D, A: 0xFF},
+	}
+	gotDark := adaptCellStyle(uv.Style{Fg: ansi.BasicColor(15)}, darkTheme)
+	if gotDark.Fg != ansi.BasicColor(15) {
+		t.Fatalf("dark mode altered bright white: got %v", gotDark.Fg)
+	}
+
+	// 7. End-to-end Session.Render with light theme emits themed ANSI output and sets emulator colors.
+	emu := vt.NewSafeEmulator(20, 4)
+	s := &Session{width: 20, height: 4, emu: emu}
+	s.SetTheme(lightTheme)
+	if toRGBA(emu.BackgroundColor()) != lightBg || toRGBA(emu.ForegroundColor()) != lightFg {
+		t.Fatalf("emulator colors not updated: fg=%v bg=%v", emu.ForegroundColor(), emu.BackgroundColor())
+	}
+	_, _ = emu.Write([]byte("\x1b[97mBRIGHT\x1b[39m DEF"))
+	lines := s.Render(0)
+	if len(lines) != 4 {
+		t.Fatalf("Render len = %d, want 4", len(lines))
+	}
+	plain := ansi.Strip(lines[0])
+	if !strings.HasPrefix(plain, "BRIGHT DEF") {
+		t.Fatalf("rendered text = %q, want prefix 'BRIGHT DEF'", plain)
+	}
+	// Must contain the light background RGB (245;242;234) and dark ink foreground (28;27;24),
+	// and must not contain raw bright-white SGR 97.
+	if !strings.Contains(lines[0], "48;2;245;242;234") {
+		t.Fatalf("expected light canvas background in %q", lines[0])
+	}
+	if !strings.Contains(lines[0], "38;2;28;27;24") {
+		t.Fatalf("expected dark ink foreground in %q", lines[0])
+	}
+	if strings.Contains(lines[0], "\x1b[97m") {
+		t.Fatalf("unexpected unadapted bright white SGR 97 in %q", lines[0])
 	}
 }

@@ -599,7 +599,7 @@ func (m *Model) completionKey(stroke, text string) (handled bool, cmd tea.Cmd) {
 	case "esc":
 		m.endCompletion()
 		return true, nil
-	case "backspace", "ctrl+space", "ctrl+@":
+	case "backspace", "ctrl+space", "ctrl+@", "alt+space":
 		return false, nil
 	default:
 		// Typed characters are completionAfterKey's: identifier characters keep

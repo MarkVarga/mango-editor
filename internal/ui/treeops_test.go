@@ -200,3 +200,67 @@ func TestTreeOpPasteAndHelpModal(t *testing.T) {
 		t.Fatalf("help modal missing file tree shortcuts:\n%s", view)
 	}
 }
+
+func TestTreeManualRefreshPreservesExpandedAndSelection(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"sub/inside.go": "package sub\n",
+		"mid.txt":       "hello\n",
+		"zebra.txt":     "z\n",
+	})
+	m.focus = focusTree
+
+	// Expand "sub" (index 0 since directories sort before files).
+	m = press(t, m, "enter")
+	nodes := m.tree.Visible()
+	if len(nodes) < 4 || !nodes[0].Expanded || nodes[1].Name != "inside.go" {
+		t.Fatalf("expected sub expanded with inside.go visible, got %d nodes", len(nodes))
+	}
+
+	// Select "mid.txt" (index 2).
+	m.treeSel = 2
+	if got := m.tree.Visible()[m.treeSel].Name; got != "mid.txt" {
+		t.Fatalf("expected mid.txt selected, got %q", got)
+	}
+
+	// Externally create files before "mid.txt" in root and inside expanded "sub".
+	if err := os.WriteFile(filepath.Join(dir, "aaa.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "added.go"), []byte("package sub\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refresh via Ctrl+R in tree focus.
+	m = press(t, m, "ctrl+r")
+	nodes = m.tree.Visible()
+	if !nodes[0].Expanded {
+		t.Fatal("expected sub directory to remain expanded after refresh")
+	}
+	var names []string
+	for _, n := range nodes {
+		names = append(names, n.Name)
+	}
+	wantNames := []string{"sub", "added.go", "inside.go", "aaa.txt", "mid.txt", "zebra.txt"}
+	if strings.Join(names, ",") != strings.Join(wantNames, ",") {
+		t.Fatalf("visible nodes = %v, want %v", names, wantNames)
+	}
+	if got := nodes[m.treeSel].Name; got != "mid.txt" {
+		t.Fatalf("selection moved to %q (idx %d), want mid.txt", got, m.treeSel)
+	}
+
+	// Delete the currently selected file externally and refresh via Shift+R ("R").
+	if err := os.Remove(filepath.Join(dir, "mid.txt")); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'R', Text: "R"})
+	m = next.(Model)
+	nodes = m.tree.Visible()
+	if m.treeSel < 0 || m.treeSel >= len(nodes) {
+		t.Fatalf("treeSel=%d out of range [0,%d)", m.treeSel, len(nodes))
+	}
+	for _, n := range nodes {
+		if n.Name == "mid.txt" {
+			t.Fatal("deleted file mid.txt still visible after R refresh")
+		}
+	}
+}

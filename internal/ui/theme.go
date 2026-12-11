@@ -9,6 +9,7 @@ import (
 
 	"github.com/MarkVarga/mango-editor/internal/config"
 	"github.com/MarkVarga/mango-editor/internal/highlight"
+	"github.com/MarkVarga/mango-editor/internal/term"
 	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
@@ -137,6 +138,14 @@ func applyTheme(p theme.Palette) {
 	welcomeSecStyle = lipgloss.NewStyle().Background(bg).Bold(true).Foreground(typeCol)
 }
 
+func termThemeFromPalette(p theme.Palette) term.Theme {
+	return term.Theme{
+		IsDark:     p.IsDark,
+		Foreground: theme.Color(p.Foreground),
+		Background: theme.Color(p.Background),
+	}
+}
+
 // setTheme applies p (plus any customColors in m.cfg) immediately and
 // re-highlights every open tab.
 func (m *Model) setTheme(p theme.Palette) {
@@ -144,6 +153,12 @@ func (m *Model) setTheme(p theme.Palette) {
 	m.cfg.Theme = p.Name
 	for _, t := range m.tabs {
 		t.rehighlight()
+	}
+	if m.agentView != nil {
+		th := termThemeFromPalette(activeTheme)
+		for _, s := range m.agentView.sessions {
+			s.SetTheme(th)
+		}
 	}
 }
 

@@ -149,6 +149,54 @@ func (m *Model) insertAutoIndentNewline() bool {
 	return true
 }
 
+// insertLineBelow inserts a new indented line immediately below m.cur.Line
+// without splitting the current line (Ctrl+Enter), wrapped in a single undo step.
+func (m *Model) insertLineBelow() bool {
+	b := m.buf
+	m.clearSelection()
+	line := b.Line(m.cur.Line)
+	indentStr := leadingIndent(line)
+
+	extra := ""
+	end := trimmedEndCol(line)
+	if end > 0 {
+		last := line[end-1]
+		if _, ok := matchingCloser(last); ok {
+			extra = detectIndentUnit(b)
+		} else if last == ':' && isColonIndentExt(b.Path) {
+			extra = detectIndentUnit(b)
+		}
+	}
+
+	b.Atomic(func() {
+		p := b.InsertNewline(buffer.Pos{Line: m.cur.Line, Col: len(line)})
+		if ind := indentStr + extra; ind != "" {
+			p = insertRunes(b, p, []rune(ind))
+		}
+		m.cur = p
+	})
+	return true
+}
+
+// insertLineAbove inserts a new indented line immediately above m.cur.Line
+// without splitting the current line (Ctrl+Shift+Enter), wrapped in a single undo step.
+func (m *Model) insertLineAbove() bool {
+	b := m.buf
+	m.clearSelection()
+	l := m.cur.Line
+	indentStr := leadingIndent(b.Line(l))
+
+	b.Atomic(func() {
+		b.InsertNewline(buffer.Pos{Line: l, Col: 0})
+		p := buffer.Pos{Line: l, Col: 0}
+		if indentStr != "" {
+			p = insertRunes(b, p, []rune(indentStr))
+		}
+		m.cur = p
+	})
+	return true
+}
+
 // selectedLineRange returns the inclusive [first, last] line range covered by
 // the current selection (or the cursor's line when nothing is selected). A
 // multi-line selection ending at column 0 of a line excludes that trailing

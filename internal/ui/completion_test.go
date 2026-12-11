@@ -254,6 +254,33 @@ func TestCtrlSpaceStatus(t *testing.T) {
 	})
 }
 
+func TestCompletionFallbackBindings(t *testing.T) {
+	t.Run("alt+space triggers completion", func(t *testing.T) {
+		m, dir := newTestModel(t, map[string]string{"a.go": "package a\nfunc f() {\n\tiferr\n}\n"})
+		m = openFile(t, m, dir, "a.go")
+		m.cur = buffer.Pos{Line: 2, Col: 6}
+		m = update(t, m, key("alt+space"))
+		if m.comp == nil || !m.comp.manual {
+			t.Fatalf("expected manual completion via alt+space, got comp=%+v status=%q", m.comp, m.status)
+		}
+		// Pressing alt+space again while open does not dismiss the popup.
+		m = update(t, m, key("alt+space"))
+		if m.comp == nil {
+			t.Fatalf("expected alt+space to keep completion open")
+		}
+	})
+	t.Run("ctrl+k space triggers completion", func(t *testing.T) {
+		m, dir := newTestModel(t, map[string]string{"a.go": "package a\nfunc f() {\n\tiferr\n}\n"})
+		m = openFile(t, m, dir, "a.go")
+		m.cur = buffer.Pos{Line: 2, Col: 6}
+		m = update(t, m, key("ctrl+k"))
+		m = update(t, m, key("space"))
+		if m.comp == nil || !m.comp.manual {
+			t.Fatalf("expected manual completion via Ctrl+K Space, got comp=%+v status=%q", m.comp, m.status)
+		}
+	})
+}
+
 func TestCtrlSpaceNoSuggestions(t *testing.T) {
 	m, cmd, _ := compFixture(t, "null", compSrc)
 	m = pumpScript(t, m, cmd,

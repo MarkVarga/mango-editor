@@ -3,9 +3,11 @@ package ui
 import (
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/MarkVarga/mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 var (
@@ -30,6 +32,45 @@ func (m *Model) scrollTree() {
 	if m.treeSel >= m.treeTop+h {
 		m.treeTop = m.treeSel - h + 1
 	}
+}
+
+// refreshTree reloads the file tree from disk while preserving expanded
+// directories and the currently selected node, then triggers a git status refresh.
+func (m *Model) refreshTree() tea.Cmd {
+	if m.tree == nil {
+		return nil
+	}
+	var selectedPath string
+	if nodes := m.tree.Visible(); len(nodes) > 0 {
+		idx := min(max(0, m.treeSel), len(nodes)-1)
+		selectedPath = nodes[idx].Path
+	}
+	if err := m.tree.Refresh(); err != nil {
+		m.status = "refresh failed: " + err.Error()
+		return nil
+	}
+	nodes := m.tree.Visible()
+	if len(nodes) == 0 {
+		m.treeSel = 0
+		m.treeTop = 0
+	} else {
+		found := false
+		if selectedPath != "" {
+			for i, n := range nodes {
+				if lsp.SamePath(n.Path, selectedPath) {
+					m.treeSel = i
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			m.treeSel = min(max(0, m.treeSel), len(nodes)-1)
+		}
+		m.scrollTree()
+	}
+	m.status = "file tree refreshed"
+	return m.refreshGitStatusCmd()
 }
 
 // renderTree returns exactly h lines, each treeWidth() cells wide.

@@ -235,6 +235,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.lsp.installServer(spec)
 		}
 		if stroke == "ctrl+r" {
+			if m.focus == focusTree {
+				return m, m.refreshTree()
+			}
 			if m.buf != nil && m.tab.diskWarned {
 				m.reloadActive()
 			}
@@ -246,37 +249,38 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.focus == focusTree {
-		m.treeKey(stroke, k.Text)
-		return m, nil
+		return m, m.treeKey(stroke, k.Text)
 	}
 	return m, m.editorKey(stroke, k.Text)
 }
 
-func (m *Model) treeKey(stroke, text string) {
+func (m *Model) treeKey(stroke, text string) tea.Cmd {
 	switch {
 	case stroke == "?" || text == "?":
 		m.treeHelp = true
-		return
+		return nil
 	case stroke == "a" || text == "a":
 		m.openTreeNew(false)
-		return
+		return nil
 	case stroke == "A" || stroke == "shift+a" || text == "A":
 		m.openTreeNew(true)
-		return
+		return nil
+	case stroke == "R" || stroke == "shift+r" || text == "R" || stroke == "f5":
+		return m.refreshTree()
 	}
 	nodes := m.tree.Visible()
 	if len(nodes) == 0 {
-		return
+		return nil
 	}
 	m.treeSel = min(m.treeSel, len(nodes)-1)
 	n := nodes[m.treeSel]
 	switch stroke {
 	case "r", "f2":
 		m.openTreeRename()
-		return
+		return nil
 	case "d", "delete":
 		m.openTreeDelete()
-		return
+		return nil
 	case "up":
 		m.treeSel = max(0, m.treeSel-1)
 	case "down":
@@ -306,6 +310,7 @@ func (m *Model) treeKey(stroke, text string) {
 		}
 	}
 	m.scrollTree()
+	return nil
 }
 
 func (m *Model) editorKey(stroke, text string) tea.Cmd {
@@ -362,7 +367,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	before := m.cur
 	typed := "" // the one character typed, for completion
 	switch stroke {
-	case "ctrl+space", "ctrl+@": // NUL; terminals differ in the name they report
+	case "ctrl+space", "ctrl+@", "alt+space": // NUL / Termux fallback; terminals differ in the name they report
 		cmd = m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
 	case "alt+up":
 		m.cycleSignature(-1)
@@ -425,6 +430,10 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		m.move(stroke)
 	case "enter":
 		edited = replace(func() bool { return m.insertAutoIndentNewline() })
+	case "ctrl+enter", "ctrl+j": // ctrl+j is LF (0x0a), sent by legacy terminals without CSI-u
+		edited = m.insertLineBelow()
+	case "ctrl+shift+enter":
+		edited = m.insertLineAbove()
 	case "tab":
 		if hasSel && start.Line != end.Line {
 			first, last := m.selectedLineRange()
