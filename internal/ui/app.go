@@ -173,6 +173,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.lsp != nil {
 		if cmd, ok := m.lsp.handle(msg); ok {
+			switch lm := msg.(type) {
+			case lspStoppedMsg:
+				if lm.gen == m.lsp.gen {
+					if len(lm.names) == 1 {
+						m.status = "restarting " + lm.names[0] + "..."
+					} else {
+						m.status = "restarting language servers..."
+					}
+				}
+			case serverStartedMsg:
+				if lm.gen == m.lsp.gen && (strings.HasPrefix(m.status, "restarting ") || strings.HasPrefix(m.status, "stopping ")) {
+					if lm.err == nil {
+						m.status = lm.name + " restarted"
+					} else {
+						m.status = ""
+					}
+				}
+			}
 			return m, cmd
 		}
 	}
@@ -272,6 +290,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyProjectSearch(msg)
 		return m, nil
 	case applyEditMsg:
+		if m.lsp == nil || m.lsp.clients[msg.name] != msg.client {
+			return m, nil
+		}
 		_, _, cmd, err := m.applyWorkspaceEdit(msg.edit)
 		if err != nil {
 			m.status = "apply edit failed: " + err.Error()

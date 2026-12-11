@@ -159,6 +159,9 @@ var leaderCommands = []leaderCmd{
 		m.openDiagPalette()
 		return nil
 	}},
+	{key: "R", group: "Code / LSP", label: "Restart LSPs", run: func(m *Model) tea.Cmd {
+		return m.restartLSPs()
+	}},
 
 	// Splits / Window
 	{key: "v", group: "Splits", label: "Split vertical", needsFile: true, run: func(m *Model) tea.Cmd {
@@ -609,6 +612,7 @@ func helpModalLines() []string {
 		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
 		{"Ctrl/Alt+Space", "Completion (or Ctrl+K Space)"},
 		{"Ctrl+(Shift+)Enter", "Insert line below / above"},
+		{"Alt+↑ / Alt+↓", "Move line(s) up / down"},
 		{"Tab / Shift+Tab", "Indent / Dedent"},
 		{"Ctrl+PgUp / PgDn", "Previous / Next tab (or Ctrl+Tab)"},
 		{"Alt+← / Alt+→", "Navigate back / forward"},

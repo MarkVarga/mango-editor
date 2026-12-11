@@ -197,6 +197,65 @@ func (m *Model) insertLineAbove() bool {
 	return true
 }
 
+// moveLines moves the current line (or all lines covered by the selection) up
+// (delta < 0) or down (delta > 0) by one line inside a single undo step,
+// preserving cursor and selection offsets and clamping at buffer bounds.
+func (m *Model) moveLines(delta int) bool {
+	if delta == 0 {
+		return false
+	}
+	b := m.buf
+	first, last := m.selectedLineRange()
+	if delta < 0 && first == 0 {
+		return false
+	}
+	if delta > 0 && last >= b.LineCount()-1 {
+		return false
+	}
+
+	if delta < 0 {
+		above := first - 1
+		aboveRunes := append([]rune(nil), b.Line(above)...)
+		b.Atomic(func() {
+			b.DeleteRange(buffer.Pos{Line: above, Col: 0}, buffer.Pos{Line: first, Col: 0})
+			p := b.InsertNewline(buffer.Pos{Line: last - 1, Col: len(b.Line(last - 1))})
+			insertRunes(b, p, aboveRunes)
+		})
+		m.cur.Line--
+		if m.selecting {
+			m.anchor.Line--
+		}
+	} else {
+		below := last + 1
+		belowRunes := append([]rune(nil), b.Line(below)...)
+		b.Atomic(func() {
+			b.DeleteRange(
+				buffer.Pos{Line: last, Col: len(b.Line(last))},
+				buffer.Pos{Line: below, Col: len(b.Line(below))},
+			)
+			b.InsertNewline(buffer.Pos{Line: first, Col: 0})
+			insertRunes(b, buffer.Pos{Line: first, Col: 0}, belowRunes)
+		})
+		shiftDown := func(p buffer.Pos) buffer.Pos {
+			p.Line++
+			if p.Line >= b.LineCount() {
+				lastLine := b.LineCount() - 1
+				return buffer.Pos{Line: lastLine, Col: len(b.Line(lastLine))}
+			}
+			return b.Clamp(p)
+		}
+		m.cur = shiftDown(m.cur)
+		if m.selecting {
+			m.anchor = shiftDown(m.anchor)
+		}
+	}
+	m.cur = b.Clamp(m.cur)
+	if m.selecting {
+		m.anchor = b.Clamp(m.anchor)
+	}
+	return true
+}
+
 // selectedLineRange returns the inclusive [first, last] line range covered by
 // the current selection (or the cursor's line when nothing is selected). A
 // multi-line selection ending at column 0 of a line excludes that trailing

@@ -413,3 +413,100 @@ func TestCtrlShiftEnterInsertLineAbove(t *testing.T) {
 		t.Fatalf("cursor = %+v, want {0 0}", m.cur)
 	}
 }
+
+func TestAltUpDownMoveSingleLine(t *testing.T) {
+	m := openEditModel(t, "main.go", "alpha\nbeta\ngamma")
+	m.cur = buffer.Pos{Line: 1, Col: 2}
+
+	// Move line 1 ("beta") up to line 0, keeping column 2.
+	m = press(t, m, "alt+up")
+	if got, want := m.buf.Text(), "beta\nalpha\ngamma"; got != want {
+		t.Fatalf("after alt+up: got %q, want %q", got, want)
+	}
+	if m.cur != (buffer.Pos{Line: 0, Col: 2}) {
+		t.Fatalf("cursor after alt+up = %+v, want {0 2}", m.cur)
+	}
+
+	// Alt+Up at top line is a no-op.
+	ver := m.buf.Version
+	m = press(t, m, "alt+up")
+	if m.buf.Version != ver || m.buf.Text() != "beta\nalpha\ngamma" {
+		t.Fatalf("alt+up at top should be no-op, got %q", m.buf.Text())
+	}
+
+	// Single undo reverts the move.
+	m = press(t, m, "ctrl+z")
+	if got, want := m.buf.Text(), "alpha\nbeta\ngamma"; got != want {
+		t.Fatalf("after undo: got %q, want %q", got, want)
+	}
+
+	// Move line 1 ("beta") down to line 2, keeping column 2.
+	m.cur = buffer.Pos{Line: 1, Col: 2}
+	m = press(t, m, "alt+down")
+	if got, want := m.buf.Text(), "alpha\ngamma\nbeta"; got != want {
+		t.Fatalf("after alt+down: got %q, want %q", got, want)
+	}
+	if m.cur != (buffer.Pos{Line: 2, Col: 2}) {
+		t.Fatalf("cursor after alt+down = %+v, want {2 2}", m.cur)
+	}
+
+	// Alt+Down at bottom line is a no-op.
+	ver = m.buf.Version
+	m = press(t, m, "alt+down")
+	if m.buf.Version != ver || m.buf.Text() != "alpha\ngamma\nbeta" {
+		t.Fatalf("alt+down at bottom should be no-op, got %q", m.buf.Text())
+	}
+
+	// Single undo reverts move down.
+	m = press(t, m, "ctrl+z")
+	if got, want := m.buf.Text(), "alpha\nbeta\ngamma"; got != want {
+		t.Fatalf("after undo down: got %q, want %q", got, want)
+	}
+}
+
+func TestAltUpDownMoveMultiLineSelection(t *testing.T) {
+	m := openEditModel(t, "main.go", "one\ntwo\nthree\nfour")
+	m.anchor = buffer.Pos{Line: 1, Col: 1}
+	m.cur = buffer.Pos{Line: 2, Col: 3}
+	m.selecting = true
+
+	// Move lines 1..2 up to 0..1.
+	m = press(t, m, "alt+up")
+	if got, want := m.buf.Text(), "two\nthree\none\nfour"; got != want {
+		t.Fatalf("after multi alt+up: got %q, want %q", got, want)
+	}
+	if !m.selecting || m.anchor != (buffer.Pos{Line: 0, Col: 1}) || m.cur != (buffer.Pos{Line: 1, Col: 3}) {
+		t.Fatalf("selection after up: sel=%v anchor=%+v cur=%+v", m.selecting, m.anchor, m.cur)
+	}
+
+	// Move lines 0..1 down twice -> 2..3.
+	m = press(t, m, "alt+down")
+	m = press(t, m, "alt+down")
+	if got, want := m.buf.Text(), "one\nfour\ntwo\nthree"; got != want {
+		t.Fatalf("after multi alt+down x2: got %q, want %q", got, want)
+	}
+	if !m.selecting || m.anchor != (buffer.Pos{Line: 2, Col: 1}) || m.cur != (buffer.Pos{Line: 3, Col: 3}) {
+		t.Fatalf("selection after down x2: sel=%v anchor=%+v cur=%+v", m.selecting, m.anchor, m.cur)
+	}
+
+	// Trailing col-0 selection hitting bottom clamps cleanly to end of last line.
+	m2 := openEditModel(t, "main.go", "a\nb\nc\nd")
+	m2.anchor = buffer.Pos{Line: 1, Col: 0}
+	m2.cur = buffer.Pos{Line: 3, Col: 0} // selects lines 1..2 ("b", "c")
+	m2.selecting = true
+	m2 = press(t, m2, "alt+down")
+	if got, want := m2.buf.Text(), "a\nd\nb\nc"; got != want {
+		t.Fatalf("trailing col-0 down: got %q, want %q", got, want)
+	}
+	if m2.anchor != (buffer.Pos{Line: 2, Col: 0}) || m2.cur != (buffer.Pos{Line: 3, Col: 1}) {
+		t.Fatalf("trailing col-0 selection: anchor=%+v cur=%+v", m2.anchor, m2.cur)
+	}
+
+	// No-op at bounds does not dirty a clean buffer.
+	m3 := openEditModel(t, "main.go", "only")
+	m3 = press(t, m3, "alt+up")
+	m3 = press(t, m3, "alt+down")
+	if m3.buf.Dirty {
+		t.Fatal("clamped alt+up/down should not dirty clean buffer")
+	}
+}

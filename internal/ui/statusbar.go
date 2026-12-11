@@ -57,7 +57,10 @@ func (m Model) renderStatus() string {
 	}
 	rw := min(lipgloss.Width(right), avail)
 	rightStyled := statusStyle.Render(truncate(right, rw))
-	if strings.Contains(right, "ready") {
+	if strings.Contains(right, "ready") &&
+		!strings.Contains(right, "stopping") &&
+		!strings.Contains(right, "stopped") &&
+		!strings.Contains(right, "starting") {
 		rightStyled = statusLspReadyStyle.Render(truncate(right, rw))
 	}
 	return badge + branchPart + statusStyle.Render(truncate(left, max(0, avail-rw))) + rightStyled

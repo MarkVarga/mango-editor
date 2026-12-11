@@ -318,3 +318,87 @@ func TestTSXStartsESLintAndMergesDiagnostics(t *testing.T) {
 		t.Fatalf("serverStatus = %q, want both servers ready", st)
 	}
 }
+
+func TestRestartLSPs(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"a.go": "package a\n",
+		"b.go": "package b\n",
+	})
+	m = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
+	withFakeServer(t, m, "ok")
+
+	m, cmd := openViaTree(t, m, "a.go")
+	if err := m.OpenFile(filepath.Join(dir, "b.go")); err != nil {
+		t.Fatal(err)
+	}
+	m = pumpUntil(t, m, cmd, func(m Model) bool {
+		return m.lsp.clients["gopls"] != nil &&
+			len(m.lsp.diags[m.tabs[0].bufKey]) > 0 &&
+			len(m.lsp.diags[m.tabs[1].bufKey]) > 0
+	})
+	oldClient := m.lsp.clients["gopls"]
+
+	// Trigger Ctrl+K R to restart LSPs.
+	next, _ := m.Update(key("ctrl+k"))
+	m = next.(Model)
+	next, restartCmd := m.Update(runes("R"))
+	m = next.(Model)
+
+	// Stale diagnostics and client references are cleared immediately, and status bar shows stopping.
+	if len(m.lsp.diags) != 0 {
+		t.Fatalf("expected stale diagnostics cleared on restart, got %+v", m.lsp.diags)
+	}
+	if m.lsp.clients["gopls"] != nil {
+		t.Fatal("expected old client removed immediately on restart")
+	}
+	if m.lsp.state["gopls"] != "stopping" {
+		t.Fatalf("expected gopls state 'stopping' after restart, got %q", m.lsp.state["gopls"])
+	}
+	if st := m.serverStatus(120); !strings.Contains(st, "gopls: stopping") {
+		t.Fatalf("serverStatus = %q, want 'gopls: stopping'", st)
+	}
+	if !strings.Contains(m.status, "stopping") {
+		t.Fatalf("status = %q, want stopping message", m.status)
+	}
+
+	// Stale exit/diagnostic messages from the previous client must be ignored.
+	next, _ = m.Update(serverExitedMsg{name: "gopls", client: oldClient})
+	m = next.(Model)
+	if m.lsp.state["gopls"] != "stopping" {
+		t.Fatalf("stale exit overwrote state: %q", m.lsp.state["gopls"])
+	}
+	next, _ = m.Update(diagnosticsMsg{
+		name:   "gopls",
+		client: oldClient,
+		params: lsp.PublishDiagnosticsParams{
+			URI:         lsp.PathToURI(m.tabs[0].buf.Path),
+			Diagnostics: []lsp.Diagnostic{{Message: "stale"}},
+		},
+	})
+	m = next.(Model)
+	if len(m.lsp.diags) != 0 {
+		t.Fatalf("stale diagnostics from old client should be ignored: %+v", m.lsp.diags)
+	}
+
+	// Pump restart commands: old client shuts down -> starting -> new client ready & re-syncs both tabs.
+	m = pumpUntil(t, m, restartCmd, func(m Model) bool {
+		c := m.lsp.clients["gopls"]
+		return c != nil && c != oldClient &&
+			oldClient.Exited() &&
+			len(m.lsp.diags[m.tabs[0].bufKey]) > 0 &&
+			len(m.lsp.diags[m.tabs[1].bufKey]) > 0
+	})
+	if st := m.serverStatus(120); !strings.Contains(st, "gopls: ready") {
+		t.Fatalf("serverStatus after restart = %q, want 'gopls: ready'", st)
+	}
+	if m.status != "gopls restarted" {
+		t.Fatalf("status after restart = %q, want 'gopls restarted'", m.status)
+	}
+
+	// Restarting with no open LSP-backed tabs reports a clear status.
+	m2, _ := newTestModel(t, map[string]string{"notes.txt": "hello\n"})
+	m2 = press(t, m2, "ctrl+k", "R")
+	if !strings.Contains(m2.status, "no active language servers") {
+		t.Fatalf("empty restart status = %q", m2.status)
+	}
+}

@@ -33,6 +33,7 @@ type lspManager struct {
 
 	ctx      context.Context // cancelled on quit: aborts starts in progress
 	cancel   context.CancelFunc
+	gen      int // incremented on restartLSPs to ignore stale start/exit/diag messages
 	mu       sync.Mutex
 	closed   bool
 	starting sync.WaitGroup
@@ -55,6 +56,7 @@ func newLSPManager(root string) *lspManager {
 
 type serverStartedMsg struct {
 	name   string
+	gen    int
 	client *lsp.Client
 	err    error
 }
@@ -66,7 +68,17 @@ type diagnosticsMsg struct {
 	params lsp.PublishDiagnosticsParams
 }
 
-type serverExitedMsg struct{ name string }
+type serverExitedMsg struct {
+	name   string
+	client *lsp.Client
+}
+
+// lspStoppedMsg is sent once old language servers have finished shutting down
+// during a restart, allowing syncLSP to start fresh instances.
+type lspStoppedMsg struct {
+	gen   int
+	names []string
+}
 
 var errQuitting = errors.New("editor is quitting")
 
@@ -74,6 +86,7 @@ var errQuitting = errors.New("editor is quitting")
 // progress at quit is cancelled; one that completes just after quit is shut
 // down here, so no server outlives the editor.
 func (lm *lspManager) startServer(spec lsp.ServerSpec, exe string) tea.Cmd {
+	gen := lm.gen
 	lm.starting.Add(1)
 	return func() tea.Msg {
 		defer lm.starting.Done()
@@ -81,7 +94,7 @@ func (lm *lspManager) startServer(spec lsp.ServerSpec, exe string) tea.Cmd {
 		defer cancel()
 		c, err := lsp.Start(ctx, exe, spec, lm.root)
 		if err != nil {
-			return serverStartedMsg{name: spec.Name, err: err}
+			return serverStartedMsg{name: spec.Name, gen: gen, err: err}
 		}
 		lm.mu.Lock()
 		closed := lm.closed
@@ -90,9 +103,9 @@ func (lm *lspManager) startServer(spec lsp.ServerSpec, exe string) tea.Cmd {
 			sctx, scancel := context.WithTimeout(context.Background(), shutdownBudget)
 			defer scancel()
 			c.Shutdown(sctx)
-			return serverStartedMsg{name: spec.Name, err: errQuitting}
+			return serverStartedMsg{name: spec.Name, gen: gen, err: errQuitting}
 		}
-		return serverStartedMsg{name: spec.Name, client: c, err: err}
+		return serverStartedMsg{name: spec.Name, gen: gen, client: c, err: err}
 	}
 }
 
@@ -101,7 +114,7 @@ func waitDiagnostics(name string, c *lsp.Client) tea.Cmd {
 	return func() tea.Msg {
 		p, ok := <-c.Diagnostics()
 		if !ok {
-			return serverExitedMsg{name: name}
+			return serverExitedMsg{name: name, client: c}
 		}
 		return diagnosticsMsg{name: name, client: c, params: p}
 	}
@@ -166,6 +179,12 @@ func (lm *lspManager) setDiagnostics(serverName, fileKey string, list []lsp.Diag
 func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case serverStartedMsg:
+		if msg.gen != lm.gen {
+			if msg.client != nil {
+				return shutdownClientsCmd([]*lsp.Client{msg.client}, 0, nil), true
+			}
+			return nil, true
+		}
 		if msg.err != nil {
 			lm.state[msg.name] = "failed: " + msg.err.Error()
 			return nil, true
@@ -174,6 +193,9 @@ func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 		lm.state[msg.name] = "ready"
 		return tea.Batch(waitDiagnostics(msg.name, msg.client), waitApplyEdit(msg.name, msg.client)), true
 	case diagnosticsMsg:
+		if lm.clients[msg.name] != msg.client {
+			return nil, true
+		}
 		lm.setDiagnostics(msg.name, lsp.Canonical(lsp.URIToPath(msg.params.URI)), msg.params.Diagnostics)
 		if msg.pulled {
 			return nil, true
@@ -182,10 +204,124 @@ func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 	case serverInstalledMsg:
 		return lm.handleInstalled(msg), true
 	case serverExitedMsg:
+		if lm.clients[msg.name] != msg.client {
+			return nil, true
+		}
 		lm.state[msg.name] = "exited (log: " + lsp.LogPath(msg.name) + ")"
+		return nil, true
+	case lspStoppedMsg:
+		if msg.gen != lm.gen {
+			return nil, true
+		}
+		for _, name := range msg.names {
+			if lm.state[name] == "stopping" {
+				delete(lm.state, name)
+			}
+		}
 		return nil, true
 	}
 	return nil, false
+}
+
+func shutdownClientsCmd(clients []*lsp.Client, gen int, names []string) tea.Cmd {
+	if len(clients) == 0 {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownBudget)
+		defer cancel()
+		var wg sync.WaitGroup
+		for _, c := range clients {
+			wg.Add(1)
+			go func(c *lsp.Client) {
+				defer wg.Done()
+				c.Shutdown(ctx)
+			}(c)
+		}
+		wg.Wait()
+		if len(names) > 0 {
+			return lspStoppedMsg{gen: gen, names: names}
+		}
+		return nil
+	}
+}
+
+// restartLSPs cleanly shuts down all running language servers, clears cached
+// diagnostics and per-tab sync flags, and triggers fresh server starts once
+// shutdown completes so the status bar reflects stopping -> starting -> ready
+// and syncLSP re-sends didOpen for every matching open tab.
+func (m *Model) restartLSPs() tea.Cmd {
+	if m.lsp == nil {
+		m.status = "no active language servers to restart"
+		return nil
+	}
+	oldClients := make([]*lsp.Client, 0, len(m.lsp.clients))
+	oldNames := make([]string, 0, len(m.lsp.clients))
+	for name, c := range m.lsp.clients {
+		oldNames = append(oldNames, name)
+		if c != nil {
+			oldClients = append(oldClients, c)
+		}
+	}
+	sort.Strings(oldNames)
+
+	hasMatchingTab := false
+	for _, t := range m.tabs {
+		t.lspSynced = false
+		t.lspVersion = 0
+		t.auxSynced = nil
+		if len(lsp.ServersForFile(t.buf.Path)) > 0 {
+			hasMatchingTab = true
+		}
+	}
+
+	if len(oldClients) == 0 && len(m.lsp.state) == 0 && !hasMatchingTab {
+		m.status = "no active language servers to restart"
+		return nil
+	}
+
+	m.lsp.gen++
+	gen := m.lsp.gen
+	m.lsp.clients = map[string]*lsp.Client{}
+	m.lsp.state = map[string]string{}
+	m.lsp.failures = map[string]installFailure{}
+	m.lsp.diags = map[string][]lsp.Diagnostic{}
+	m.lsp.diagsByServer = map[string]map[string][]lsp.Diagnostic{}
+
+	// Mark running servers as "stopping" while they shut down so the status bar
+	// shows the transition and syncLSP waits before starting fresh instances.
+	for _, name := range oldNames {
+		m.lsp.state[name] = "stopping"
+	}
+
+	// Drop popups and in-flight requests bound to the previous server generation.
+	m.hover = nil
+	m.diagPop = nil
+	m.diagMode = false
+	m.diagList = nil
+	m.actions = nil
+	m.pick = nil
+	m.rename = nil
+	m.endCompletion()
+	m.endSignature()
+	m.defSeq++
+	m.refSeq++
+	m.hoverSeq++
+	m.renameSeq++
+	m.actionSeq++
+	m.formatSeq++
+	m.smartSelSeq++
+
+	switch len(oldNames) {
+	case 0:
+		m.status = "restarting language servers..."
+	case 1:
+		m.status = "stopping " + oldNames[0] + "..."
+	default:
+		m.status = "stopping language servers..."
+	}
+
+	return shutdownClientsCmd(oldClients, gen, oldNames)
 }
 
 // close marks the manager closed and cancels starts in progress. It must
@@ -368,7 +504,7 @@ func (m Model) serverStatus(width int) string {
 	}
 	for _, aux := range specs[1:] {
 		st := m.lsp.state[aux.Name]
-		if st == "starting" || st == "ready" {
+		if st == "stopping" || st == "stopped" || st == "starting" || st == "ready" {
 			label := aux.Name
 			if label == "vscode-eslint-language-server" {
 				label = "eslint"

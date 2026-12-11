@@ -370,9 +370,13 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	case "ctrl+space", "ctrl+@", "alt+space": // NUL / Termux fallback; terminals differ in the name they report
 		cmd = m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
 	case "alt+up":
-		m.cycleSignature(-1)
+		if !m.cycleSignature(-1) {
+			edited = m.moveLines(-1)
+		}
 	case "alt+down":
-		m.cycleSignature(1)
+		if !m.cycleSignature(1) {
+			edited = m.moveLines(1)
+		}
 	case "ctrl+a":
 		last := b.LineCount() - 1
 		m.anchor, m.selecting = buffer.Pos{}, true

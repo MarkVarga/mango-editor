@@ -173,3 +173,62 @@ func TestCtrlKTabOpensTabPickerAndSwitches(t *testing.T) {
 		t.Fatalf("Ctrl+K Tab Enter: got %q, want c.go", m.buf.Path)
 	}
 }
+
+func TestTabPickerFuzzyFilter(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"main.go":          "package main\n",
+		"pkg/handler.go":   "package pkg\n",
+		"pkg/helper.go":    "package pkg\n",
+		"docs/readme.md":   "# readme\n",
+	})
+	m = openFile(t, m, dir, "main.go")
+	m = openFile(t, m, dir, "pkg/handler.go")
+	m = openFile(t, m, dir, "pkg/helper.go")
+	m = openFile(t, m, dir, "docs/readme.md")
+
+	// Open tab picker and type "hdl" -> fuzzy matches handler.go.
+	m = press(t, m, "ctrl+k", "tab")
+	m = typeText(t, m, "hdl")
+	if m.tabPick == nil || len(m.tabPick.shown) != 1 {
+		t.Fatalf("expected 1 match for 'hdl', got %+v", m.tabPick)
+	}
+	v := viewText(m)
+	if !strings.Contains(v, "Open Tabs (1/4)") || !strings.Contains(v, "handler.go") {
+		t.Fatalf("filtered view missing expected content:\n%s", v)
+	}
+
+	// Enter switches to handler.go.
+	m = press(t, m, "enter")
+	if m.tabPick != nil || !strings.HasSuffix(m.buf.Path, "handler.go") {
+		t.Fatalf("after filtered Enter: pick=%v path=%q, want handler.go", m.tabPick, m.buf.Path)
+	}
+
+	// Open again, filter by path "pkg", cycle with Down, Enter -> picks second pkg file.
+	m = press(t, m, "ctrl+k", "tab")
+	m = typeText(t, m, "pkg")
+	if len(m.tabPick.shown) != 2 {
+		t.Fatalf("expected 2 matches for 'pkg', got %d", len(m.tabPick.shown))
+	}
+	m = press(t, m, "down", "enter")
+	if !strings.HasSuffix(m.buf.Path, "helper.go") {
+		t.Fatalf("after filtered down+enter: got %q, want helper.go", m.buf.Path)
+	}
+
+	// Non-matching query shows empty state; Ctrl+U clears filter back to all 4 tabs.
+	m = press(t, m, "ctrl+k", "tab")
+	m = typeText(t, m, "zzzzz")
+	if len(m.tabPick.shown) != 0 {
+		t.Fatalf("expected 0 matches for 'zzzzz', got %d", len(m.tabPick.shown))
+	}
+	if !strings.Contains(viewText(m), "No matching tabs") {
+		t.Fatalf("expected 'No matching tabs' message:\n%s", viewText(m))
+	}
+	m = press(t, m, "ctrl+u")
+	if len(m.tabPick.shown) != 4 {
+		t.Fatalf("after ctrl+u: expected 4 tabs, got %d", len(m.tabPick.shown))
+	}
+	m = press(t, m, "esc")
+	if m.tabPick != nil {
+		t.Fatal("expected esc to close tab picker")
+	}
+}
