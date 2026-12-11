@@ -37,6 +37,12 @@ type tab struct {
 	gitHeadLines     []string               // committed lines from HEAD
 	gitGutter        map[int]git.LineChange // 0-based line -> gutter diff sign
 	gitGutterVersion int                    // buffer version gitGutter was computed for
+
+	mdPreview      bool     // Ctrl+K M rendered Markdown preview mode
+	mdTop          int      // scroll offset in rendered Markdown lines
+	mdCache        []string // cached mdlite.RenderDocument output
+	mdCacheVersion int      // buffer version mdCache was rendered for
+	mdCacheWidth   int      // wrap width mdCache was rendered for
 }
 
 // activate makes tab i the active one. Out of range (or no tabs) leaves an

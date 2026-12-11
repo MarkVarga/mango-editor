@@ -141,6 +141,9 @@ func (m Model) renderEditor(h int) []string {
 }
 
 func (m Model) renderEditorWithWidth(h, w int) []string {
+	if m.buf != nil && m.tab != nil && m.tab.mdPreview {
+		return m.renderMarkdownPreview(h, w)
+	}
 	out := make([]string, h)
 	if m.buf == nil {
 		blank := editorBgStyle.Render(strings.Repeat(" ", w))

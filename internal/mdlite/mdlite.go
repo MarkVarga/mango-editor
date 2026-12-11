@@ -114,6 +114,34 @@ func Render(parts []lsp.HoverPart, maxWidth int, fileLang string) []string {
 	return out
 }
 
+var (
+	reTaskUnchecked = regexp.MustCompile(`^(\s*[-*+]\s+)\[ \]\s+`)
+	reTaskChecked   = regexp.MustCompile(`^(\s*[-*+]\s+)\[[xX]\]\s+`)
+)
+
+// RenderDocument renders a full Markdown document into styled terminal lines
+// wrapped to at most maxWidth cells, including task-list checkboxes.
+func RenderDocument(markdown string, maxWidth int) []string {
+	lines := strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n")
+	inFence := false
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		if reTaskUnchecked.MatchString(l) {
+			lines[i] = reTaskUnchecked.ReplaceAllString(l, "${1}☐ ")
+		} else if reTaskChecked.MatchString(l) {
+			lines[i] = reTaskChecked.ReplaceAllString(l, "${1}☑ ")
+		}
+	}
+	return Render([]lsp.HoverPart{{Kind: "markdown", Value: strings.Join(lines, "\n")}}, maxWidth, ".md")
+}
+
 // tidy drops leading/trailing blank lines and collapses blank runs.
 func tidy(lines []outLine) []outLine {
 	var out []outLine

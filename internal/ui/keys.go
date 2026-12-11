@@ -325,6 +325,10 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	if m.buf == nil {
 		return nil
 	}
+	if m.tab != nil && m.tab.mdPreview {
+		m.handleMarkdownPreviewKey(stroke, text)
+		return nil
+	}
 	if m.snip != nil && m.snip.tab == m.tab {
 		switch stroke {
 		case "tab":

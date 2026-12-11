@@ -376,6 +376,10 @@ func (m *Model) handleEditorMouseWheel(x, delta int) {
 	if m.buf == nil {
 		return
 	}
+	if m.tab != nil && m.tab.mdPreview {
+		m.scrollMarkdownPreview(delta)
+		return
+	}
 	m.top += delta
 	maxTop := max(0, m.buf.LineCount()-1)
 	if m.top < 0 {
