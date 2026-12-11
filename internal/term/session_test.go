@@ -303,3 +303,39 @@ func TestLightModeTerminalContrast(t *testing.T) {
 		t.Fatalf("unexpected unadapted bright white SGR 97 in %q", lines[0])
 	}
 }
+
+func TestSessionCtrlCInterruptsChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix PTY controlling-terminal SIGINT test")
+	}
+	sh, _ := DefaultShell()
+	s, err := StartSession(SessionConfig{
+		ID:      1,
+		Name:    "Shell",
+		Command: []string{sh, "-c", "sleep 30"},
+		Width:   80,
+		Height:  24,
+	})
+	if err != nil {
+		t.Fatalf("StartSession: %v", err)
+	}
+	defer s.Stop()
+
+	// Give the child shell + sleep a moment to start in the PTY foreground group.
+	time.Sleep(150 * time.Millisecond)
+
+	// Send Ctrl+C (0x03) through the PTY master; the kernel line discipline
+	// must deliver SIGINT to the foreground process group and terminate sleep.
+	if err := s.WriteInput(EncodeKey(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})); err != nil {
+		t.Fatalf("WriteInput Ctrl+C: %v", err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := s.Status(time.Now()); st == StatusExited || st == StatusFailed {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("child did not exit after Ctrl+C (status=%v)", s.Status(time.Now()))
+}

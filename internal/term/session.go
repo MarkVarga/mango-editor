@@ -116,6 +116,7 @@ func StartSession(cfg SessionConfig) (*Session, error) {
 		cmd.Dir = cfg.WorkDir
 	}
 	cmd.Env = buildEnv(os.Environ(), cfg.Theme)
+	configurePTYCommand(cmd)
 
 	if err := p.Start(cmd); err != nil {
 		cancel()
