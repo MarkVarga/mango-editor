@@ -97,29 +97,29 @@ type Model struct {
 	search          *projectSearch // open Ctrl+K / project search palette; nil when closed
 	lastSearchQuery string
 	lastSearchCase  bool
-	diagMode        bool              // Ctrl+K e Spacemacs-style File Errors transient state
-	diagPop         *diagPopup        // hover-style diagnostic detail popup
-	hunkPop         *hunkPopup        // Ctrl+K H inline/anchored git hunk diff & revert popup
-	diagList        *diagPalette      // Ctrl+K E project-wide diagnostics modal with preview
-	treeOp          *treeOpModal      // file tree create/rename/delete modal
-	treeHelp        bool              // ? file tree shortcuts Which-Key popup
-	themePick       *themePicker      // Ctrl+K t theme selector modal
+	diagMode        bool               // Ctrl+K e Spacemacs-style File Errors transient state
+	diagPop         *diagPopup         // hover-style diagnostic detail popup
+	hunkPop         *hunkPopup         // Ctrl+K H inline/anchored git hunk diff & revert popup
+	diagList        *diagPalette       // Ctrl+K E project-wide diagnostics modal with preview
+	treeOp          *treeOpModal       // file tree create/rename/delete modal
+	treeHelp        bool               // ? file tree shortcuts Which-Key popup
+	themePick       *themePicker       // Ctrl+K t theme selector modal
 	tabPick         *tabPicker         // Ctrl+K Tab open tabs switcher modal
 	lspCfg          *lspConfigModal    // Ctrl+K L / no-LSP configure or install server modal
 	fmtPick         *formatPickerModal // Ctrl+K F select formatter for filetype modal
 	projectPick     *projectPicker     // Ctrl+K P in-app project switcher modal
-	jump            *jumpSession      // Ctrl+K j Jump/Select word mode
-	smartSel        *smartSelectState // Ctrl+K S Smart Expand/Shrink Selection transient state
-	smartSelSeq     int               // monotonic counter to drop stale selectionRange replies
-	welcome         *welcomeScreen    // home dashboard when launched with no arguments
-	helpOpen        bool              // Ctrl+K ? full shortcuts cheatsheet modal
-	helpTop         int               // vertical scroll offset inside help modal
-	compSeq         int               // number of the newest completion request
-	compTimeout     time.Duration     // how long a completion request waits for the server
-	chordArmed      bool              // Ctrl+K was pressed, waiting for the second key
-	chordGroup      string            // active Which-Key sub-menu ("l" = LSP & Tools, "V" = View & Splits)
-	pick            *pickList         // open pick list (F12 or Shift+F12 results); nil when closed
-	back, fwd       []place           // navigation history (Alt+Left / Alt+Right)
+	jump            *jumpSession       // Ctrl+K j Jump/Select word mode
+	smartSel        *smartSelectState  // Ctrl+K S Smart Expand/Shrink Selection transient state
+	smartSelSeq     int                // monotonic counter to drop stale selectionRange replies
+	welcome         *welcomeScreen     // home dashboard when launched with no arguments
+	helpOpen        bool               // Ctrl+K ? full shortcuts cheatsheet modal
+	helpTop         int                // vertical scroll offset inside help modal
+	compSeq         int                // number of the newest completion request
+	compTimeout     time.Duration      // how long a completion request waits for the server
+	chordArmed      bool               // Ctrl+K was pressed, waiting for the second key
+	chordGroup      string             // active Which-Key sub-menu ("l" = LSP & Tools, "V" = View & Splits)
+	pick            *pickList          // open pick list (F12 or Shift+F12 results); nil when closed
+	back, fwd       []place            // navigation history (Alt+Left / Alt+Right)
 
 	focus          focus
 	status         string

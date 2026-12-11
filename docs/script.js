@@ -115,32 +115,34 @@
         ["Ctrl+K f / h", "Find / Find & Replace in file"],
         ["Ctrl+K g", "Go to Line"],
         ["Ctrl+K j", "Jump / Select word (2-letter labels)"],
-        ["Ctrl+K b / B", "Focus / Show-Hide file tree"],
-        ["Ctrl+K Tab", "Open Tabs switcher (1–9)"],
+        ["Ctrl+K b", "Focus file tree"],
+        ["Ctrl+K Tab", "Filterable Open Tabs switcher (fuzzy + 1–9)"],
         ["Ctrl+K P", "Switch Project (MRU picker)"]
       ]
     },
     {
-      group: "Code / LSP",
+      group: "Code & +LSP Tools (Ctrl+K l)",
       items: [
-        ["Ctrl+K S", "Smart Expand/Shrink Selection (←/→)"],
-        ["Ctrl+K i", "Hover info (2× to focus & scroll)"],
         ["Ctrl+K d / r", "Go to Definition / Find References"],
+        ["Ctrl+K i", "Hover info (2× focus, highlight & copy)"],
         ["Ctrl+K n / a", "Rename Symbol / Code Actions"],
-        ["Ctrl+K s / =", "Signature Help / Format Document"],
-        ["Ctrl+K c", "Toggle line comment"],
-        ["Ctrl+K e / E", "File Errors transient / Project Diagnostics"]
+        ["Ctrl+K c / =", "Toggle line comment / Format Document"],
+        ["Ctrl+K e", "File Errors popup (n/p, highlight & copy)"],
+        ["Ctrl+K l r / c", "Restart LSPs / Configure & Install LSP"],
+        ["Ctrl+K l f / e", "Select Formatter (Mason) / Project Diagnostics"],
+        ["Ctrl+K l s / S", "Signature Help / Smart Select (←/→)"]
       ]
     },
     {
-      group: "Workspaces & Splits",
+      group: "View, Splits (Ctrl+K v) & Workspaces",
       items: [
         ["Alt+1 / 2 / 3", "Switch Editor / Git / Agents tab"],
-        ["Ctrl+K G", "Open Git workspace (Magit)"],
-        ["Ctrl+K A", "Open Agents & Terminals"],
-        ["Ctrl+K W", "Cycle ARKAW keep-awake (auto/on/off)"],
-        ["Ctrl+K v / -", "Split vertical / horizontal"],
-        ["Ctrl+K o / x", "Switch pane / Close split"],
+        ["Ctrl+K v v / -", "Split vertical / horizontal"],
+        ["Ctrl+K ←/→/↑/↓", "Switch split pane directionally"],
+        ["Ctrl+K v x / b", "Close split pane / Show-Hide file tree"],
+        ["Ctrl+K v m / h", "Markdown Preview / Git Hunk Diff & Revert"],
+        ["Ctrl+K v w", "Cycle ARKAW keep-awake (auto/on/off)"],
+        ["Ctrl+K G / A", "Git workspace (Magit) / Agents & Terminals"],
         ["Ctrl+K t / ?", "Select theme / Scrollable cheatsheet"]
       ]
     },

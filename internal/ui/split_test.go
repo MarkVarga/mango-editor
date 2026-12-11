@@ -176,10 +176,10 @@ func TestCtrlKTabOpensTabPickerAndSwitches(t *testing.T) {
 
 func TestTabPickerFuzzyFilter(t *testing.T) {
 	m, dir := newTestModel(t, map[string]string{
-		"main.go":          "package main\n",
-		"pkg/handler.go":   "package pkg\n",
-		"pkg/helper.go":    "package pkg\n",
-		"docs/readme.md":   "# readme\n",
+		"main.go":        "package main\n",
+		"pkg/handler.go": "package pkg\n",
+		"pkg/helper.go":  "package pkg\n",
+		"docs/readme.md": "# readme\n",
 	})
 	m = openFile(t, m, dir, "main.go")
 	m = openFile(t, m, dir, "pkg/handler.go")
