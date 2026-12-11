@@ -25,7 +25,7 @@ Every option is strictly validated and clamped on load so extreme or malformed v
 | `theme` | `string` | `"mango-midnight-dusk"`, `"mango-sunlit-parchment"`, `"dark"`, `"light"` | `"mango-midnight-dusk"` | Active editor & syntax theme |
 | `tabWidth` | `int` | `1` – `16` (clamped) | `4` | Tab stop width & LSP formatting width |
 | `formatOnSave` | `bool` | `true` / `false` | `false` | Auto-format with LSP on `Ctrl+S` |
-| `showFileTree` | `bool` | `true` / `false` | `true` | Start with file tree visible (`Ctrl+K B` toggles live) |
+| `showFileTree` | `bool` | `true` / `false` | `true` | Start with file tree visible (`Ctrl+K v b` toggles live) |
 | `fileTreeWidth` | `int` | `15` – `50` (clamped) | `30` | Max width (columns) of file tree sidebar |
 | `showLineNumbers` | `bool` | `true` / `false` | `true` | Display line numbers in editor gutter |
 | `highlightActiveLine` | `bool` | `true` / `false` | `true` | Highlight current cursor line background |

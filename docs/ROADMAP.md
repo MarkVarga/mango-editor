@@ -59,8 +59,14 @@
 
 ---
 
-## `v0.9.1` — Daily-Driver Fixes *(in progress)*
-- [x] **Embedded terminal cursor visibility**: forward the live VT cursor position, shape, blink, and visibility to Bubble Tea's `View.Cursor` in the Agents & Terminals workspace (fixing the invisible cursor when typing in Termux shells and TUI agents), while hiding it on sidebar focus, scrollback, modals, and exited sessions.
+## `v0.10.0` — Daily-Driver Polish, Markdown Preview & WYSIWYG Which-Key *(released)*
+- [x] **100% WYSIWYG `Ctrl+K` Which-Key sub-menus**: decluttered root `Ctrl+K` popup to daily drivers plus two sub-menus (`+LSP & Tools` under `Ctrl+K l`, `+View & Splits` under `Ctrl+K v`) with `Backspace` navigation, removing hidden aliases.
+- [x] **Markdown Preview (`Ctrl+K v m`)**: per-tab Markdown Preview mode backed by `mdlite.RenderDocument` with syntax-highlighted code blocks, task checkboxes, scroll/mouse navigation, and live split-pane preview.
+- [x] **Inline Git Hunk Diff & Atomic Revert (`Ctrl+K v h`)**: anchored in-editor Git hunk diff popup with one-key atomic hunk revert.
+- [x] **LSP & Formatter Pickers**: Configure/Install LSP modal (`Ctrl+K l c`, auto-prompt on missing LSP, `CustomLSPs` persistence, Termux shebang resolution), Select Formatter modal (`Ctrl+K l f`, `CustomFormatters` persistence, async stdin/stdout CLI runner), and Restart LSPs (`Ctrl+K l r`).
+- [x] **Filterable Open Tabs (`Ctrl+K Tab`) & Unsaved-Changes Confirmation**: fuzzy filter input in the open-tabs switcher (preserving `1`–`9` hotkeys) and a confirmation popup when closing dirty tabs or quitting with unsaved changes.
+- [x] **Hover & Error Popup Highlight & Copy**: cursor navigation, text selection, and clipboard copy inside focused Hover (`Ctrl+K i`) and File Error (`Ctrl+K e`) popups.
+- [x] **Daily-Driver Editing & Terminal Fixes**: `Alt+Up`/`Alt+Down` line moving with atomic undo, `Ctrl+Enter`/`Ctrl+Shift+Enter` line insertion, manual file tree refresh, Termux completion keybinding fallback, light-mode terminal contrast, Unix PTY controlling terminal (`Setsid`/`Setctty`) so `Ctrl+C` delivers `SIGINT`, and live VT cursor forwarding (`View.Cursor`) in Agents & Terminals.
 
 ---
 
