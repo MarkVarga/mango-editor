@@ -22,7 +22,7 @@
 ## Demo
 
 <div align="center">
-  <img src="docs/assets/demo-v0.10.0.gif" alt="Mango Editor v0.10.0 Interactive Demo — WYSIWYG Which-Key Sub-Menus, Inline Git Hunk Diff, Filterable Open Tabs, Markdown Preview, Formatter &amp; LSP Pickers, and Unsaved Changes Confirmation" width="900" />
+  <img src="docs/assets/demo.gif" alt="Mango Editor Interactive Demo — Multi-Server LSP &amp; Linter Picker, WYSIWYG Which-Key, Markdown Preview, Magit-Inspired Git Workspace, Embedded PTY Agents, and Live Dark/Light Themes" width="900" />
 </div>
 
 ---
