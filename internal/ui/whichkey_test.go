@@ -31,7 +31,7 @@ func TestWhichKeySubmenusAndDeclutteredRoot(t *testing.T) {
 		t.Fatalf("expected 'l' sub-menu armed: armed=%v group=%q", m.chordArmed, m.chordGroup)
 	}
 	lv := viewText(m)
-	if !strings.Contains(lv, "Ctrl+K l — LSP & Tools") || !strings.Contains(lv, "Restart LSPs") || !strings.Contains(lv, "Select formatter") {
+	if !strings.Contains(lv, "Ctrl+K l — LSP & Tools") || !strings.Contains(lv, "Restart LSPs") || !strings.Contains(lv, "Select formatter") || !strings.Contains(lv, "Select linter") {
 		t.Fatalf("LSP sub-menu missing expected entries:\n%s", lv)
 	}
 

@@ -178,7 +178,7 @@ func (m Model) overlayInstallPrompt(lines []string, w int) []string {
 		return lines
 	}
 	// Don't compete with other popups/modals.
-	if m.lspCfg != nil || m.fmtPick != nil || m.tabPick != nil || m.projectPick != nil || m.themePick != nil ||
+	if m.lspCfg != nil || m.fmtPick != nil || m.lintPick != nil || m.tabPick != nil || m.projectPick != nil || m.themePick != nil ||
 		m.quick != nil || m.search != nil || m.diagList != nil || m.treeOp != nil ||
 		m.helpOpen || m.chordArmed || m.hunkPop != nil || m.hover != nil || m.diagPop != nil {
 		return lines

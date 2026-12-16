@@ -84,6 +84,36 @@ func TestConfigDirEnvOverride(t *testing.T) {
 	}
 }
 
+func TestConfigCustomLintersSaveLoadNormalize(t *testing.T) {
+	dir := t.TempDir()
+	want := Default()
+	want.CustomLinters = map[string]LinterConfig{
+		"PY":    {Command: "ruff", Args: []string{"server"}, Mason: "ruff"},
+		".ts":   {Command: "none"},
+		".bad":  {Command: "   "},
+		"  .go": {Name: "golangci-lint-langserver", Command: "golangci-lint-langserver", Mason: "golangci-lint-langserver"},
+	}
+	if err := SaveTo(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadFrom(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.CustomLinters) != 3 {
+		t.Fatalf("CustomLinters = %+v, want 3 normalized entries", got.CustomLinters)
+	}
+	if py := got.CustomLinters[".py"]; py.Name != "ruff" || py.Command != "ruff" || py.Mason != "ruff" {
+		t.Fatalf(".py linter = %+v", py)
+	}
+	if ts := got.CustomLinters[".ts"]; ts.Name != "None" || ts.Command != "none" {
+		t.Fatalf(".ts linter = %+v", ts)
+	}
+	if goL := got.CustomLinters[".go"]; goL.Name != "golangci-lint-langserver" || goL.Command != "golangci-lint-langserver" {
+		t.Fatalf(".go linter = %+v", goL)
+	}
+}
+
 func TestStateMRUOrderDedupCapAndPrune(t *testing.T) {
 	cfgDir := t.TempDir()
 	ws := t.TempDir()

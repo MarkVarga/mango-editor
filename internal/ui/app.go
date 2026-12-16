@@ -105,8 +105,9 @@ type Model struct {
 	treeHelp        bool               // ? file tree shortcuts Which-Key popup
 	themePick       *themePicker       // Ctrl+K t theme selector modal
 	tabPick         *tabPicker         // Ctrl+K Tab open tabs switcher modal
-	lspCfg          *lspConfigModal    // Ctrl+K L / no-LSP configure or install server modal
-	fmtPick         *formatPickerModal // Ctrl+K F select formatter for filetype modal
+	lspCfg          *lspConfigModal    // Ctrl+K l c / no-LSP configure or install server modal
+	fmtPick         *formatPickerModal // Ctrl+K l f select formatter for filetype modal
+	lintPick        *linterPickerModal // Ctrl+K l l select linter for filetype modal
 	projectPick     *projectPicker     // Ctrl+K P in-app project switcher modal
 	jump            *jumpSession       // Ctrl+K j Jump/Select word mode
 	smartSel        *smartSelectState  // Ctrl+K S Smart Expand/Shrink Selection transient state
@@ -139,6 +140,7 @@ func NewModel(root string) (Model, error) {
 	}
 	cfg, _ := config.Load()
 	loadCustomLSPs(cfg)
+	loadCustomLinters(cfg)
 	p, _ := theme.ByName(cfg.Theme)
 	applyTheme(p.WithOverrides(cfg.CustomColors))
 	initFocus := focusTree
@@ -396,6 +398,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.fmtPick != nil {
 			m.handleFormatPickerKey("", msg.Content)
+			return m, nil
+		}
+		if m.lintPick != nil {
+			m.handleLinterPickerKey("", msg.Content)
 			return m, nil
 		}
 		if m.jump != nil {
@@ -716,6 +722,7 @@ func (m Model) render() string {
 	editorLines = m.overlayTabPicker(editorLines, totalW)
 	editorLines = m.overlayLSPConfig(editorLines, totalW)
 	editorLines = m.overlayFormatPicker(editorLines, totalW)
+	editorLines = m.overlayLinterPicker(editorLines, totalW)
 	editorLines = m.overlayInstallPrompt(editorLines, totalW)
 	editorLines = m.overlayProjectPicker(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)

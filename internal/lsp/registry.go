@@ -79,9 +79,40 @@ type CatalogEntry struct {
 }
 
 var (
-	customMu    sync.RWMutex
-	customByExt = map[string]ServerSpec{}
+	customMu          sync.RWMutex
+	customByExt       = map[string]ServerSpec{}
+	customLinterByExt = map[string]ServerSpec{}
 )
+
+// LanguageIDForExt returns the LSP languageId for a file extension.
+func LanguageIDForExt(ext string) string {
+	ext = normalizeExt(ext)
+	if ext == "" {
+		return ""
+	}
+	if e, ok := byExt[ext]; ok && e.lang != "" {
+		return e.lang
+	}
+	switch ext {
+	case ".mjs", ".cjs":
+		return "javascript"
+	case ".pyw":
+		return "python"
+	case ".jsonc":
+		return "jsonc"
+	case ".zsh":
+		return "shellscript"
+	case ".markdown":
+		return "markdown"
+	case ".tfvars":
+		return "terraform"
+	case ".kts":
+		return "kotlin"
+	case ".gql":
+		return "graphql"
+	}
+	return strings.TrimPrefix(ext, ".")
+}
 
 // SetCustomServers replaces all user-configured extension -> ServerSpec mappings.
 func SetCustomServers(m map[string]ServerSpec) {
@@ -97,7 +128,7 @@ func SetCustomServers(m map[string]ServerSpec) {
 			spec.Name = filepath.Base(spec.Command)
 		}
 		if spec.LanguageID == "" {
-			spec.LanguageID = strings.TrimPrefix(ext, ".")
+			spec.LanguageID = LanguageIDForExt(ext)
 		}
 		spec.Args = append([]string(nil), spec.Args...)
 		customByExt[ext] = spec
@@ -114,12 +145,125 @@ func SetCustomServer(ext string, spec ServerSpec) {
 		spec.Name = filepath.Base(spec.Command)
 	}
 	if spec.LanguageID == "" {
-		spec.LanguageID = strings.TrimPrefix(ext, ".")
+		spec.LanguageID = LanguageIDForExt(ext)
 	}
 	spec.Args = append([]string(nil), spec.Args...)
 	customMu.Lock()
 	customByExt[ext] = spec
 	customMu.Unlock()
+}
+
+// SetCustomLinters replaces all user-configured extension -> linter ServerSpec mappings.
+func SetCustomLinters(m map[string]ServerSpec) {
+	customMu.Lock()
+	defer customMu.Unlock()
+	customLinterByExt = make(map[string]ServerSpec, len(m))
+	for ext, spec := range m {
+		ext = normalizeExt(ext)
+		if ext == "" || strings.TrimSpace(spec.Command) == "" {
+			continue
+		}
+		if spec.Name == "" {
+			if strings.EqualFold(spec.Command, "none") {
+				spec.Name = "None"
+			} else {
+				spec.Name = filepath.Base(spec.Command)
+			}
+		}
+		spec.Args = append([]string(nil), spec.Args...)
+		customLinterByExt[ext] = spec
+	}
+}
+
+// SetCustomLinter registers or updates a single extension -> linter ServerSpec mapping.
+// Pass Command == "none" to disable any built-in default linter for ext.
+func SetCustomLinter(ext string, spec ServerSpec) {
+	ext = normalizeExt(ext)
+	if ext == "" || strings.TrimSpace(spec.Command) == "" {
+		return
+	}
+	if spec.Name == "" {
+		if strings.EqualFold(spec.Command, "none") {
+			spec.Name = "None"
+		} else {
+			spec.Name = filepath.Base(spec.Command)
+		}
+	}
+	spec.Args = append([]string(nil), spec.Args...)
+	customMu.Lock()
+	customLinterByExt[ext] = spec
+	customMu.Unlock()
+}
+
+// ClearCustomLinter removes any user-configured linter override for ext,
+// restoring the built-in default (if any).
+func ClearCustomLinter(ext string) {
+	ext = normalizeExt(ext)
+	if ext == "" {
+		return
+	}
+	customMu.Lock()
+	delete(customLinterByExt, ext)
+	customMu.Unlock()
+}
+
+// DefaultLinterForExt returns the built-in auxiliary linter for ext, if any.
+func DefaultLinterForExt(ext string) (ServerSpec, bool) {
+	ext = normalizeExt(ext)
+	e, ok := byExt[ext]
+	if !ok || len(e.aux) == 0 {
+		return ServerSpec{}, false
+	}
+	s := e.aux[0]
+	s.Args = append([]string(nil), s.Args...)
+	s.LanguageID = e.lang
+	return s, true
+}
+
+// LinterForExt returns the currently active linter for ext (user override or
+// built-in default), or ok=false if linting is disabled/unconfigured.
+func LinterForExt(ext string) (ServerSpec, bool) {
+	ext = normalizeExt(ext)
+	if ext == "" {
+		return ServerSpec{}, false
+	}
+	customMu.RLock()
+	spec, ok := customLinterByExt[ext]
+	customMu.RUnlock()
+	if ok {
+		if strings.EqualFold(spec.Command, "none") {
+			return ServerSpec{}, false
+		}
+		spec.Args = append([]string(nil), spec.Args...)
+		if spec.LanguageID == "" {
+			if e, hasBuiltin := byExt[ext]; hasBuiltin {
+				spec.LanguageID = e.lang
+			} else {
+				spec.LanguageID = strings.TrimPrefix(ext, ".")
+			}
+		}
+		return spec, true
+	}
+	return DefaultLinterForExt(ext)
+}
+
+// LinterCatalog returns built-in and popular Mason-installable LSP linters
+// that users can bind to any file extension.
+func LinterCatalog() []CatalogEntry {
+	return []CatalogEntry{
+		{Spec: eslint, Extensions: []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"}, Summary: "JS / TS / JSX / TSX (ESLint)"},
+		{Spec: ServerSpec{Name: "biome", Command: "biome", Args: []string{"lsp-proxy"}, Mason: "biome", InstallHint: "npm i -g @biomejs/biome"}, Extensions: []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".jsonc", ".css"}, Summary: "JS / TS / JSON / CSS (Biome)"},
+		{Spec: ServerSpec{Name: "oxlint", Command: "oxlint", Args: []string{"--lsp"}, Mason: "oxlint", InstallHint: "npm i -g oxlint"}, Extensions: []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}, Summary: "JS / TS (Oxlint)"},
+		{Spec: ServerSpec{Name: "quick-lint-js", Command: "quick-lint-js", Args: []string{"--lsp-server"}, Mason: "quick-lint-js", InstallHint: "see quick-lint-js.com"}, Extensions: []string{".js", ".jsx", ".ts", ".tsx"}, Summary: "JS / TS (quick-lint-js)"},
+		{Spec: ServerSpec{Name: "ruff", Command: "ruff", Args: []string{"server"}, Mason: "ruff", InstallHint: "pip install ruff"}, Extensions: []string{".py", ".pyw"}, Summary: "Python (Ruff)"},
+		{Spec: ServerSpec{Name: "golangci-lint-langserver", Command: "golangci-lint-langserver", Mason: "golangci-lint-langserver", InstallHint: "go install github.com/nametake/golangci-lint-langserver@latest"}, Extensions: []string{".go"}, Summary: "Go (golangci-lint)"},
+		{Spec: ServerSpec{Name: "stylelint-lsp", Command: "stylelint-lsp", Args: []string{"--stdio"}, Mason: "stylelint-lsp", InstallHint: "npm i -g stylelint-lsp"}, Extensions: []string{".css", ".scss", ".less"}, Summary: "CSS / SCSS / Less (Stylelint)"},
+		{Spec: ServerSpec{Name: "tflint", Command: "tflint", Args: []string{"--langserver"}, Mason: "tflint", InstallHint: "see github.com/terraform-linters/tflint"}, Extensions: []string{".tf", ".tfvars"}, Summary: "Terraform (TFLint)"},
+		{Spec: ServerSpec{Name: "buf", Command: "buf", Args: []string{"lsp", "serve"}, Mason: "buf", InstallHint: "see buf.build/docs/installation"}, Extensions: []string{".proto"}, Summary: "Protobuf (Buf)"},
+		{Spec: ServerSpec{Name: "typos-lsp", Command: "typos-lsp", Mason: "typos-lsp", InstallHint: "cargo install typos-lsp"}, Summary: "Spell checker (any file)"},
+		{Spec: ServerSpec{Name: "harper-ls", Command: "harper-ls", Args: []string{"--stdio"}, Mason: "harper-ls", InstallHint: "cargo install harper-ls"}, Extensions: []string{".md", ".markdown", ".txt"}, Summary: "Grammar & prose (Harper)"},
+		{Spec: ServerSpec{Name: "vale-ls", Command: "vale-ls", Mason: "vale-ls", InstallHint: "see github.com/errata-ai/vale-ls"}, Extensions: []string{".md", ".markdown", ".txt"}, Summary: "Prose linter (Vale)"},
+	}
 }
 
 func normalizeExt(ext string) string {
@@ -175,34 +319,53 @@ func ForFile(path string) (ServerSpec, bool) {
 
 // ServersForFile returns all servers for path's extension (primary first, then
 // any auxiliary servers such as linters), each with LanguageID filled in.
-// User-configured mappings (SetCustomServer / SetCustomServers) take precedence.
+// User-configured mappings (SetCustomServer / SetCustomLinter) take precedence.
 func ServersForFile(path string) []ServerSpec {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != "" {
-		customMu.RLock()
-		spec, ok := customByExt[ext]
-		customMu.RUnlock()
-		if ok {
-			spec.Args = append([]string(nil), spec.Args...)
-			if spec.LanguageID == "" {
-				spec.LanguageID = strings.TrimPrefix(ext, ".")
-			}
-			return []ServerSpec{spec}
-		}
-	}
-	e, ok := byExt[ext]
-	if !ok {
+	if ext == "" {
 		return nil
 	}
-	out := make([]ServerSpec, 0, 1+len(e.aux))
-	clone := func(s ServerSpec) ServerSpec {
+	customMu.RLock()
+	customPrimary, hasCustomPrimary := customByExt[ext]
+	customLinter, hasCustomLinter := customLinterByExt[ext]
+	customMu.RUnlock()
+
+	e, hasBuiltin := byExt[ext]
+	lang := LanguageIDForExt(ext)
+
+	var out []ServerSpec
+	if hasCustomPrimary {
+		s := customPrimary
+		s.Args = append([]string(nil), s.Args...)
+		if s.LanguageID == "" {
+			s.LanguageID = lang
+		}
+		out = append(out, s)
+	} else if hasBuiltin {
+		s := e.spec
 		s.Args = append([]string(nil), s.Args...)
 		s.LanguageID = e.lang
-		return s
+		out = append(out, s)
 	}
-	out = append(out, clone(e.spec))
-	for _, a := range e.aux {
-		out = append(out, clone(a))
+
+	if hasCustomLinter {
+		if !strings.EqualFold(customLinter.Command, "none") {
+			s := customLinter
+			s.Args = append([]string(nil), s.Args...)
+			if s.LanguageID == "" {
+				s.LanguageID = lang
+			}
+			if len(out) == 0 || out[0].Name != s.Name {
+				out = append(out, s)
+			}
+		}
+	} else if !hasCustomPrimary && hasBuiltin {
+		for _, a := range e.aux {
+			s := a
+			s.Args = append([]string(nil), s.Args...)
+			s.LanguageID = e.lang
+			out = append(out, s)
+		}
 	}
 	return out
 }

@@ -176,6 +176,32 @@ func (lm *lspManager) setDiagnostics(serverName, fileKey string, list []lsp.Diag
 	lm.diags[fileKey] = merged
 }
 
+func (lm *lspManager) clearServerDiagnostics(serverName, fileKey string) {
+	bySrv := lm.diagsByServer[fileKey]
+	if bySrv == nil {
+		return
+	}
+	if _, ok := bySrv[serverName]; !ok {
+		return
+	}
+	delete(bySrv, serverName)
+	if len(bySrv) == 0 {
+		delete(lm.diagsByServer, fileKey)
+		delete(lm.diags, fileKey)
+		return
+	}
+	names := make([]string, 0, len(bySrv))
+	for n := range bySrv {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var merged []lsp.Diagnostic
+	for _, n := range names {
+		merged = append(merged, bySrv[n]...)
+	}
+	lm.diags[fileKey] = merged
+}
+
 func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case serverStartedMsg:
@@ -504,7 +530,7 @@ func (m Model) serverStatus(width int) string {
 	}
 	for _, aux := range specs[1:] {
 		st := m.lsp.state[aux.Name]
-		if st == "stopping" || st == "stopped" || st == "starting" || st == "ready" {
+		if st == "stopping" || st == "stopped" || st == "starting" || st == "ready" || st == "installing…" {
 			label := aux.Name
 			if label == "vscode-eslint-language-server" {
 				label = "eslint"

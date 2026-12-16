@@ -143,7 +143,7 @@ func (m *Model) handleWorkspaceBarClick(x int) tea.Cmd {
 
 func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton) (tea.Model, tea.Cmd) {
 	// Ignore clicks while a blocking modal is open.
-	if m.treeOp != nil || m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil || m.projectPick != nil || m.diagList != nil ||
+	if m.treeOp != nil || m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil || m.lintPick != nil || m.projectPick != nil || m.diagList != nil ||
 		m.search != nil || m.quick != nil || m.rename != nil || m.themePick != nil {
 		return m, nil
 	}

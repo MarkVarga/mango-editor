@@ -172,6 +172,10 @@ var leaderSubmenus = map[string]leaderSubmenu{
 				m.openFormatPicker()
 				return nil
 			}},
+			{key: "l", label: "Select linter", needsFile: true, run: func(m *Model) tea.Cmd {
+				m.openLinterPicker()
+				return nil
+			}},
 			{key: "e", label: "Project diagnostics", run: func(m *Model) tea.Cmd {
 				m.openDiagPalette()
 				return nil

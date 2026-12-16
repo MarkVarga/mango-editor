@@ -100,13 +100,15 @@ type formatPickerItem struct {
 }
 
 type formatPickerModal struct {
-	ext     string
-	catalog []formatPickerItem
-	query   []rune
-	cur     int
-	shown   []formatPickerItem
-	sel     int
-	top     int
+	ext      string
+	related  []string
+	applyAll bool
+	catalog  []formatPickerItem
+	query    []rune
+	cur      int
+	shown    []formatPickerItem
+	sel      int
+	top      int
 }
 
 func (m *Model) openFormatPicker() {
@@ -128,6 +130,7 @@ func (m *Model) openFormatPicker() {
 	m.search = nil
 	m.tabPick = nil
 	m.lspCfg = nil
+	m.lintPick = nil
 	m.projectPick = nil
 	m.themePick = nil
 	m.diagMode = false
@@ -177,9 +180,12 @@ func (m *Model) openFormatPicker() {
 		return 0
 	})
 
+	rel := relatedExtensions(ext)
 	modal := &formatPickerModal{
-		ext:     ext,
-		catalog: cat,
+		ext:      ext,
+		related:  rel,
+		applyAll: len(rel) > 1,
+		catalog:  cat,
 	}
 	modal.refilter()
 	m.fmtPick = modal
@@ -245,15 +251,19 @@ func (m *Model) handleFormatPickerKey(stroke, text string) tea.Cmd {
 	case "esc":
 		m.fmtPick = nil
 		return nil
+	case "ctrl+a":
+		if len(fp.related) > 1 {
+			fp.applyAll = !fp.applyAll
+		}
 	case "enter":
 		if n == 0 || fp.sel < 0 || fp.sel >= n {
 			m.fmtPick = nil
 			return nil
 		}
 		chosen := fp.shown[fp.sel]
-		ext := fp.ext
+		exts := pickerTargetExts(fp.ext, fp.related, fp.applyAll)
 		m.fmtPick = nil
-		return m.applyFormatConfig(ext, chosen.cfg)
+		return m.applyFormatConfig(exts, chosen.cfg)
 	case "down", "tab", "ctrl+n":
 		if n > 0 {
 			fp.sel = (fp.sel + 1) % n
@@ -320,40 +330,42 @@ func (m *Model) handleFormatPickerKey(stroke, text string) tea.Cmd {
 	return nil
 }
 
-func (m *Model) applyFormatConfig(ext string, fc config.FormatterConfig) tea.Cmd {
+func (m *Model) applyFormatConfig(exts []string, fc config.FormatterConfig) tea.Cmd {
+	if len(exts) == 0 {
+		return nil
+	}
+	label := pickerScopeLabel(exts)
 	if m.cfg.CustomFormatters == nil {
 		m.cfg.CustomFormatters = map[string]config.FormatterConfig{}
 	}
-	if strings.EqualFold(fc.Command, "lsp") {
-		delete(m.cfg.CustomFormatters, ext)
-	} else {
-		m.cfg.CustomFormatters[ext] = fc
-	}
-
 	cfg, _ := config.Load()
-	if strings.EqualFold(fc.Command, "lsp") {
-		delete(cfg.CustomFormatters, ext)
-	} else {
-		if cfg.CustomFormatters == nil {
-			cfg.CustomFormatters = map[string]config.FormatterConfig{}
+	for _, ext := range exts {
+		if strings.EqualFold(fc.Command, "lsp") {
+			delete(m.cfg.CustomFormatters, ext)
+			delete(cfg.CustomFormatters, ext)
+		} else {
+			m.cfg.CustomFormatters[ext] = fc
+			if cfg.CustomFormatters == nil {
+				cfg.CustomFormatters = map[string]config.FormatterConfig{}
+			}
+			cfg.CustomFormatters[ext] = fc
 		}
-		cfg.CustomFormatters[ext] = fc
 	}
 	_ = config.Save(cfg)
 
 	if strings.EqualFold(fc.Command, "lsp") {
-		m.status = fmt.Sprintf("formatter for %s set to %s", ext, fc.Name)
+		m.status = fmt.Sprintf("formatter for %s set to %s", label, fc.Name)
 		return m.requestFormatInternal(false)
 	}
 	if _, ok := m.findFormatter(fc); ok {
-		m.status = fmt.Sprintf("formatter for %s set to %s", ext, fc.Name)
+		m.status = fmt.Sprintf("formatter for %s set to %s", label, fc.Name)
 		return m.requestFormatInternal(false)
 	}
 	if m.lsp != nil && m.lsp.installer != nil && fc.Mason != "" {
-		m.status = fmt.Sprintf("installing %s for %s...", fc.Name, ext)
+		m.status = fmt.Sprintf("installing %s for %s...", fc.Name, label)
 		return m.installFormatterCmd(fc)
 	}
-	m.status = fmt.Sprintf("formatter for %s set to %s (not found on PATH)", ext, fc.Command)
+	m.status = fmt.Sprintf("formatter for %s set to %s (not found on PATH)", label, fc.Command)
 	return nil
 }
 
@@ -439,11 +451,18 @@ func (m Model) overlayFormatPicker(lines []string, w int) []string {
 	inner := max(18, min(68, w-2))
 	title := fmt.Sprintf(" Select Formatter for %s ", fp.ext)
 	foot := " ↑/↓ · Type formatter or command ({file}) · Enter apply · Esc "
+	if len(fp.related) > 1 {
+		foot = " ↑/↓ · Ctrl+A scope · Enter apply · Esc "
+	}
 
 	tTrunc := ansi.Truncate(title, inner, "")
 	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
 
-	hint := wkDimStyle.Render(" Pick a formatter for " + fp.ext + " or type a stdin→stdout command:")
+	hintText := " Pick a formatter for " + fp.ext + " or type a stdin→stdout command:"
+	if len(fp.related) > 1 {
+		hintText = pickerScopeHint(fp.ext, fp.related, fp.applyAll)
+	}
+	hint := wkDimStyle.Render(hintText)
 	box = append(box, pickBoxStyle.Render("│")+boxFill(hint, inner)+pickBoxStyle.Render("│"))
 
 	fieldW := max(1, inner-3)

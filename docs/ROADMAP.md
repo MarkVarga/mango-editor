@@ -70,6 +70,12 @@
 
 ---
 
+## `v0.11.0` — Linter Picker & Multi-Extension LSP/Formatter/Linter Scope *(released)*
+- [x] **Select Linter Picker (`Ctrl+K l l`)**: interactive fuzzy linter selector matching the LSP and formatter pickers, with Mason auto-install support (`eslint-lsp`, `biome`, `oxlint`, `quick-lint-js`, `ruff`, `golangci-lint-langserver`, `stylelint-lsp`, `tflint`, `buf`, `typos-lsp`, `harper-ls`, `vale-ls`), custom LSP linter command entry, `None (disable)` option, live status-bar updates, stale diagnostic cleanup on switch/disable, and `customLinters` persistence in `config.json`.
+- [x] **Multi-Extension Scope (`Ctrl+A`)**: LSP (`Ctrl+K l c`), Formatter (`Ctrl+K l f`), and Linter (`Ctrl+K l l`) pickers now apply to all related language-family extensions by default (e.g. `.ts`/`.tsx`/`.js`/`.jsx`/`.mjs`/`.cjs`, `.py`/`.pyw`, `.css`/`.scss`/`.less`, `.c`/`.h`/`.cpp`/`.cc`/`.hpp`) with per-extension `languageId` mapping and a `Ctrl+A` toggle for single-extension scope.
+
+---
+
 ## `v1.0.0` — Stable Daily-Driver Release
 - Zero known data-loss bugs (atomic save, external-modification guard, unsaved-change protection everywhere).
 - Stable `Ctrl+K` keymap and stable config schema (SemVer compatibility promise for `1.x`).

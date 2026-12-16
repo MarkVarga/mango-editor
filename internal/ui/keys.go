@@ -73,6 +73,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.fmtPick != nil { // Select formatter modal: takes every key
 		return m, m.handleFormatPickerKey(stroke, k.Text)
 	}
+	if m.lintPick != nil { // Select linter modal: takes every key
+		return m, m.handleLinterPickerKey(stroke, k.Text)
+	}
 	if m.hunkPop != nil && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" {
 		return m, m.handleHunkPopupKey(stroke, k.Text)
 	}

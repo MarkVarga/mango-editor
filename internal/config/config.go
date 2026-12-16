@@ -36,6 +36,17 @@ type FormatterConfig struct {
 	Mason   string   `json:"mason,omitempty"`
 }
 
+// LinterConfig describes a user-configured auxiliary linter language server for
+// a file extension (e.g. ".py" -> ruff, ".ts" -> biome).
+// Command == "none" disables any built-in default linter for that extension.
+type LinterConfig struct {
+	Name       string   `json:"name"`
+	Command    string   `json:"command"`
+	Args       []string `json:"args,omitempty"`
+	LanguageID string   `json:"languageId,omitempty"`
+	Mason      string   `json:"mason,omitempty"`
+}
+
 // Config holds safe, validated user-configurable editor settings.
 // Every field is normalized/clamped on load so invalid or extreme values
 // (whether hand-edited or written by an AI agent) can never break the UI.
@@ -53,6 +64,7 @@ type Config struct {
 	CustomColors        map[string]string          `json:"customColors,omitempty"`
 	CustomLSPs          map[string]LSPServerConfig `json:"customLSPs,omitempty"`
 	CustomFormatters    map[string]FormatterConfig `json:"customFormatters,omitempty"`
+	CustomLinters       map[string]LinterConfig    `json:"customLinters,omitempty"`
 }
 
 // Default returns the built-in default configuration.
@@ -255,6 +267,38 @@ func (c *Config) normalize() {
 			c.CustomFormatters = nil
 		} else {
 			c.CustomFormatters = clean
+		}
+	}
+	if len(c.CustomLinters) > 0 {
+		clean := make(map[string]LinterConfig, len(c.CustomLinters))
+		for ext, l := range c.CustomLinters {
+			ext = strings.ToLower(strings.TrimSpace(ext))
+			if ext == "" {
+				continue
+			}
+			if !strings.HasPrefix(ext, ".") {
+				ext = "." + ext
+			}
+			l.Command = strings.TrimSpace(l.Command)
+			if l.Command == "" {
+				continue
+			}
+			l.Name = strings.TrimSpace(l.Name)
+			if l.Name == "" {
+				if strings.EqualFold(l.Command, "none") {
+					l.Name = "None"
+				} else {
+					l.Name = filepath.Base(l.Command)
+				}
+			}
+			l.LanguageID = strings.TrimSpace(l.LanguageID)
+			l.Mason = strings.TrimSpace(l.Mason)
+			clean[ext] = l
+		}
+		if len(clean) == 0 {
+			c.CustomLinters = nil
+		} else {
+			c.CustomLinters = clean
 		}
 	}
 }

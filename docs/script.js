@@ -129,8 +129,8 @@
         ["Ctrl+K c / =", "Toggle line comment / Format Document"],
         ["Ctrl+K e", "File Errors popup (n/p, highlight & copy)"],
         ["Ctrl+K l r / c", "Restart LSPs / Configure & Install LSP"],
-        ["Ctrl+K l f / e", "Select Formatter (Mason) / Project Diagnostics"],
-        ["Ctrl+K l s / S", "Signature Help / Smart Select (←/→)"]
+        ["Ctrl+K l f / l", "Select Formatter / Select Linter (Ctrl+A scope)"],
+        ["Ctrl+K l e / s / S", "Project Diagnostics / Signature Help / Smart Select"]
       ]
     },
     {

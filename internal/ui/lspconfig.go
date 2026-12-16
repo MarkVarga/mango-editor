@@ -27,14 +27,76 @@ type lspConfigItem struct {
 	score       int
 }
 
+var extensionGroups = [][]string{
+	{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"},
+	{".py", ".pyw"},
+	{".c", ".h", ".cpp", ".cc", ".hpp"},
+	{".css", ".scss", ".less"},
+	{".html", ".htm"},
+	{".yaml", ".yml"},
+	{".sh", ".bash", ".zsh"},
+	{".json", ".jsonc"},
+	{".md", ".markdown"},
+	{".tf", ".tfvars"},
+	{".kt", ".kts"},
+	{".graphql", ".gql"},
+}
+
+// relatedExtensions returns the language-family extensions for ext (with ext
+// preserved in the group), or []string{ext} if ext is standalone.
+func relatedExtensions(ext string) []string {
+	ext = strings.ToLower(strings.TrimSpace(ext))
+	for _, g := range extensionGroups {
+		if slices.Contains(g, ext) {
+			return append([]string(nil), g...)
+		}
+	}
+	return []string{ext}
+}
+
+func pickerTargetExts(ext string, related []string, applyAll bool) []string {
+	if applyAll && len(related) > 1 {
+		return related
+	}
+	return []string{ext}
+}
+
+func pickerScopeLabel(exts []string) string {
+	if len(exts) <= 1 {
+		if len(exts) == 1 {
+			return exts[0]
+		}
+		return ""
+	}
+	return fmt.Sprintf("%s (+%d related)", exts[0], len(exts)-1)
+}
+
+func pickerScopeHint(ext string, related []string, applyAll bool) string {
+	if applyAll {
+		return fmt.Sprintf(" Scope: %s  (Ctrl+A: %s only)", strings.Join(related, " "), ext)
+	}
+	return fmt.Sprintf(" Scope: %s only  (Ctrl+A: all %d related)", ext, len(related))
+}
+
+func extInSlice(exts []string, ext string) bool {
+	for _, e := range exts {
+		if strings.EqualFold(e, ext) {
+			return true
+		}
+	}
+	return false
+}
+
 type lspConfigModal struct {
-	ext     string // lower-case file extension, e.g. ".zig"
-	catalog []lspConfigItem
-	query   []rune
-	cur     int
-	shown   []lspConfigItem
-	sel     int
-	top     int
+	ext      string   // lower-case file extension, e.g. ".zig"
+	related  []string // related language-family extensions (includes ext)
+	applyAll bool     // true = apply to all related extensions; toggle with Ctrl+A
+	catalog  []lspConfigItem
+	query    []rune
+	cur      int
+	shown    []lspConfigItem
+	sel      int
+	top      int
 }
 
 // loadCustomLSPs applies persisted CustomLSPs from config.Config to the LSP registry.
@@ -79,6 +141,8 @@ func (m *Model) openLSPConfigModal() {
 	m.quick = nil
 	m.search = nil
 	m.tabPick = nil
+	m.fmtPick = nil
+	m.lintPick = nil
 	m.projectPick = nil
 	m.themePick = nil
 	m.diagMode = false
@@ -116,9 +180,12 @@ func (m *Model) openLSPConfigModal() {
 		return 0
 	})
 
+	rel := relatedExtensions(ext)
 	modal := &lspConfigModal{
-		ext:     ext,
-		catalog: cat,
+		ext:      ext,
+		related:  rel,
+		applyAll: len(rel) > 1,
+		catalog:  cat,
 	}
 	modal.refilter()
 	m.lspCfg = modal
@@ -187,15 +254,19 @@ func (m *Model) handleLSPConfigKey(stroke, text string) tea.Cmd {
 	case "esc":
 		m.lspCfg = nil
 		return nil
+	case "ctrl+a":
+		if len(lc.related) > 1 {
+			lc.applyAll = !lc.applyAll
+		}
 	case "enter":
 		if n == 0 || lc.sel < 0 || lc.sel >= n {
 			m.lspCfg = nil
 			return nil
 		}
 		chosen := lc.shown[lc.sel]
-		ext := lc.ext
+		exts := pickerTargetExts(lc.ext, lc.related, lc.applyAll)
 		m.lspCfg = nil
-		return m.applyLSPConfig(ext, chosen.spec)
+		return m.applyLSPConfig(exts, chosen.spec)
 	case "down", "tab", "ctrl+n":
 		if n > 0 {
 			lc.sel = (lc.sel + 1) % n
@@ -262,34 +333,46 @@ func (m *Model) handleLSPConfigKey(stroke, text string) tea.Cmd {
 	return nil
 }
 
-func (m *Model) applyLSPConfig(ext string, spec lsp.ServerSpec) tea.Cmd {
-	if spec.LanguageID == "" {
-		spec.LanguageID = strings.TrimPrefix(ext, ".")
+func (m *Model) applyLSPConfig(exts []string, spec lsp.ServerSpec) tea.Cmd {
+	if len(exts) == 0 {
+		return nil
 	}
-	lsp.SetCustomServer(ext, spec)
+	label := pickerScopeLabel(exts)
 
-	// Persist mapping to user config.json.
+	// Persist mapping to user config.json for all target extensions.
 	cfg, _ := config.Load()
 	if cfg.CustomLSPs == nil {
 		cfg.CustomLSPs = map[string]config.LSPServerConfig{}
 	}
-	cfg.CustomLSPs[ext] = config.LSPServerConfig{
-		Name:       spec.Name,
-		Command:    spec.Command,
-		Args:       append([]string(nil), spec.Args...),
-		LanguageID: spec.LanguageID,
-		Mason:      spec.Mason,
+	if m.cfg.CustomLSPs == nil {
+		m.cfg.CustomLSPs = map[string]config.LSPServerConfig{}
+	}
+	for _, ext := range exts {
+		s := spec
+		if len(exts) > 1 || s.LanguageID == "" {
+			s.LanguageID = lsp.LanguageIDForExt(ext)
+		}
+		lsp.SetCustomServer(ext, s)
+		entry := config.LSPServerConfig{
+			Name:       s.Name,
+			Command:    s.Command,
+			Args:       append([]string(nil), s.Args...),
+			LanguageID: s.LanguageID,
+			Mason:      s.Mason,
+		}
+		m.cfg.CustomLSPs[ext] = entry
+		cfg.CustomLSPs[ext] = entry
 	}
 	_ = config.Save(cfg)
 
 	if m.lsp == nil {
-		m.status = fmt.Sprintf("configured %s for %s", spec.Name, ext)
+		m.status = fmt.Sprintf("configured %s for %s", spec.Name, label)
 		return nil
 	}
 
 	// Reset sync state on matching tabs so syncLSP opens them on the new server.
 	for _, t := range m.tabs {
-		if strings.EqualFold(filepath.Ext(t.buf.Path), ext) {
+		if extInSlice(exts, filepath.Ext(t.buf.Path)) {
 			t.lspSynced = false
 			t.lspVersion = 0
 		}
@@ -298,18 +381,18 @@ func (m *Model) applyLSPConfig(ext string, spec lsp.ServerSpec) tea.Cmd {
 
 	// If already running, syncLSP will immediately send didOpen on this Update.
 	if c := m.lsp.clients[spec.Name]; c != nil && !c.Exited() {
-		m.status = fmt.Sprintf("configured %s for %s", spec.Name, ext)
+		m.status = fmt.Sprintf("configured %s for %s", spec.Name, label)
 		return nil
 	}
 	delete(m.lsp.state, spec.Name)
 
 	if exe, err := m.lsp.find(spec); err == nil {
 		m.lsp.state[spec.Name] = "starting"
-		m.status = fmt.Sprintf("configured %s for %s — starting...", spec.Name, ext)
+		m.status = fmt.Sprintf("configured %s for %s — starting...", spec.Name, label)
 		return m.lsp.startServer(spec, exe)
 	}
 	if m.lsp.installer != nil && spec.Mason != "" {
-		m.status = fmt.Sprintf("installing %s for %s...", spec.Name, ext)
+		m.status = fmt.Sprintf("installing %s for %s...", spec.Name, label)
 		return m.lsp.installServer(spec)
 	}
 	hint := spec.InstallHint
@@ -317,7 +400,7 @@ func (m *Model) applyLSPConfig(ext string, spec lsp.ServerSpec) tea.Cmd {
 		hint = spec.Command + " not found on PATH"
 	}
 	m.lsp.state[spec.Name] = "not installed: " + hint
-	m.status = fmt.Sprintf("configured %s for %s (%s)", spec.Name, ext, hint)
+	m.status = fmt.Sprintf("configured %s for %s (%s)", spec.Name, label, hint)
 	return nil
 }
 
@@ -329,11 +412,18 @@ func (m Model) overlayLSPConfig(lines []string, w int) []string {
 	inner := max(18, min(68, w-2))
 	title := fmt.Sprintf(" Configure LSP for %s ", lc.ext)
 	foot := " ↑/↓ · Type server or command · Enter select/install · Esc "
+	if len(lc.related) > 1 {
+		foot = " ↑/↓ · Ctrl+A scope · Enter select/install · Esc "
+	}
 
 	tTrunc := ansi.Truncate(title, inner, "")
 	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
 
-	hint := wkDimStyle.Render(" Pick a server to use/install, or type a custom LSP command:")
+	hintText := " Pick a server to use/install, or type a custom LSP command:"
+	if len(lc.related) > 1 {
+		hintText = pickerScopeHint(lc.ext, lc.related, lc.applyAll)
+	}
+	hint := wkDimStyle.Render(hintText)
 	box = append(box, pickBoxStyle.Render("│")+boxFill(hint, inner)+pickBoxStyle.Render("│"))
 
 	fieldW := max(1, inner-3)
