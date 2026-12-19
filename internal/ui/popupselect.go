@@ -119,23 +119,32 @@ func (ps *popupSelection) moveCursor(dir string, plain [][]rune, rows int) {
 	ps.cur = clampPopupPos(p, plain)
 }
 
-// handleKey processes selection & copy keys for a popup.
-// Returns (handled, copyText, shouldScrollTop).
+// enterCursor activates cursor navigation inside a popup without starting a
+// text selection. The cursor starts at the first non-space rune on top.
+func (ps *popupSelection) enterCursor(plain [][]rune, top int) {
+	if len(plain) == 0 {
+		return
+	}
+	ps.active = true
+	ps.selecting = false
+	line := max(0, min(top, len(plain)-1))
+	col := 0
+	for col < len(plain[line]) && plain[line][col] == ' ' {
+		col++
+	}
+	ps.cur = buffer.Pos{Line: line, Col: col}
+	ps.anchor = ps.cur
+}
+
+// handleKey processes cursor navigation, text selection, and copy keys for a popup.
+// Returns (handled, copyText).
 func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *int, rows int) (handled bool, copied string) {
 	if len(plain) == 0 {
 		return false, ""
 	}
 	ensureCursor := func() {
 		if !ps.active {
-			ps.active = true
-			line := max(0, min(*top, len(plain)-1))
-			// Start at first non-space rune on the top visible line for convenience.
-			col := 0
-			for col < len(plain[line]) && plain[line][col] == ' ' {
-				col++
-			}
-			ps.cur = buffer.Pos{Line: line, Col: col}
-			ps.anchor = ps.cur
+			ps.enterCursor(plain, *top)
 		}
 	}
 	keepVisible := func() {
@@ -196,11 +205,16 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		return false, ""
 	}
 
-	// While selection/cursor mode is active, Esc exits selection mode first.
+	// While selection is active, Esc clears the selection and stays in cursor mode.
+	// When not selecting, return false so the popup caller decides whether to exit
+	// cursor mode or close the popup.
 	if stroke == "esc" {
-		ps.active = false
-		ps.selecting = false
-		return true, ""
+		if ps.selecting {
+			ps.selecting = false
+			ps.anchor = ps.cur
+			return true, ""
+		}
+		return false, ""
 	}
 
 	// Movement keys inside active cursor mode.
@@ -245,14 +259,19 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 }
 
 // renderLine renders lineIdx with selection highlight and popup cursor when
-// ps.active is true; otherwise returns the original ANSI-styled line.
+// ps.active is true; lines without the cursor or selection keep their original
+// ANSI styling.
 func (ps *popupSelection) renderLine(lineIdx int, styled string, plain [][]rune) string {
 	if !ps.active || lineIdx < 0 || lineIdx >= len(plain) {
 		return styled
 	}
-	runes := plain[lineIdx]
 	start, end, hasSel := ps.bounds(plain)
 	cur := clampPopupPos(ps.cur, plain)
+	lineInSel := hasSel && lineIdx >= start.Line && lineIdx <= end.Line
+	if lineIdx != cur.Line && !lineInSel {
+		return styled
+	}
+	runes := plain[lineIdx]
 	selHighlight := lipgloss.NewStyle().Background(selectionBg)
 
 	var sb strings.Builder

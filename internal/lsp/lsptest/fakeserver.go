@@ -245,7 +245,7 @@ func run(mode string) {
 			json.Unmarshal(m.Params, &p)
 			send(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
 				"params": lsp.PublishDiagnosticsParams{URI: p.TextDocument.URI, Diagnostics: []lsp.Diagnostic{}}})
-		case m.Method == "textDocument/definition":
+		case m.Method == "textDocument/definition", m.Method == "textDocument/typeDefinition":
 			answerDefinition(send, m)
 		case m.Method == "textDocument/references":
 			answerReferences(send, m)

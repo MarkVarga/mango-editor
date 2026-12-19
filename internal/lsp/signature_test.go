@@ -44,7 +44,7 @@ func TestParseSignatureHelp(t *testing.T) {
 			"signatures": [{
 				"label": "f(a int, b int)",
 				"documentation": {"kind": "plaintext", "value": "does f"},
-				"parameters": [{"label": "a int"}, {"label": "b int"}]
+				"parameters": [{"label": "a int", "documentation": "first arg"}, {"label": "b int"}]
 			}]
 		}`, SignatureHelp{
 			ActiveSignature: 0,
@@ -52,7 +52,7 @@ func TestParseSignatureHelp(t *testing.T) {
 			Signatures: []SignatureInfo{{
 				Label:         "f(a int, b int)",
 				Documentation: "does f",
-				Parameters:    []ParameterInfo{{Label: "a int"}, {Label: "b int"}},
+				Parameters:    []ParameterInfo{{Label: "a int", Documentation: "first arg"}, {Label: "b int"}},
 			}},
 		}, false},
 		{"offset params and per-sig activeParameter", `{

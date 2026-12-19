@@ -77,6 +77,21 @@ func TestSigManualChordAndEscCloses(t *testing.T) {
 	}
 }
 
+func TestSigDirectKeybindsOnDemand(t *testing.T) {
+	for _, stroke := range []string{"ctrl+shift+space", "alt+shift+space", "alt+p"} {
+		t.Run(stroke, func(t *testing.T) {
+			m, _, cmd := sigModel(t, "one")
+			m = pumpScript(t, m, cmd,
+				step{when: ready, act: pressAct(stroke)},
+				step{when: hasSig},
+			)
+			if v := viewText(m); !strings.Contains(v, "add(a int, b string) bool") {
+				t.Fatalf("%s: view missing signature help:\n%s", stroke, v)
+			}
+		})
+	}
+}
+
 func TestSigOverloadsCycleWithAltUpDown(t *testing.T) {
 	m, _, cmd := sigModel(t, "overloads")
 	m = pumpScript(t, m, cmd,

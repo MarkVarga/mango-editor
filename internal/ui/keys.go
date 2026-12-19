@@ -23,8 +23,19 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	stroke := k.Keystroke()
-	if stroke != "ctrl+q" {
-		m.quitArmed = false
+	if m.quitArmed {
+		if stroke == "esc" {
+			m.quitArmed = false
+			m.status = ""
+			return m, nil
+		}
+		if stroke == "ctrl+s" && m.workspace != wsEditor {
+			m.quitArmed = false
+			return m, m.saveCmd()
+		}
+		if stroke != "ctrl+q" {
+			m.quitArmed = false
+		}
 	}
 	if m.helpOpen { // full shortcuts modal: focused & scrollable; Esc/q closes
 		m.handleHelpKey(stroke, k.Text)
@@ -289,6 +300,9 @@ func (m *Model) treeKey(stroke, text string) tea.Cmd {
 	case "r", "f2":
 		m.openTreeRename()
 		return nil
+	case "m":
+		m.openTreeMove()
+		return nil
 	case "d", "delete":
 		m.openTreeDelete()
 		return nil
@@ -384,6 +398,11 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	switch stroke {
 	case "ctrl+space", "ctrl+@", "alt+space": // NUL / Termux fallback; terminals differ in the name they report
 		cmd = m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
+	case "ctrl+shift+space", "alt+shift+space", "alt+p": // VS Code parameter hints + legacy terminal fallbacks
+		cmd = m.requestSignatureHelp(true, lsp.SignatureHelpContext{
+			TriggerKind: lsp.SigTriggerInvoked,
+			IsRetrigger: m.sig != nil,
+		})
 	case "alt+up":
 		if !m.cycleSignature(-1) {
 			edited = m.moveLines(-1)
@@ -514,7 +533,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	m.snippetAdjust(oldLines, oldEndLen, edited)
 	m.scrollToCursor()
 	cmd = tea.Batch(cmd, m.completionAfterKey(typed, stroke == "backspace", hasSel, edited))
-	cmd = tea.Batch(cmd, m.signatureAfterKey(typed, edited))
+	cmd = tea.Batch(cmd, m.signatureAfterKey(typed, edited, m.cur != before))
 	if edited {
 		return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
 	}

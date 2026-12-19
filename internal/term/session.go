@@ -342,6 +342,96 @@ func (s *Session) WriteInput(p []byte) error {
 	return err
 }
 
+// Paste sends pasted text to the embedded terminal, automatically wrapping it
+// in bracketed paste sequences if the running program enabled bracketed paste.
+func (s *Session) Paste(text string) error {
+	if s == nil || text == "" {
+		return nil
+	}
+	s.mu.Lock()
+	if s.exited || s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.lastOutputAt = time.Now()
+	emu := s.emu
+	s.mu.Unlock()
+	emu.Paste(text)
+	return nil
+}
+
+// ExtractText returns the plain text selected in the terminal viewport at
+// scrollOffset from (startRow, startCol) to (endRow, endCol), inclusive of both
+// endpoints. Trailing blank cells on each line are trimmed.
+func (s *Session) ExtractText(scrollOffset, startRow, startCol, endRow, endCol int) string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	w := s.width
+	h := s.height
+	emu := s.emu
+	s.mu.Unlock()
+	if emu == nil || w <= 0 || h <= 0 {
+		return ""
+	}
+
+	if startRow > endRow || (startRow == endRow && startCol > endCol) {
+		startRow, endRow = endRow, startRow
+		startCol, endCol = endCol, startCol
+	}
+	startRow = max(0, min(startRow, h-1))
+	endRow = max(0, min(endRow, h-1))
+	startCol = max(0, min(startCol, w-1))
+	endCol = max(0, min(endCol, w-1))
+
+	sbLen := 0
+	if scrollOffset > 0 && !emu.IsAltScreen() {
+		sbLen = emu.ScrollbackLen()
+		if scrollOffset > sbLen {
+			scrollOffset = sbLen
+		}
+	} else {
+		scrollOffset = 0
+	}
+
+	cellAt := func(row, col int) *uv.Cell {
+		if scrollOffset > 0 && row < scrollOffset {
+			return emu.ScrollbackCellAt(col, sbLen-scrollOffset+row)
+		}
+		return emu.CellAt(col, row-scrollOffset)
+	}
+
+	lines := make([]string, 0, endRow-startRow+1)
+	for r := startRow; r <= endRow; r++ {
+		c0, c1 := 0, w-1
+		if r == startRow {
+			c0 = startCol
+		}
+		if r == endRow {
+			c1 = endCol
+		}
+		var sb strings.Builder
+		for c := c0; c <= c1; c++ {
+			cell := cellAt(r, c)
+			if cell == nil {
+				sb.WriteByte(' ')
+				continue
+			}
+			if cell.Width == 0 {
+				continue
+			}
+			if cell.Content == "" {
+				sb.WriteByte(' ')
+			} else {
+				sb.WriteString(cell.Content)
+			}
+		}
+		lines = append(lines, strings.TrimRight(sb.String(), " "))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // Resize updates both the PTY window size and the VT emulator dimensions.
 func (s *Session) Resize(w, h int) {
 	w = max(10, w)

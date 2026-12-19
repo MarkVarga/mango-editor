@@ -20,6 +20,7 @@ const (
 	treeOpNewFile treeOpKind = iota
 	treeOpNewDir
 	treeOpRename
+	treeOpMove
 	treeOpDelete
 )
 
@@ -83,6 +84,26 @@ func (m *Model) openTreeRename() {
 		targetName: n.Name,
 		isDir:      n.IsDir,
 		input:      newRenameBox(n.Name),
+	}
+}
+
+func (m *Model) openTreeMove() {
+	nodes := m.tree.Visible()
+	if len(nodes) == 0 {
+		return
+	}
+	idx := min(max(0, m.treeSel), len(nodes)-1)
+	n := nodes[idx]
+	m.awaitingPaste = false
+	m.chordArmed = false
+	m.hover = nil
+	m.treeOp = &treeOpModal{
+		kind:       treeOpMove,
+		dir:        filepath.Dir(n.Path),
+		targetPath: n.Path,
+		targetName: n.Name,
+		isDir:      n.IsDir,
+		input:      newRenameBox(filepath.ToSlash(m.relPath(n.Path))),
 	}
 }
 
@@ -173,6 +194,8 @@ func (m *Model) handleTreeOpKey(stroke, text string) tea.Cmd {
 			m.execTreeCreate()
 		case treeOpRename:
 			m.execTreeRename()
+		case treeOpMove:
+			m.execTreeMove()
 		}
 	}
 	return nil
@@ -304,7 +327,107 @@ func (m *Model) execTreeRename() {
 		m.treeSel = sel
 		m.scrollTree()
 	}
+	if m.gitRoot != "" {
+		m.gitDirty = true
+	}
 	m.status = "renamed to " + newName
+}
+
+// validateMoveDest resolves a workspace-relative destination path or directory
+// for moving op.targetPath inside m.tree.Root.Path.
+func (m Model) validateMoveDest(op *treeOpModal, raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", fmt.Errorf("destination cannot be empty")
+	}
+	intoDir := strings.HasSuffix(name, "/") || strings.HasSuffix(name, "\\")
+	norm := filepath.FromSlash(name)
+	if filepath.IsAbs(norm) {
+		return "", fmt.Errorf("path must be relative")
+	}
+	cleaned := filepath.Clean(norm)
+	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path escapes workspace")
+	}
+	var dest string
+	if cleaned == "." {
+		dest = filepath.Join(m.tree.Root.Path, op.targetName)
+	} else {
+		dest = filepath.Join(m.tree.Root.Path, cleaned)
+		if intoDir {
+			dest = filepath.Join(dest, op.targetName)
+		} else if st, err := os.Stat(dest); err == nil && st.IsDir() && !lsp.SamePath(dest, op.targetPath) {
+			dest = filepath.Join(dest, op.targetName)
+		}
+	}
+	if !pathMatchesOrInside(m.tree.Root.Path, dest, true) || lsp.SamePath(m.tree.Root.Path, dest) {
+		return "", fmt.Errorf("path escapes workspace")
+	}
+	if op.isDir && pathMatchesOrInside(op.targetPath, dest, true) && !lsp.SamePath(op.targetPath, dest) {
+		return "", fmt.Errorf("cannot move folder into itself")
+	}
+	return dest, nil
+}
+
+func (m *Model) execTreeMove() {
+	op := m.treeOp
+	dest, err := m.validateMoveDest(op, string(op.input.text))
+	if err != nil {
+		op.errMsg = err.Error()
+		return
+	}
+	if dest == op.targetPath {
+		m.treeOp = nil
+		return
+	}
+	// Block overwriting another file, but allow case-only renames on case-insensitive FS.
+	if !lsp.SamePath(op.targetPath, dest) {
+		if _, err := os.Stat(dest); err == nil {
+			op.errMsg = "already exists: " + m.relPath(dest)
+			return
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		op.errMsg = err.Error()
+		return
+	}
+	if err := os.Rename(op.targetPath, dest); err != nil {
+		op.errMsg = err.Error()
+		return
+	}
+
+	// Update any open tabs pointing to the moved file or inside the moved folder.
+	for _, t := range m.tabs {
+		if lsp.SamePath(t.buf.Path, op.targetPath) {
+			m.closeLSP(t)
+			t.buf.Path = dest
+			t.bufKey = lsp.Canonical(dest)
+			t.lspSynced = false
+			t.auxSynced = nil
+			t.rehighlight()
+		} else if op.isDir {
+			if rel, ok := relDescendant(op.targetPath, t.buf.Path); ok {
+				m.closeLSP(t)
+				updated := filepath.Join(dest, rel)
+				t.buf.Path = updated
+				t.bufKey = lsp.Canonical(updated)
+				t.lspSynced = false
+				t.auxSynced = nil
+				t.rehighlight()
+			}
+		}
+	}
+
+	m.treeOp = nil
+	_ = m.tree.Refresh()
+	if sel, ok := m.tree.Reveal(dest); ok {
+		m.treeSel = sel
+		m.scrollTree()
+	}
+	if m.gitRoot != "" {
+		m.gitDirty = true
+	}
+	m.status = "moved to " + m.relPath(dest)
 }
 
 func (m *Model) execTreeDelete() {
@@ -381,6 +504,12 @@ func (m Model) overlayTreeOp(lines []string, w int) []string {
 		foot = " Enter rename · Esc cancel "
 		body = append(body, " "+wkDimStyle.Render(m.relPath(op.targetPath)))
 		body = append(body, " "+renderInputField(op.input, max(1, inner-2)))
+	case treeOpMove:
+		title = " Move "
+		foot = " Enter move · Esc cancel "
+		body = append(body, " "+wkDimStyle.Render("from "+m.relPath(op.targetPath)))
+		body = append(body, " "+renderInputField(op.input, max(1, inner-2)))
+		body = append(body, " "+wkDimStyle.Render("Destination path or folder (e.g. dir/ or . for root)"))
 	case treeOpDelete:
 		title = " Delete "
 		foot = " y / Enter delete · n / Esc cancel "

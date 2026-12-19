@@ -95,3 +95,30 @@ func (c *Client) Hover(ctx context.Context, path string, pos Position) ([]HoverP
 	}
 	return parseHover(raw)
 }
+
+// HoverWithVerbosity sends textDocument/hover with an explicit verbosityLevel
+// (supported by TypeScript 5.9+ / vtsls / tsserver expandable hover).
+func (c *Client) HoverWithVerbosity(ctx context.Context, path string, pos Position, verbosityLevel int) ([]HoverPart, error) {
+	raw, err := c.request(ctx, "textDocument/hover", map[string]any{
+		"textDocument":   map[string]any{"uri": PathToURI(Canonical(path))},
+		"position":       pos,
+		"verbosityLevel": verbosityLevel,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseHover(raw)
+}
+
+// HoverPartsEqual reports whether two hover part slices contain the same text.
+func HoverPartsEqual(a, b []HoverPart) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Kind != b[i].Kind || a[i].Lang != b[i].Lang || strings.TrimSpace(a[i].Value) != strings.TrimSpace(b[i].Value) {
+			return false
+		}
+	}
+	return true
+}

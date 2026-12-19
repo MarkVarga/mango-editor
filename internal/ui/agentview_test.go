@@ -320,3 +320,84 @@ func TestAgentTerminalViewCursor(t *testing.T) {
 		t.Fatal("expected nil View().Cursor in Editor workspace")
 	}
 }
+
+func TestAgentMouseSelectCopyAndPaste(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"main.go": "original\n"})
+	m = openFile(t, m, dir, "main.go")
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	m.clip = &fakeClipboard{}
+	m.workspace = wsAgents
+	defer m.Close()
+
+	// Launch a command that echoes output and stays alive briefly to accept input.
+	var cmd []string
+	if runtime.GOOS == "windows" {
+		cmd = []string{"cmd.exe", "/c", "echo SELECT_ME_NOW & ping -n 4 127.0.0.1 >nul"}
+	} else {
+		cmd = []string{"sh", "-c", "printf 'SELECT_ME_NOW\\n'; cat"}
+	}
+	m.launchAgentSession("test-term", "custom", cmd, false)
+
+	// Wait for SELECT_ME_NOW to appear on row 0 of the terminal pane.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(viewText(m), "SELECT_ME_NOW") {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !strings.Contains(viewText(m), "SELECT_ME_NOW") {
+		t.Fatalf("terminal never displayed SELECT_ME_NOW:\n%s", viewText(m))
+	}
+
+	// Row 0 of terminal content is at Y = workspaceBarHeight (1) + paneHeader (1) = 2.
+	termRowY := m.workspaceBarHeight() + 1
+	// Drag-select columns 0..12 ("SELECT_ME_NOW").
+	m = update(t, m, tea.MouseClickMsg{X: 0, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseMotionMsg{X: 12, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseReleaseMsg{X: 12, Y: termRowY, Button: tea.MouseLeft})
+
+	if !m.agentView.hasTermSel(m.agentView.activeSession()) {
+		t.Fatal("expected active terminal selection after mouse drag")
+	}
+	if !strings.Contains(viewText(m), "selected · Ctrl+C / Right-click copy") {
+		t.Fatalf("expected selection hint in terminal header:\n%s", viewText(m))
+	}
+
+	// Ctrl+C copies the selection and clears it without terminating the session.
+	m = press(t, m, "ctrl+c")
+	if m.localClip != "SELECT_ME_NOW" {
+		t.Fatalf("localClip = %q, want %q", m.localClip, "SELECT_ME_NOW")
+	}
+	if m.agentView.hasTermSel(m.agentView.activeSession()) {
+		t.Fatal("expected selection cleared after Ctrl+C copy")
+	}
+
+	// Drag-select again and right-click to copy.
+	m = update(t, m, tea.MouseClickMsg{X: 0, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseMotionMsg{X: 5, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseReleaseMsg{X: 5, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseClickMsg{X: 2, Y: termRowY, Button: tea.MouseRight})
+	if m.localClip != "SELECT" {
+		t.Fatalf("right-click copy = %q, want %q", m.localClip, "SELECT")
+	}
+
+	// Bracketed paste (tea.PasteMsg) in Agents workspace must NOT leak into hidden editor buffer,
+	// and must deliver pasted text into the terminal PTY.
+	m = update(t, m, tea.PasteMsg{Content: "PASTED_IN_TERM\r"})
+	if m.buf.Text() != "original\n" {
+		t.Fatalf("PasteMsg in Agents leaked into hidden editor buffer: %q", m.buf.Text())
+	}
+	if runtime.GOOS != "windows" {
+		deadline = time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			if strings.Contains(viewText(m), "PASTED_IN_TERM") {
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if !strings.Contains(viewText(m), "PASTED_IN_TERM") {
+			t.Fatalf("expected pasted text echoed in terminal:\n%s", viewText(m))
+		}
+	}
+}

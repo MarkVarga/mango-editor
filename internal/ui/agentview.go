@@ -42,6 +42,11 @@ type agentConfirmModal struct {
 	count     int
 }
 
+type termPos struct {
+	Row int // 0-based row inside terminal viewport
+	Col int // 0-based column inside terminal viewport
+}
+
 type agentWorkspace struct {
 	sessions       []*term.Session
 	sel            int
@@ -49,6 +54,14 @@ type agentWorkspace struct {
 	focus          agentFocus
 	sidebarVisible bool
 	nextID         int
+
+	// Mouse drag selection inside the active terminal viewport.
+	selSessionID int
+	selScrollOff int
+	selActive    bool
+	selDragging  bool
+	selAnchor    termPos
+	selCur       termPos
 
 	notifyCh  chan struct{}
 	listening bool
@@ -59,6 +72,29 @@ type agentWorkspace struct {
 	confirm  *agentConfirmModal
 	rename   *renameBox
 	picker   *tabPicker // Ctrl+K Tab session switcher popup (matches Editor's tabPicker)
+}
+
+func (a *agentWorkspace) clearTermSel() {
+	if a == nil {
+		return
+	}
+	a.selActive = false
+	a.selDragging = false
+}
+
+func (a *agentWorkspace) hasTermSel(s *term.Session) bool {
+	if a == nil || !a.selActive || s == nil {
+		return false
+	}
+	return a.selSessionID == s.ID && a.selScrollOff == a.scrollOffsets[s.ID] && a.selAnchor != a.selCur
+}
+
+func (a *agentWorkspace) termSelBounds() (start, end termPos) {
+	start, end = a.selAnchor, a.selCur
+	if start.Row > end.Row || (start.Row == end.Row && start.Col > end.Col) {
+		start, end = end, start
+	}
+	return start, end
 }
 
 var (
@@ -312,6 +348,7 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 		m.status = chordWaiting
 		return nil
 	case "ctrl+\\":
+		av.clearTermSel()
 		if len(av.sessions) == 0 {
 			av.focus = agentFocusSidebar
 			return nil
@@ -320,6 +357,16 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 			av.focus = agentFocusSidebar
 		} else {
 			av.focus = agentFocusTerminal
+		}
+		return nil
+	case "ctrl+shift+c":
+		if av.hasTermSel(av.activeSession()) {
+			return m.copyAgentSelection()
+		}
+		return nil
+	case "ctrl+shift+v":
+		if len(av.sessions) > 0 {
+			return m.pasteIntoAgent()
 		}
 		return nil
 	}
@@ -351,13 +398,22 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	// Terminal Focus mode: forward every other key directly to the active PTY.
+	// Terminal Focus mode: copy active mouse selection on Ctrl+C / clear on Esc;
+	// forward every other key directly to the active PTY.
 	if av.focus == agentFocusTerminal {
 		s := av.activeSession()
 		if s == nil {
 			av.focus = agentFocusSidebar
 			return nil
 		}
+		if stroke == "ctrl+c" && av.hasTermSel(s) {
+			return m.copyAgentSelection()
+		}
+		if stroke == "esc" && av.hasTermSel(s) {
+			av.clearTermSel()
+			return nil
+		}
+		av.clearTermSel()
 		// Snap back to live bottom on any input.
 		av.scrollOffsets[s.ID] = 0
 		if data := term.EncodeKey(k); len(data) > 0 {
@@ -369,6 +425,16 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 
 	// Sidebar / Nav mode shortcuts.
 	switch stroke {
+	case "ctrl+c", "y":
+		if av.hasTermSel(av.activeSession()) {
+			return m.copyAgentSelection()
+		}
+		return nil
+	case "esc":
+		if av.hasTermSel(av.activeSession()) {
+			av.clearTermSel()
+		}
+		return nil
 	case "ctrl+q":
 		return m.requestQuit()
 	case "up", "k":
@@ -689,7 +755,8 @@ func (m Model) agentCursor() *tea.Cursor {
 		return nil
 	}
 	if av.launcher != nil || av.rename != nil || av.confirm != nil || av.picker != nil ||
-		m.chordArmed || m.helpOpen || m.themePick != nil {
+		m.chordArmed || m.helpOpen || m.themePick != nil || m.quitArmed ||
+		av.selDragging || av.hasTermSel(av.activeSession()) {
 		return nil
 	}
 	s := av.activeSession()
@@ -953,10 +1020,6 @@ func (m *Model) handleAgentChordKey(stroke, text string) tea.Cmd {
 	case "w", "W":
 		m.cycleArkawMode()
 		return nil
-	case "1":
-		return m.switchWorkspace(wsEditor)
-	case "2", "G":
-		return m.switchWorkspace(wsGit)
 	case "P":
 		m.workspace = wsEditor
 		m.openProjectPicker()
@@ -995,7 +1058,6 @@ func (m Model) overlayAgentWhichKey(lines []string, w int) []string {
 		{"r", "Restart exited session"},
 		{"R", "Rename session"},
 		{"w", "Cycle ARKAW keep-awake"},
-		{"1", "Switch to Editor"},
 		{"Ctrl+K", "Send Ctrl+K to terminal"},
 	}
 
@@ -1079,7 +1141,9 @@ func (m Model) renderAgentTerminalPane(av *agentWorkspace, h, w int, now time.Ti
 
 	leftHdr := modeBadge + agentHdrBarStyle.Render(" "+s.Name()+"  ") + stText + scrollHint
 	rightHdr := ""
-	if av.focus == agentFocusTerminal {
+	if av.hasTermSel(s) {
+		rightHdr = agentWaitingStyle.Render("selected · Ctrl+C / Right-click copy ")
+	} else if av.focus == agentFocusTerminal {
 		rightHdr = gitContextStyle.Render(fmt.Sprintf("%s · Ctrl+K menu ", formatElapsed(s.Elapsed(now))))
 	} else {
 		rightHdr = gitContextStyle.Render(fmt.Sprintf("%s · Enter focus · Ctrl+K ", formatElapsed(s.Elapsed(now))))
@@ -1097,6 +1161,11 @@ func (m Model) renderAgentTerminalPane(av *agentWorkspace, h, w int, now time.Ti
 	termH := max(1, h-1)
 	rendered := s.Render(off)
 	hasTheme := s.HasTheme()
+	hasSel := av.hasTermSel(s)
+	var selStart, selEnd termPos
+	if hasSel {
+		selStart, selEnd = av.termSelBounds()
+	}
 	for i := 0; i < termH; i++ {
 		var row string
 		if i < len(rendered) {
@@ -1106,12 +1175,102 @@ func (m Model) renderAgentTerminalPane(av *agentWorkspace, h, w int, now time.Ti
 			if rw := lipgloss.Width(row); rw < w {
 				row += editorBgStyle.Render(strings.Repeat(" ", w-rw))
 			}
-			lines[i+1] = row
 		} else {
-			lines[i+1] = padRightBg(row, w, editorBgStyle)
+			row = padRightBg(row, w, editorBgStyle)
 		}
+		if hasSel && i >= selStart.Row && i <= selEnd.Row {
+			c0, c1 := 0, w-1
+			if i == selStart.Row {
+				c0 = selStart.Col
+			}
+			if i == selEnd.Row {
+				c1 = min(w-1, selEnd.Col)
+			}
+			row = highlightTermRow(row, c0, c1, w)
+		}
+		lines[i+1] = row
 	}
 	return lines
+}
+
+func highlightTermRow(row string, startCol, endCol, width int) string {
+	if startCol < 0 {
+		startCol = 0
+	}
+	if endCol >= width {
+		endCol = width - 1
+	}
+	if startCol > endCol || width <= 0 {
+		return row
+	}
+	prefix := ansi.Truncate(row, startCol, "")
+	if pw := ansi.StringWidth(prefix); pw < startCol {
+		prefix += editorBgStyle.Render(strings.Repeat(" ", startCol-pw))
+	}
+	mid := ansi.Strip(ansi.Cut(row, startCol, endCol+1))
+	wantMid := endCol - startCol + 1
+	if mw := ansi.StringWidth(mid); mw < wantMid {
+		mid += strings.Repeat(" ", wantMid-mw)
+	}
+	suffix := ansi.TruncateLeft(row, endCol+1, "")
+	selStyle := lipgloss.NewStyle().Background(selectionBg).Foreground(pickBoxStyle.GetForeground())
+	return prefix + selStyle.Render(mid) + suffix
+}
+
+func (m *Model) copyAgentSelection() tea.Cmd {
+	av := m.agentView
+	if av == nil {
+		return nil
+	}
+	s := av.activeSession()
+	if !av.hasTermSel(s) {
+		return nil
+	}
+	start, end := av.termSelBounds()
+	text := s.ExtractText(av.scrollOffsets[s.ID], start.Row, start.Col, end.Row, end.Col)
+	av.clearTermSel()
+	if text == "" {
+		return nil
+	}
+	cmd := m.copyText(text)
+	if !strings.HasPrefix(m.status, "clipboard:") {
+		m.status = fmt.Sprintf("copied %d chars from terminal", len([]rune(text)))
+	}
+	return cmd
+}
+
+func (m *Model) pasteIntoAgent() tea.Cmd {
+	av := m.agentView
+	if av == nil || av.activeSession() == nil {
+		return nil
+	}
+	s, err := m.clip.Read()
+	if err != nil {
+		if m.localClip != "" {
+			m.writeAgentPaste(m.localClip)
+			return nil
+		}
+		m.status = "clipboard: " + err.Error() + " (asking the terminal instead)"
+		m.awaitingPaste = true
+		return tea.ReadClipboard
+	}
+	m.writeAgentPaste(s)
+	return nil
+}
+
+func (m *Model) writeAgentPaste(text string) {
+	if m.agentView == nil || text == "" {
+		return
+	}
+	s := m.agentView.activeSession()
+	if s == nil {
+		return
+	}
+	m.agentView.clearTermSel()
+	m.agentView.scrollOffsets[s.ID] = 0
+	m.agentView.focus = agentFocusTerminal
+	_ = s.Paste(text)
+	m.syncArkawWithAgents()
 }
 
 func (m Model) renderAgentSidebar(av *agentWorkspace, h, w int, now time.Time) []string {
@@ -1311,20 +1470,37 @@ func renderRenameInputField(r *renameBox, fieldW int) string {
 }
 
 func (m Model) overlayAgentConfirm(lines []string, w int, c *agentConfirmModal) []string {
-	boxW := min(max(38, w-10), 62)
-	inner := boxW - 2
-	var title, msg string
+	if w < 22 || len(lines) < 7 {
+		return lines
+	}
+	boxW := min(max(22, w-2), 58)
+	inner := max(1, boxW-2)
+	var title, foot string
+	var msgLines []string
 	if c.kind == "quit" {
 		title = " Active Agents Running "
-		msg = fmt.Sprintf(" %d active session(s) still running. Stop all and quit?", c.count)
+		foot = " y / Enter confirm · n / Esc cancel "
+		msgLines = []string{
+			fmt.Sprintf(" %d active session(s) still running.", c.count),
+			" " + wkDimStyle.Render("Running processes will be terminated cleanly."),
+			"",
+			" " + wkKeyStyle.Render("y / Enter") + "  Stop all sessions and quit",
+			" " + wkKeyStyle.Render("n / Esc  ") + "  Cancel and stay in editor",
+		}
 	} else {
 		title = " Stop Session "
-		msg = fmt.Sprintf(" Stop running session %q?", c.name)
+		foot = " y / Enter confirm · n / Esc cancel "
+		msgLines = []string{
+			fmt.Sprintf(" Stop running session %q?", c.name),
+			" " + wkDimStyle.Render("Process will be terminated cleanly."),
+			"",
+			" " + wkKeyStyle.Render("y / Enter") + "  Stop session",
+			" " + wkKeyStyle.Render("n / Esc  ") + "  Cancel",
+		}
 	}
-	foot := " y / Enter confirm · n / Esc cancel "
-	rows := []string{
-		boxFill(ansi.Truncate(msg, inner, "…"), inner),
-		boxFill(gitContextStyle.Render(" Process will be terminated cleanly."), inner),
+	rows := make([]string, 0, len(msgLines))
+	for _, ml := range msgLines {
+		rows = append(rows, boxFill(ansi.Truncate(ml, inner, "…"), inner))
 	}
 	return overlayCenteredModal(lines, w, title, foot, rows, boxW)
 }

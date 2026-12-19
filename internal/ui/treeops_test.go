@@ -264,3 +264,90 @@ func TestTreeManualRefreshPreservesExpandedAndSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestTreeMoveFileAndFolderUpdatesOpenTabs(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"pkg/a.go":    "package pkg\n",
+		"dst/keep.go": "package dst\n",
+		"main.go":     "package main\n",
+	})
+	m = openFile(t, m, dir, "pkg/a.go")
+	m = press(t, m, "x") // make dirty
+	m = press(t, m, "ctrl+k", "b")
+
+	// Move pkg/a.go into existing directory "dst" -> dst/a.go.
+	m = press(t, m, "m")
+	if m.treeOp == nil || m.treeOp.kind != treeOpMove {
+		t.Fatalf("expected move modal, got %+v", m.treeOp)
+	}
+	if !strings.Contains(viewText(m), "Move") {
+		t.Fatal("view missing Move modal")
+	}
+	// Path escape rejected inline.
+	m = typeText(t, m, "../escape.go")
+	m = press(t, m, "enter")
+	if m.treeOp == nil || m.treeOp.errMsg == "" {
+		t.Fatalf("expected inline error for path escape, got %+v", m.treeOp)
+	}
+	m = press(t, m, "esc")
+
+	// Move into existing directory "dst".
+	m = press(t, m, "m")
+	m = typeText(t, m, "dst")
+	m = press(t, m, "enter")
+	wantMoved := filepath.Join(dir, "dst", "a.go")
+	if _, err := os.Stat(wantMoved); err != nil {
+		t.Fatalf("expected moved file at %s: %v", wantMoved, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pkg", "a.go")); !os.IsNotExist(err) {
+		t.Fatal("old file should no longer exist")
+	}
+	if m.tabs[0].buf.Path != wantMoved || !m.tabs[0].buf.Dirty {
+		t.Fatalf("open tab not updated: path=%q dirty=%v", m.tabs[0].buf.Path, m.tabs[0].buf.Dirty)
+	}
+
+	// Move dst/a.go to workspace root using ".".
+	m = press(t, m, "m")
+	m = typeText(t, m, ".")
+	m = press(t, m, "enter")
+	wantRoot := filepath.Join(dir, "a.go")
+	if _, err := os.Stat(wantRoot); err != nil {
+		t.Fatalf("expected file moved to root %s: %v", wantRoot, err)
+	}
+	if m.tabs[0].buf.Path != wantRoot {
+		t.Fatalf("tab path = %q, want %q", m.tabs[0].buf.Path, wantRoot)
+	}
+
+	// Move a.go into a brand-new nested folder using trailing slash.
+	m = press(t, m, "m")
+	m = typeText(t, m, "deep/nested/")
+	m = press(t, m, "enter")
+	wantNested := filepath.Join(dir, "deep", "nested", "a.go")
+	if _, err := os.Stat(wantNested); err != nil {
+		t.Fatalf("expected file moved to %s: %v", wantNested, err)
+	}
+
+	// Select "deep" folder and verify moving a folder into itself is rejected.
+	if sel, ok := m.tree.Reveal(filepath.Join(dir, "deep")); ok {
+		m.treeSel = sel
+	}
+	m = press(t, m, "m")
+	m = typeText(t, m, "deep/nested/deep")
+	m = press(t, m, "enter")
+	if m.treeOp == nil || !strings.Contains(m.treeOp.errMsg, "itself") {
+		t.Fatalf("expected error moving folder into itself, got %+v", m.treeOp)
+	}
+	m = press(t, m, "esc")
+
+	// Move folder "deep" to "moved_deep" and verify open descendant tab updates.
+	m = press(t, m, "m")
+	m = typeText(t, m, "moved_deep")
+	m = press(t, m, "enter")
+	wantDesc := filepath.Join(dir, "moved_deep", "nested", "a.go")
+	if _, err := os.Stat(wantDesc); err != nil {
+		t.Fatalf("expected moved folder descendant at %s: %v", wantDesc, err)
+	}
+	if m.tabs[0].buf.Path != wantDesc {
+		t.Fatalf("descendant tab path = %q, want %q", m.tabs[0].buf.Path, wantDesc)
+	}
+}

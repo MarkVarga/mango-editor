@@ -339,3 +339,43 @@ func TestSessionCtrlCInterruptsChild(t *testing.T) {
 	}
 	t.Fatalf("child did not exit after Ctrl+C (status=%v)", s.Status(time.Now()))
 }
+
+func TestSessionExtractTextAndPaste(t *testing.T) {
+	emu := vt.NewSafeEmulator(40, 6)
+	s := &Session{width: 40, height: 6, emu: emu}
+	_, _ = emu.Write([]byte("hello world\r\nsecond line here\r\nthird"))
+
+	// Single-line extraction.
+	if got := s.ExtractText(0, 0, 6, 0, 10); got != "world" {
+		t.Fatalf("single-line ExtractText = %q, want %q", got, "world")
+	}
+	// Reversed endpoints produce the same text.
+	if got := s.ExtractText(0, 0, 10, 0, 6); got != "world" {
+		t.Fatalf("reversed ExtractText = %q, want %q", got, "world")
+	}
+	// Multi-line extraction trims trailing empty cells.
+	if got := s.ExtractText(0, 0, 6, 1, 5); got != "world\nsecond" {
+		t.Fatalf("multi-line ExtractText = %q, want %q", got, "world\nsecond")
+	}
+
+	// Paste forwards bytes through the emulator response pipe (and wraps when
+	// bracketed paste mode ?2004h is enabled).
+	_, _ = emu.Write([]byte("\x1b[?2004h"))
+	gotCh := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 256)
+		n, _ := emu.Read(buf)
+		gotCh <- string(buf[:n])
+	}()
+	if err := s.Paste("pasted text"); err != nil {
+		t.Fatalf("Paste: %v", err)
+	}
+	select {
+	case got := <-gotCh:
+		if got != "\x1b[200~pasted text\x1b[201~" {
+			t.Fatalf("bracketed paste = %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for emulator paste output")
+	}
+}

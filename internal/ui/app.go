@@ -287,6 +287,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case hoverMsg:
 		m.applyHover(msg)
 		return m, nil
+	case hoverExpandMsg:
+		m.applyHoverExpand(msg)
+		return m, nil
 	case prepareRenameMsg:
 		m.applyPrepareRename(msg)
 		return m, nil
@@ -340,10 +343,40 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleMouseMotion(msg)
 	case tea.MouseReleaseMsg:
 		m.mouseDragging = false
+		if m.agentView != nil && m.agentView.selDragging {
+			m.agentView.selDragging = false
+			if m.agentView.selAnchor == m.agentView.selCur {
+				m.agentView.selActive = false
+			}
+		}
 		return m, nil
 	case tea.MouseWheelMsg:
 		return m.handleMouseWheel(msg)
 	case tea.PasteMsg:
+		if m.workspace == wsAgents {
+			if m.agentView != nil {
+				switch {
+				case m.agentView.rename != nil:
+					m.agentView.rename.insert(msg.Content)
+				case m.agentView.launcher != nil && m.agentView.launcher.customInput != nil:
+					m.agentView.launcher.customInput.insert(msg.Content)
+				case m.agentView.launcher == nil && m.agentView.confirm == nil && m.agentView.picker == nil:
+					m.writeAgentPaste(msg.Content)
+				}
+			}
+			return m, nil
+		}
+		if m.workspace == wsGit {
+			if m.gitView != nil {
+				switch {
+				case m.gitView.commit != nil && m.gitView.commit.input != nil:
+					m.gitView.commit.input.insert(msg.Content)
+				case m.gitView.branch != nil && m.gitView.branch.creating && m.gitView.branch.createIn != nil:
+					m.gitView.branch.createIn.insert(msg.Content)
+				}
+			}
+			return m, nil
+		}
 		if m.treeOp != nil {
 			if m.treeOp.input != nil {
 				m.treeOp.errMsg = ""
@@ -422,6 +455,22 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // never insert clipboard content nobody asked for
 		}
 		m.awaitingPaste = false
+		if m.workspace == wsAgents {
+			if m.agentView != nil {
+				switch {
+				case m.agentView.rename != nil:
+					m.agentView.rename.insert(msg.Content)
+				case m.agentView.launcher != nil && m.agentView.launcher.customInput != nil:
+					m.agentView.launcher.customInput.insert(msg.Content)
+				case m.agentView.launcher == nil && m.agentView.confirm == nil && m.agentView.picker == nil:
+					m.writeAgentPaste(msg.Content)
+				}
+			}
+			return m, nil
+		}
+		if m.workspace == wsGit {
+			return m, nil
+		}
 		if m.treeOp != nil {
 			if m.treeOp.input != nil {
 				m.treeOp.errMsg = ""
@@ -683,6 +732,7 @@ func (m Model) render() string {
 	h := m.bodyHeight()
 	if m.workspace == wsGit {
 		gitLines := m.renderGitWorkspace(h, max(1, m.width))
+		gitLines = m.overlayConfirmPrompt(gitLines, max(1, m.width))
 		for i := 0; i < h; i++ {
 			sb.WriteString(padRight(gitLines[i], max(1, m.width)))
 			sb.WriteByte('\n')
@@ -692,6 +742,7 @@ func (m Model) render() string {
 	}
 	if m.workspace == wsAgents {
 		agentLines := m.renderAgentWorkspace(h, max(1, m.width))
+		agentLines = m.overlayConfirmPrompt(agentLines, max(1, m.width))
 		for i := 0; i < h; i++ {
 			sb.WriteString(padRight(agentLines[i], max(1, m.width)))
 			sb.WriteByte('\n')
@@ -801,30 +852,13 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 		}
 	}
 
-	inner := max(20, min(56, w-2))
-	tTrunc := ansi.Truncate(title, inner, "")
-	box := []string{pickBoxStyle.Render("╭" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "╮")}
+	boxW := min(max(22, w-2), 58)
+	inner := max(1, boxW-2)
+	rows := make([]string, 0, len(msgLines))
 	for _, ml := range msgLines {
-		box = append(box, pickBoxStyle.Render("│")+boxFill(ansi.Truncate(ml, inner, "…"), inner)+pickBoxStyle.Render("│"))
+		rows = append(rows, boxFill(ansi.Truncate(ml, inner, "…"), inner))
 	}
-	fTrunc := ansi.Truncate(foot, inner, "")
-	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
-
-	bw := ansi.StringWidth(box[0])
-	col := max(0, (w-bw)/2)
-	startRow := max(0, (len(lines)-len(box))/2)
-	out := append([]string(nil), lines...)
-	for i, bRow := range box {
-		r := startRow + i
-		if r < 0 || r >= len(out) {
-			continue
-		}
-		left := ansi.Truncate(out[r], col, "")
-		left += strings.Repeat(" ", max(0, col-ansi.StringWidth(left)))
-		right := ansi.TruncateLeft(out[r], col+bw, "")
-		out[r] = padRight(ansi.Truncate(left+bRow+right, w, ""), w)
-	}
-	return out
+	return overlayCenteredModal(lines, w, title, foot, rows, boxW)
 }
 
 // padRight pads or truncates s (which may contain ANSI codes) to w cells.

@@ -356,10 +356,21 @@ func (m *Model) handleDiagTransientKey(stroke, text string) (bool, tea.Cmd) {
 		content := m.diagPop.contentLines(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
 		rows := max(1, min(diagPopupMaxRows, len(content)))
 		plain := stripPopupLines(content)
+		if stroke == "enter" {
+			if !m.diagPop.sel.active {
+				m.diagPop.sel.enterCursor(plain, m.diagPop.top)
+			}
+			return true, nil
+		}
 		if handled, copied := m.diagPop.sel.handleKey(stroke, text, plain, &m.diagPop.top, rows); handled {
 			if copied != "" {
 				return true, m.copyPopupText(copied)
 			}
+			return true, nil
+		}
+		if m.diagPop.sel.active && stroke == "esc" {
+			m.diagPop.sel.active = false
+			m.diagPop.sel.selecting = false
 			return true, nil
 		}
 	}
@@ -439,12 +450,14 @@ func (p *diagPopup) lines(editorW, room int) []string {
 	if p.total > 0 {
 		title = fmt.Sprintf(" Diagnostic %d/%d ", p.index, p.total)
 	}
-	foot := " Ctrl+C/y copy · v/Shift select "
+	foot := " Enter focus · Ctrl+C/y copy · v/Shift select "
 	switch {
+	case p.sel.active && p.sel.selecting:
+		foot = " SELECT · ↑/↓/←/→ extend · Ctrl+C/y copy · v/Esc "
 	case p.sel.active:
-		foot = " ↑/↓/←/→ move · Shift/v select · Ctrl+C/y copy · Esc "
+		foot = " ↑/↓/←/→ move · v/Shift select · Ctrl+C/y copy · Esc "
 	case len(content) > rows:
-		foot = fmt.Sprintf(" %d-%d of %d · ↑/↓ · Ctrl+C copy · v select ", top+1, top+rows, len(content))
+		foot = fmt.Sprintf(" %d-%d of %d · Enter focus · Ctrl+C copy ", top+1, top+rows, len(content))
 	}
 
 	var plain [][]rune
@@ -518,8 +531,13 @@ func (m Model) overlayDiagTransient(lines []string, w int) []string {
 
 	opt1 := " " + wkKeyStyle.Render("n") + "  Next diagnostic"
 	opt2 := " " + wkKeyStyle.Render("p") + "  Previous diagnostic"
+	opt3 := " " + wkKeyStyle.Render("Enter") + "  Focus popup"
 	var body []string
-	if inner >= 46 {
+	if inner >= 66 {
+		pad1 := max(2, 22-ansi.StringWidth(opt1))
+		pad2 := max(2, 26-ansi.StringWidth(opt2))
+		body = append(body, opt1+strings.Repeat(" ", pad1)+opt2+strings.Repeat(" ", pad2)+opt3)
+	} else if inner >= 46 {
 		pad := max(2, 24-ansi.StringWidth(opt1))
 		body = append(body, opt1+strings.Repeat(" ", pad)+opt2)
 	} else {

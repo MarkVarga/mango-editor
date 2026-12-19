@@ -199,6 +199,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"publishDiagnostics": map[string]any{},
 				"diagnostic":         map[string]any{},
 				"definition":         map[string]any{"linkSupport": true},
+				"typeDefinition":     map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
 				"rename":             map[string]any{"prepareSupport": true},
 				"codeAction": map[string]any{
