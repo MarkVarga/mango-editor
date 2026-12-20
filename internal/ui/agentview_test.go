@@ -67,11 +67,13 @@ func TestAgentWorkspaceSwitchLayoutAndFocusToggle(t *testing.T) {
 		t.Fatalf("expected 'ARKAW' badge in workspace bar, got: %q", bar)
 	}
 
-	// Ctrl+\ toggles between Terminal Focus and Sidebar/Nav mode.
-	next, _ = m.Update(tea.KeyPressMsg{Code: '\\', Mod: tea.ModCtrl})
+	// Ctrl+K b toggles between Terminal Focus and Sidebar/Nav mode.
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	m = next.(Model)
 	if m.agentView.focus != agentFocusSidebar {
-		t.Fatalf("expected Ctrl+\\ to switch to agentFocusSidebar")
+		t.Fatalf("expected Ctrl+K b to switch to agentFocusSidebar")
 	}
 
 	// Pressing x on a running session opens the centered Stop Session confirmation modal.

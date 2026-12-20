@@ -30,14 +30,14 @@ func TestSplitVerticalSwitchCloseAndTabClose(t *testing.T) {
 		t.Fatalf("both split panes should render side-by-side:\n%s", v)
 	}
 
-	// Switch to left pane (Ctrl+K v o) -> restores a.go and its cursor (1,2).
-	m = press(t, m, "ctrl+k", "v", "o")
+	// Switch to left pane (Ctrl+K left) -> restores a.go and its cursor (1,2).
+	m = press(t, m, "ctrl+k", "left")
 	if m.activePane != 0 || !strings.HasSuffix(m.buf.Path, "a.go") || m.cur != (buffer.Pos{Line: 1, Col: 2}) {
 		t.Fatalf("after switch: pane=%d path=%q cur=%+v", m.activePane, m.buf.Path, m.cur)
 	}
 
-	// Switch back to right pane -> b.go.
-	m = press(t, m, "ctrl+k", "v", "o")
+	// Switch back to right pane (Ctrl+K right) -> b.go.
+	m = press(t, m, "ctrl+k", "right")
 	if m.activePane != 1 || !strings.HasSuffix(m.buf.Path, "b.go") {
 		t.Fatalf("after 2nd switch: pane=%d path=%q", m.activePane, m.buf.Path)
 	}

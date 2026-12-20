@@ -155,13 +155,23 @@ func TestClosePromptFullyVisibleOverServerStatus(t *testing.T) {
 	m = update(t, m, runes("y"))
 	m.lsp.state["gopls"] = stateMissing // long "not installed. Ctrl+R install · Esc not now" on the right
 	m = press(t, m, "ctrl+k", "w")
-	lines := strings.Split(viewText(m), "\n")
+	v := viewText(m)
+	if !strings.Contains(v, "Close Unsaved File") || !strings.Contains(v, "Discard changes and close") {
+		t.Fatalf("expected centered close confirmation modal:\n%s", v)
+	}
+	lines := strings.Split(v, "\n")
 	last := lines[len(lines)-1]
-	if !strings.Contains(last, m.status) || m.status == "" {
-		t.Fatalf("prompt %q not fully visible in status line %q", m.status, last)
+	if strings.Contains(last, m.status) {
+		t.Fatalf("status line should not duplicate confirmation modal prompt: %q", last)
 	}
 	if w := ansi.StringWidth(last); w != 80 {
 		t.Fatalf("status line is %d cells", w)
+	}
+	// On a tiny screen where the centered modal cannot fit, fall back to the full status-bar prompt.
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 6})
+	tinyLines := strings.Split(viewText(m), "\n")
+	if tinyLast := tinyLines[len(tinyLines)-1]; !strings.Contains(tinyLast, m.status) || m.status == "" {
+		t.Fatalf("prompt %q not visible in tiny-screen fallback %q", m.status, tinyLast)
 	}
 }
 
@@ -172,9 +182,19 @@ func TestQuitWarningFullyVisibleOverServerStatus(t *testing.T) {
 	m.lsp.state["gopls"] = stateMissing
 	next, _ := m.Update(key("ctrl+q"))
 	m = next.(Model)
-	lines := strings.Split(viewText(m), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, m.status) || m.status == "" {
-		t.Fatalf("warning %q not fully visible in %q", m.status, last)
+	v := viewText(m)
+	if !strings.Contains(v, "Unsaved Changes") || !strings.Contains(v, "Quit without saving") {
+		t.Fatalf("expected centered quit confirmation modal:\n%s", v)
+	}
+	lines := strings.Split(v, "\n")
+	if last := lines[len(lines)-1]; strings.Contains(last, m.status) {
+		t.Fatalf("status line should not duplicate quit confirmation modal prompt: %q", last)
+	}
+	// Tiny-screen fallback still shows the full warning over server status.
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 6})
+	tinyLines := strings.Split(viewText(m), "\n")
+	if tinyLast := tinyLines[len(tinyLines)-1]; !strings.Contains(tinyLast, m.status) || m.status == "" {
+		t.Fatalf("warning %q not visible in tiny-screen fallback %q", m.status, tinyLast)
 	}
 }
 

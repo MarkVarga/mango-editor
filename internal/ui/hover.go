@@ -108,11 +108,11 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 	for _, l := range content {
 		inner = max(inner, ansi.StringWidth(l))
 	}
-	expandHint := "+/e expand"
+	expandHint := "e expand"
 	if h.expanding {
 		expandHint = "expanding…"
 	} else if h.expanded {
-		expandHint = "- collapse"
+		expandHint = "e collapse"
 	}
 	footer := ""
 	switch {
@@ -133,7 +133,7 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 	case len(content) > rows:
 		footer = fmt.Sprintf(" %d-%d of %d", top+1, top+rows, len(content))
 		if !h.focused {
-			footer += " · Ctrl+K i to focus"
+			footer += " · Enter focus · " + expandHint
 		} else {
 			footer += " · " + expandHint + " · Ctrl+C copy"
 		}
@@ -143,8 +143,12 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 		footer = fmt.Sprintf(" ↑/↓/←/→ move · v select · %s · Ctrl+C/y copy · Esc ", expandHint)
 		inner = max(inner, ansi.StringWidth(footer))
 	default:
-		if inner >= ansi.StringWidth(" Ctrl+K i focus ") {
-			footer = " Ctrl+K i focus "
+		fullHint := " Enter focus · " + expandHint + " "
+		shortHint := " Enter · " + expandHint + " "
+		if inner >= ansi.StringWidth(fullHint) {
+			footer = fullHint
+		} else if inner >= ansi.StringWidth(shortHint) {
+			footer = shortHint
 		}
 	}
 	inner = max(1, min(inner, editorW-2))
@@ -244,16 +248,10 @@ func (m *Model) focusedHoverKey(stroke, text string) tea.Cmd {
 	if !m.hover.sel.active && len(plain) > 0 {
 		m.hover.sel.enterCursor(plain, m.hover.top)
 	}
-	// Expand (+) or collapse (-) hover type details. 'e' toggles expand/collapse.
-	if stroke == "+" || text == "+" || stroke == "=" || text == "=" {
-		return m.requestHoverExpand()
-	}
-	if stroke == "-" || text == "-" {
-		if m.hover.expanded {
-			m.collapseHover()
-		}
+	if stroke == "enter" {
 		return nil
 	}
+	// 'e' toggles expand/collapse of hover type details.
 	if stroke == "e" || text == "e" {
 		if m.hover.expanded {
 			m.collapseHover()
@@ -287,7 +285,7 @@ func (m *Model) collapseHover() {
 	m.hover.sel.selecting = false
 	content, _ := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
 	m.hover.total = len(content)
-	if len(content) > 0 {
+	if m.hover.focused && len(content) > 0 {
 		m.hover.sel.enterCursor(stripPopupLines(content), 0)
 	}
 	m.status = ""

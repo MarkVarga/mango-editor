@@ -334,8 +334,8 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.handleAgentChordKey(stroke, k.Text)
 	}
 
-	// Global workspace switching, Ctrl+K Which-Key, and Ctrl+\ focus toggle
-	// work in BOTH Terminal Focus and Sidebar/Nav modes.
+	// Global workspace switching and Ctrl+K Which-Key work in BOTH Terminal
+	// Focus and Sidebar/Nav modes.
 	switch stroke {
 	case "alt+1":
 		return m.switchWorkspace(wsEditor)
@@ -346,18 +346,6 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+k":
 		m.chordArmed = true
 		m.status = chordWaiting
-		return nil
-	case "ctrl+\\":
-		av.clearTermSel()
-		if len(av.sessions) == 0 {
-			av.focus = agentFocusSidebar
-			return nil
-		}
-		if av.focus == agentFocusTerminal {
-			av.focus = agentFocusSidebar
-		} else {
-			av.focus = agentFocusTerminal
-		}
 		return nil
 	case "ctrl+shift+c":
 		if av.hasTermSel(av.activeSession()) {
@@ -458,10 +446,6 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 	case "tab":
 		m.openAgentPicker()
 		return nil
-	case "b":
-		av.sidebarVisible = !av.sidebarVisible
-		m.resizeAgentSessions()
-		return nil
 	case "w":
 		m.cycleArkawMode()
 		return nil
@@ -518,13 +502,6 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 	case "end":
 		if s := av.activeSession(); s != nil {
 			av.scrollOffsets[s.ID] = 0
-		}
-		return nil
-	case "s":
-		// Escape hatch: send literal Ctrl+\ (0x1c) to active PTY.
-		if s := av.activeSession(); s != nil {
-			_ = s.WriteInput([]byte{0x1c})
-			m.status = "sent Ctrl+\\ to " + s.Name()
 		}
 		return nil
 	}
@@ -1017,19 +994,8 @@ func (m *Model) handleAgentChordKey(stroke, text string) tea.Cmd {
 			av.sel = (av.sel + 1) % len(av.sessions)
 		}
 		return nil
-	case "w", "W":
+	case "w":
 		m.cycleArkawMode()
-		return nil
-	case "P":
-		m.workspace = wsEditor
-		m.openProjectPicker()
-		return nil
-	case "t":
-		m.openThemePicker()
-		return nil
-	case "?":
-		m.helpOpen = true
-		m.helpTop = 0
 		return nil
 	case "ctrl+q":
 		return m.requestQuit()
@@ -1475,11 +1441,10 @@ func (m Model) overlayAgentConfirm(lines []string, w int, c *agentConfirmModal) 
 	}
 	boxW := min(max(22, w-2), 58)
 	inner := max(1, boxW-2)
-	var title, foot string
+	var title string
 	var msgLines []string
 	if c.kind == "quit" {
 		title = " Active Agents Running "
-		foot = " y / Enter confirm · n / Esc cancel "
 		msgLines = []string{
 			fmt.Sprintf(" %d active session(s) still running.", c.count),
 			" " + wkDimStyle.Render("Running processes will be terminated cleanly."),
@@ -1489,7 +1454,6 @@ func (m Model) overlayAgentConfirm(lines []string, w int, c *agentConfirmModal) 
 		}
 	} else {
 		title = " Stop Session "
-		foot = " y / Enter confirm · n / Esc cancel "
 		msgLines = []string{
 			fmt.Sprintf(" Stop running session %q?", c.name),
 			" " + wkDimStyle.Render("Process will be terminated cleanly."),
@@ -1502,7 +1466,7 @@ func (m Model) overlayAgentConfirm(lines []string, w int, c *agentConfirmModal) 
 	for _, ml := range msgLines {
 		rows = append(rows, boxFill(ansi.Truncate(ml, inner, "…"), inner))
 	}
-	return overlayCenteredModal(lines, w, title, foot, rows, boxW)
+	return overlayCenteredModal(lines, w, title, "", rows, boxW)
 }
 
 func overlayCenteredModal(lines []string, w int, title, foot string, body []string, boxW int) []string {

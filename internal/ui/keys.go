@@ -149,10 +149,19 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.hover != nil && m.hover.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" { // modal, like the pick list
 		return m, m.focusedHoverKey(stroke, k.Text)
 	}
-	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K keeps it, Esc closes only, any other key closes and then acts
-		switch stroke {
-		case "ctrl+k":
-		case "esc":
+	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K keeps it, Enter focuses, e expands/collapses, Esc closes only, any other key closes and then acts
+		switch {
+		case stroke == "ctrl+k":
+		case stroke == "enter":
+			m.focusHover()
+			return m, nil
+		case stroke == "e" || k.Text == "e":
+			if m.hover.expanded {
+				m.collapseHover()
+				return m, nil
+			}
+			return m, m.requestHoverExpand()
+		case stroke == "esc":
 			m.hover = nil
 			return m, nil
 		default:
@@ -287,8 +296,11 @@ func (m *Model) treeKey(stroke, text string) tea.Cmd {
 	case stroke == "A" || stroke == "shift+a" || text == "A":
 		m.openTreeNew(true)
 		return nil
-	case stroke == "R" || stroke == "shift+r" || text == "R" || stroke == "f5":
+	case stroke == "R" || stroke == "shift+r" || text == "R":
 		return m.refreshTree()
+	case stroke == "P" || stroke == "shift+p" || stroke == "shift+P" || text == "P":
+		m.placeMarkedInTree(m.tree.Root.Path)
+		return nil
 	}
 	nodes := m.tree.Visible()
 	if len(nodes) == 0 {
@@ -302,6 +314,17 @@ func (m *Model) treeKey(stroke, text string) tea.Cmd {
 		return nil
 	case "m":
 		m.openTreeMove()
+		return nil
+	case "space":
+		m.toggleTreeMark(true)
+		return nil
+	case "p":
+		m.placeMarkedInTree(m.treeTargetDir())
+		return nil
+	case "esc":
+		if len(m.treeMarked) > 0 {
+			m.clearTreeMarks()
+		}
 		return nil
 	case "d", "delete":
 		m.openTreeDelete()
@@ -398,7 +421,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 	switch stroke {
 	case "ctrl+space", "ctrl+@", "alt+space": // NUL / Termux fallback; terminals differ in the name they report
 		cmd = m.requestCompletion(true, lsp.CompletionTrigger{Kind: lsp.TriggerInvoked})
-	case "ctrl+shift+space", "alt+shift+space", "alt+p": // VS Code parameter hints + legacy terminal fallbacks
+	case "ctrl+p": // JetBrains-style parameter hints (also Ctrl+K l s)
 		cmd = m.requestSignatureHelp(true, lsp.SignatureHelpContext{
 			TriggerKind: lsp.SigTriggerInvoked,
 			IsRetrigger: m.sig != nil,

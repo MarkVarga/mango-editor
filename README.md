@@ -45,7 +45,7 @@
 ## Highlights
 
 - **3-Tab Zero-Clutter Workspace (`1 Editor` · `2 Git` · `3 Agents`)**:
-  - **Agents & Terminals (`Alt+3`)**: Pure-Go (`CGO_ENABLED=0`) cross-platform embedded PTY + VT100/ANSI terminals (`xpty` + `vt`), left terminal pane + right session sidebar, mouse drag-selection & copy/paste (`Ctrl+C`/`Ctrl+Shift+C`/right-click copy, `Ctrl+Shift+V`/right-click/bracketed paste, native WSL `clip.exe`/`powershell.exe` & Wayland clipboard support), auto-detected launcher presets (**Claude Code**, **Codex**, **OpenCode**, **Antigravity (`agy`)**, **Aider**, **Shell**, and custom commands), `Ctrl+\` Terminal Focus / Sidebar toggle, and live **Running / Waiting for input** indicators (`◉ wait!` in the sidebar and `K!` on the `3 Agents` tab).
+  - **Agents & Terminals (`Alt+3`)**: Pure-Go (`CGO_ENABLED=0`) cross-platform embedded PTY + VT100/ANSI terminals (`xpty` + `vt`), left terminal pane + right session sidebar, mouse drag-selection & copy/paste (`Ctrl+C`/`Ctrl+Shift+C`/right-click copy, `Ctrl+Shift+V`/right-click/bracketed paste, native WSL `clip.exe`/`powershell.exe` & Wayland clipboard support), auto-detected launcher presets (**Claude Code**, **Codex**, **OpenCode**, **Antigravity (`agy`)**, **Aider**, **Shell**, and custom commands), `Ctrl+K b` Terminal Focus / Sidebar toggle, and live **Running / Waiting for input** indicators (`◉ wait!` in the sidebar and `K!` on the `3 Agents` tab).
   - **ARKAW Mode (Agents Running Keep AWake)**: Pure-Go OS-native sleep & display inhibitors (`SetThreadExecutionState` on Windows, `caffeinate -di -w` on macOS, `systemd-inhibit` on Linux, `termux-wake-lock` on Termux) that automatically keep your machine awake while agents are running, auto-release after idle/exit, and show an `⚡ ARKAW` badge in the top bar (`Ctrl+K v w` to cycle `auto`/`on`/`off`).
   - **Magit-Inspired Git Workspace & Inline Hunk Diffs (`Alt+2`)**: Pure-Go `git` CLI integration, status bar branch + `↑↓` counts, file tree status badges (`M`/`A`/`D`/`?` + dirty folder dots), live editor gutter diff signs (`│`/`▾`), in-editor anchored Git hunk diff & atomic hunk revert (`Ctrl+K v h`), collapsible Untracked / Unstaged / Staged / Recent Commits sections, `Tab`-expandable inline diffs, file/hunk/single-line & `v` multi-line stage/unstage/discard, Commit/Amend & Branch modals, async Push/Pull, and Commit Diff Viewer.
 - **WYSIWYG `Ctrl+K` Which-Key & Markdown Preview**: Decluttered root `Ctrl+K` popup with daily drivers plus two discoverable sub-menus — **`+LSP & Tools` (`Ctrl+K l`)** and **`+View & Splits` (`Ctrl+K v`)** — alongside per-tab **Markdown Preview (`Ctrl+K v m`)** with syntax-highlighted code blocks, task checkboxes, and live split-pane preview.
@@ -121,7 +121,7 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K b`** | Focus file tree |
 | **`Ctrl+K Tab`** | Filterable Open Tabs switcher (fuzzy filter + `1`–`9`, `↑`/`↓`, `Enter`) |
 | **`Ctrl+K w`** | Close tab (with unsaved-changes confirmation popup) |
-| **`Ctrl+K i`** | Hover info (2× enter cursor mode, `v`/Shift select, `+`/`e` expand type internals, `-` collapse) |
+| **`Ctrl+K i`** | Hover info (`Enter` focus cursor, `e` expand/collapse types, `v`/Shift select) |
 | **`Ctrl+K d` / `r`** | Go to Definition / Find References |
 | **`Ctrl+K n` / `a`** | Rename Symbol / Code Actions |
 | **`Ctrl+K c` / `=`** | Toggle Line Comment / Format Document |
@@ -129,17 +129,17 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K l r` / `c` / `f` / `l`** | Restart LSPs / Configure & Install LSP / Select Formatter / Select Linter (`Ctrl+A` related-extension scope) |
 | **`Ctrl+K l e` / `s` / `S`** | Project Diagnostics / Signature Help / Smart Expand/Shrink Selection (`←`/`→`) |
 | **`Ctrl+K v v` / `-` / `x`** | Split vertical / horizontal / Close split pane |
-| **`Ctrl+K v o`** or **`Ctrl+K ←/→/↑/↓`** | Switch split pane |
+| **`Ctrl+K ←/→/↑/↓`** | Switch split pane |
 | **`Ctrl+K v b` / `m` / `h` / `w`** | Show-Hide file tree / Markdown Preview / Git Hunk Diff & Revert / Cycle ARKAW |
 | **`Ctrl+K t`** | Theme Selector (live preview) |
 | **`Ctrl+S` / `Ctrl+Q`** | Save / Quit |
 | **`Ctrl+Z` / `Ctrl+Y`** | Undo / Redo |
 | **`Ctrl+X`** | Cut selection (or delete line when nothing selected) |
 | **`Ctrl+Space`** | Code Completion |
-| **`Ctrl+Shift+Space`** | Parameter Hints / Signature Help (or `Alt+P` / `Ctrl+K l s`) |
+| **`Ctrl+P`** | Parameter Hints / Signature Help (or `Ctrl+K l s`) |
 | **`Alt+←` / `Alt+→`** | Navigate jump history back / forward |
 
-**File Tree (when focused):** `?` Tree shortcuts · `a` New file · `A` New folder · `r` / `F2` Rename · `m` Move · `d` / `Del` Delete
+**File Tree (when focused):** `?` Tree shortcuts · `a` New file · `A` New folder · `r` / `F2` Rename · `m` Move (with `Tab` path suggestions) · `Space` Mark to move · `p` / `P` Place marked here / root · `d` / `Del` Delete · `R` / `Ctrl+R` Refresh
 
 ---
 

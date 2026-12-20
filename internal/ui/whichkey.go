@@ -101,7 +101,7 @@ var leaderCommands = []leaderCmd{
 		m.focus = focusEditor
 		return m.findReferences()
 	}},
-	{key: "i", group: "Code / LSP", label: "Hover info (2× focus)", needsFile: true, run: func(m *Model) tea.Cmd {
+	{key: "i", group: "Code / LSP", label: "Hover info (Enter/e)", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		if m.hover != nil {
 			m.focusHover()
@@ -203,10 +203,6 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			}},
 			{key: "-", label: "Split horizontal", needsFile: true, run: func(m *Model) tea.Cmd {
 				m.splitOpen(splitHorizontal)
-				return nil
-			}},
-			{key: "o", label: "Switch pane (or ←/→/↑/↓)", run: func(m *Model) tea.Cmd {
-				m.switchSplitPane()
 				return nil
 			}},
 			{key: "x", label: "Close split pane", run: func(m *Model) tea.Cmd {
@@ -679,14 +675,16 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 		{"a", "New file"},
 		{"A", "New folder"},
 		{"r / F2", "Rename"},
-		{"m", "Move"},
+		{"m", "Move (Tab suggest)"},
+		{"Space", "Mark to move"},
+		{"p / P", "Place here / root"},
 		{"d / Del", "Delete"},
 		{"R / Ctrl+R", "Refresh tree"},
 		{"Ctrl+K b", "Focus editor"},
-		{"Ctrl+K B", "Hide file tree"},
+		{"Ctrl+K v b", "Hide file tree"},
 	}
 
-	colW := 26
+	colW := 28
 	numCols := max(1, min(3, inner/colW))
 	colW = max(14, inner/numCols)
 
@@ -696,7 +694,7 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 		var row strings.Builder
 		for c := 0; c < numCols && i+c < len(entries); c++ {
 			e := entries[i+c]
-			cell := " " + wkKeyStyle.Render(fmt.Sprintf("%-9s", e[0])) + " " + e[1]
+			cell := " " + wkKeyStyle.Render(fmt.Sprintf("%-10s", e[0])) + " " + e[1]
 			cell = ansi.Truncate(cell, colW-1, "")
 			pad := max(0, colW-ansi.StringWidth(cell))
 			row.WriteString(cell + strings.Repeat(" ", pad))
@@ -738,7 +736,7 @@ func helpModalLines() []string {
 		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
 		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
 		{"Ctrl/Alt+Space", "Completion (or Ctrl+K l Space)"},
-		{"Ctrl+Shift+Space", "Parameter hints (or Alt+P / Ctrl+K l s)"},
+		{"Ctrl+P", "Parameter hints (or Ctrl+K l s)"},
 		{"Ctrl+(Shift+)Enter", "Insert line below / above"},
 		{"Alt+↑ / Alt+↓", "Move line(s) up / down"},
 		{"Tab / Shift+Tab", "Indent / Dedent"},
@@ -756,9 +754,11 @@ func helpModalLines() []string {
 	treeCmds := [][2]string{
 		{"a / A", "New file / New folder"},
 		{"r / F2", "Rename file or folder"},
-		{"m", "Move file or folder"},
+		{"m", "Move file/folder (with Tab suggestions)"},
+		{"Space", "Mark file(s)/folder(s) to move"},
+		{"p / P", "Place marked items here / workspace root"},
 		{"d / Del", "Delete file or folder"},
-		{"R / Ctrl+R", "Refresh file tree (or F5)"},
+		{"R / Ctrl+R", "Refresh file tree"},
 	}
 	for _, tc := range treeCmds {
 		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", tc[0]))

@@ -124,7 +124,7 @@
       group: "Code & +LSP Tools (Ctrl+K l)",
       items: [
         ["Ctrl+K d / r", "Go to Definition / Find References"],
-        ["Ctrl+K i", "Hover info (2× cursor, +/e expand types, v select)"],
+        ["Ctrl+K i", "Hover info (Enter focus, e expand types, v select)"],
         ["Ctrl+K n / a", "Rename Symbol / Code Actions"],
         ["Ctrl+K c / =", "Toggle line comment / Format Document"],
         ["Ctrl+K e", "File Errors popup (n/p, Enter cursor, v select)"],
@@ -165,7 +165,6 @@
         ["Ctrl+K b / B", "Focus sidebar / Show-Hide sidebar"],
         ["Ctrl+K x / R", "Stop session / Rename session"],
         ["Ctrl+K [ / ]", "Previous / Next session"],
-        ["Ctrl+\\", "Quick toggle Terminal / Sidebar focus"],
         ["Ctrl+K Ctrl+K", "Send literal Ctrl+K to running terminal"]
       ]
     },
@@ -177,7 +176,7 @@
         ["Ctrl+C / X / V", "Copy / Cut (or line) / Paste"],
         ["Alt+Shift+→", "Start Smart Select & expand"],
         ["Ctrl+Space", "LSP Completion & Snippets"],
-        ["Ctrl+Shift+Space", "Parameter hints / Signature help (or Alt+P)"],
+        ["Ctrl+P", "Parameter hints / Signature help (or Ctrl+K l s)"],
         ["Alt+← / →", "Jump back / forward in history"],
         ["Tab / Shift+Tab", "Indent / Dedent selection"]
       ]

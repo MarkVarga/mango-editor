@@ -67,6 +67,10 @@ func TestQuitWithUnsavedChangesShowsPopup(t *testing.T) {
 	if !strings.Contains(v, "Unsaved Changes") || !strings.Contains(v, "Quit without saving") {
 		t.Fatalf("expected centered quit confirmation popup:\n%s", v)
 	}
+	// Confirmation commands must not be duplicated in the modal footer or bottom status bar.
+	if strings.Contains(v, "Ctrl+Q quit · Ctrl+S save") || strings.Contains(v, "Ctrl+Q again to quit") {
+		t.Fatalf("confirmation popup should not repeat commands in footer or status bar:\n%s", v)
+	}
 
 	// Esc cancels cleanly.
 	m = press(t, m, "esc")

@@ -95,6 +95,7 @@ func applyTheme(p theme.Palette) {
 	treeSelFocused = lipgloss.NewStyle().Background(accent).Foreground(accentFG).Bold(true)
 	treeSelBlurred = lipgloss.NewStyle().Background(activeLine).Foreground(fg).Bold(true)
 	treeDirStyle = lipgloss.NewStyle().Background(bg).Foreground(typeCol)
+	treeMarkedStyle = lipgloss.NewStyle().Background(bg).Foreground(accent).Bold(true)
 
 	// Tab bar
 	tabStyle = lipgloss.NewStyle().Background(bg).Foreground(subtle)

@@ -351,3 +351,134 @@ func TestTreeMoveFileAndFolderUpdatesOpenTabs(t *testing.T) {
 		t.Fatalf("descendant tab path = %q, want %q", m.tabs[0].buf.Path, wantDesc)
 	}
 }
+
+func TestTreeMoveTabSuggestionsAndCompletion(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"pkg/a.go":          "package pkg\n",
+		"internal/ui/x.go":  "package ui\n",
+		"internal/lsp/y.go": "package lsp\n",
+		"cmd/mg/main.go":    "package main\n",
+	})
+	m = openFile(t, m, dir, "pkg/a.go")
+	m = press(t, m, "ctrl+k", "b")
+
+	// Open Move modal for pkg/a.go.
+	m = press(t, m, "m")
+	if m.treeOp == nil || m.treeOp.kind != treeOpMove {
+		t.Fatalf("expected move modal, got %+v", m.treeOp)
+	}
+	v := viewText(m)
+	if !strings.Contains(v, "Tab complete") || !strings.Contains(v, "internal/lsp/") {
+		t.Fatalf("expected live directory suggestions in Move modal:\n%s", v)
+	}
+
+	// Type "int" and press Tab -> completes "internal/".
+	m = typeText(t, m, "int")
+	m = press(t, m, "tab")
+	if got := string(m.treeOp.input.text); got != "internal/" {
+		t.Fatalf("first Tab = %q, want %q", got, "internal/")
+	}
+	// Press Tab again -> cycles to "internal/lsp/", then "internal/ui/".
+	m = press(t, m, "tab")
+	if got := string(m.treeOp.input.text); got != "internal/lsp/" {
+		t.Fatalf("second Tab = %q, want %q", got, "internal/lsp/")
+	}
+	m = press(t, m, "tab")
+	if got := string(m.treeOp.input.text); got != "internal/ui/" {
+		t.Fatalf("third Tab = %q, want %q", got, "internal/ui/")
+	}
+	// Press Enter -> moves pkg/a.go into internal/ui/a.go.
+	m = press(t, m, "enter")
+	want := filepath.Join(dir, "internal", "ui", "a.go")
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("expected moved file at %s: %v", want, err)
+	}
+	if m.tabs[0].buf.Path != want {
+		t.Fatalf("open tab not updated: got %q, want %q", m.tabs[0].buf.Path, want)
+	}
+}
+
+func TestTreeMarkAndPlaceMultipleItems(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"dst/keep.go": "package dst\n",
+		"pkg/sub.go":  "package pkg\n",
+		"a.go":        "package main\n",
+		"b.go":        "package main\n",
+	})
+	m = openFile(t, m, dir, "a.go")
+	m = press(t, m, "x") // dirty
+	m = press(t, m, "ctrl+k", "b")
+
+	// Mark a.go and b.go using Space (Space marks and advances).
+	if sel, ok := m.tree.Reveal(filepath.Join(dir, "a.go")); ok {
+		m.treeSel = sel
+	}
+	m = press(t, m, "space")
+	m = press(t, m, "space")
+	if len(m.treeMarked) != 2 {
+		t.Fatalf("expected 2 marked items, got %d", len(m.treeMarked))
+	}
+	if v := viewText(m); !strings.Contains(v, "marked") || !strings.Contains(v, "»") {
+		t.Fatalf("expected marked indicator in file tree:\n%s", v)
+	}
+
+	// Navigate to dst folder and press p to place both files into dst/.
+	if sel, ok := m.tree.Reveal(filepath.Join(dir, "dst")); ok {
+		m.treeSel = sel
+	}
+	m = press(t, m, "p")
+	if len(m.treeMarked) != 0 {
+		t.Fatalf("expected marks cleared after place, got %d", len(m.treeMarked))
+	}
+	for _, name := range []string{"a.go", "b.go"} {
+		want := filepath.Join(dir, "dst", name)
+		if _, err := os.Stat(want); err != nil {
+			t.Fatalf("expected %s moved to dst/: %v", name, err)
+		}
+	}
+	if wantA := filepath.Join(dir, "dst", "a.go"); m.tabs[0].buf.Path != wantA || !m.tabs[0].buf.Dirty {
+		t.Fatalf("open tab not updated on place: path=%q dirty=%v", m.tabs[0].buf.Path, m.tabs[0].buf.Dirty)
+	}
+
+	// Mark dst/a.go with Space, verify Esc clears marks, then mark again and press P to place into workspace root.
+	if sel, ok := m.tree.Reveal(filepath.Join(dir, "dst", "a.go")); ok {
+		m.treeSel = sel
+	}
+	m = press(t, m, "space")
+	if len(m.treeMarked) != 1 {
+		t.Fatalf("expected 1 marked item after Space, got %d", len(m.treeMarked))
+	}
+	m = press(t, m, "esc")
+	if len(m.treeMarked) != 0 {
+		t.Fatalf("expected Esc to clear marks, got %d", len(m.treeMarked))
+	}
+	if sel, ok := m.tree.Reveal(filepath.Join(dir, "dst", "a.go")); ok {
+		m.treeSel = sel
+	}
+	m = press(t, m, "space")
+	m = update(t, m, tea.KeyPressMsg{Code: 'P', Text: "P", Mod: tea.ModShift})
+	if _, err := os.Stat(filepath.Join(dir, "a.go")); err != nil {
+		t.Fatalf("expected a.go placed back in workspace root: %v", err)
+	}
+
+	// Mark both a.go and dst/b.go and move both into pkg/ via m modal + Tab completion.
+	if sel, ok := m.tree.Reveal(filepath.Join(dir, "a.go")); ok {
+		m.treeSel = sel
+	}
+	m = press(t, m, "space")
+	if sel, ok := m.tree.Reveal(filepath.Join(dir, "dst", "b.go")); ok {
+		m.treeSel = sel
+	}
+	m = press(t, m, "space")
+	m = press(t, m, "m")
+	if m.treeOp == nil || len(m.treeOp.markedTargets) != 2 {
+		t.Fatalf("expected batch Move modal with 2 targets, got %+v", m.treeOp)
+	}
+	m = typeText(t, m, "pk")
+	m = press(t, m, "tab", "enter")
+	for _, name := range []string{"a.go", "b.go"} {
+		if _, err := os.Stat(filepath.Join(dir, "pkg", name)); err != nil {
+			t.Fatalf("expected %s moved into pkg/: %v", name, err)
+		}
+	}
+}

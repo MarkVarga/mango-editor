@@ -38,7 +38,8 @@ type Model struct {
 	recordState bool // true in production CLI; false in hermetic tests
 
 	treeSel, treeTop int
-	treeVisible      bool // whether the left file tree sidebar is visible (Ctrl+K B)
+	treeVisible      bool              // whether the left file tree sidebar is visible (Ctrl+K B)
+	treeMarked       map[string]string // canonical path -> full path of items marked for move in file tree
 
 	tabs       []*tab
 	active     int // index into tabs; -1 when none is open
@@ -380,6 +381,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.treeOp != nil {
 			if m.treeOp.input != nil {
 				m.treeOp.errMsg = ""
+				m.treeOp.tabMatches = nil
+				m.treeOp.suggIdx = 0
 				m.treeOp.input.insert(msg.Content)
 			}
 			return m, nil
@@ -474,6 +477,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.treeOp != nil {
 			if m.treeOp.input != nil {
 				m.treeOp.errMsg = ""
+				m.treeOp.tabMatches = nil
+				m.treeOp.suggIdx = 0
 				m.treeOp.input.insert(msg.Content)
 			}
 			return m, nil
@@ -797,6 +802,19 @@ func (m Model) render() string {
 	return sb.String()
 }
 
+// confirmPopupVisible reports whether overlayConfirmPrompt has enough room to
+// render a centered modal so the status bar can avoid repeating the prompt.
+func (m Model) confirmPopupVisible() bool {
+	if !m.quitArmed && !m.closeArmed && !m.overwriteArmed {
+		return false
+	}
+	w := m.totalEditorWidth()
+	if m.workspace == wsGit || m.workspace == wsAgents {
+		w = max(1, m.width)
+	}
+	return w >= 22 && m.bodyHeight() >= 7
+}
+
 // overlayConfirmPrompt draws a centered confirmation popup when quitting,
 // closing a dirty tab, or saving over an externally modified file, so narrow
 // screens never truncate the warning.
@@ -804,7 +822,7 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 	if (!m.quitArmed && !m.closeArmed && !m.overwriteArmed) || w < 22 || len(lines) < 7 {
 		return lines
 	}
-	var title, foot string
+	var title string
 	var msgLines []string
 	switch {
 	case m.quitArmed:
@@ -814,7 +832,6 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 			noun = "files have"
 		}
 		title = " Unsaved Changes "
-		foot = " Ctrl+Q quit · Ctrl+S save · Esc cancel "
 		msgLines = []string{
 			fmt.Sprintf(" %d %s unsaved changes.", n, noun),
 			"",
@@ -828,7 +845,6 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 			name = filepath.Base(m.buf.Path)
 		}
 		title = " Close Unsaved File "
-		foot = " Ctrl+S save & close · Ctrl+W discard · Esc cancel "
 		msgLines = []string{
 			fmt.Sprintf(" %s has unsaved changes.", name),
 			"",
@@ -842,7 +858,6 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 			name = filepath.Base(m.buf.Path)
 		}
 		title = " File Modified on Disk "
-		foot = " Ctrl+S overwrite · Ctrl+R reload · Esc cancel "
 		msgLines = []string{
 			fmt.Sprintf(" %s changed on disk since last load.", name),
 			"",
@@ -858,7 +873,7 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 	for _, ml := range msgLines {
 		rows = append(rows, boxFill(ansi.Truncate(ml, inner, "…"), inner))
 	}
-	return overlayCenteredModal(lines, w, title, foot, rows, boxW)
+	return overlayCenteredModal(lines, w, title, "", rows, boxW)
 }
 
 // padRight pads or truncates s (which may contain ANSI codes) to w cells.

@@ -15,7 +15,8 @@ var (
 
 // renderStatus draws the one-line status bar: mg badge, file, position, messages, LSP state.
 func (m Model) renderStatus() string {
-	if m.closeArmed || m.quitArmed || m.overwriteArmed { // a question about unsaved text: never crowd it out
+	confirmPopup := m.confirmPopupVisible()
+	if (m.closeArmed || m.quitArmed || m.overwriteArmed) && !confirmPopup { // tiny-screen fallback when centered modal cannot render
 		return statusStyle.Render(truncate(" "+m.status, max(0, m.width)))
 	}
 	if m.smartSel != nil {
@@ -47,7 +48,7 @@ func (m Model) renderStatus() string {
 		}
 		left += fmt.Sprintf("  Ln %d, Col %d", m.cur.Line+1, m.cur.Col+1)
 	}
-	if m.status != "" {
+	if m.status != "" && !confirmPopup {
 		left += "  │ " + m.status
 	}
 	avail := max(0, m.width-badgeW)
