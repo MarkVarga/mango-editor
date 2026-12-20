@@ -101,11 +101,10 @@ var leaderCommands = []leaderCmd{
 		m.focus = focusEditor
 		return m.findReferences()
 	}},
-	{key: "i", group: "Code / LSP", label: "Hover info (2× focus)", needsFile: true, run: func(m *Model) tea.Cmd {
+	{key: "i", group: "Code / LSP", label: "Hover info (Enter/e)", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		if m.hover != nil {
-			m.hover.focused = true
-			m.status = ""
+			m.focusHover()
 			return nil
 		}
 		return m.requestHover()
@@ -127,6 +126,11 @@ var leaderCommands = []leaderCmd{
 		return m.requestFormat()
 	}},
 	{key: "e", group: "Code / LSP", label: "File errors (n/p)", needsFile: true, run: func(m *Model) tea.Cmd {
+		if m.diagMode && m.diagPop != nil && !m.diagPop.sel.active {
+			content := m.diagPop.contentLines(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
+			m.diagPop.sel.enterCursor(stripPopupLines(content), m.diagPop.top)
+			return nil
+		}
 		m.enterDiagTransient()
 		return nil
 	}},
@@ -134,12 +138,6 @@ var leaderCommands = []leaderCmd{
 	// Sub-menus & Workspace
 	{key: "l", group: "Menus & Workspace", label: "+LSP & Tools"},
 	{key: "v", group: "Menus & Workspace", label: "+View & Splits"},
-	{key: "G", group: "Menus & Workspace", label: "Git workspace (Magit)", run: func(m *Model) tea.Cmd {
-		return m.switchWorkspace(wsGit)
-	}},
-	{key: "A", group: "Menus & Workspace", label: "Agents & Terminals", run: func(m *Model) tea.Cmd {
-		return m.switchWorkspace(wsAgents)
-	}},
 	{key: "P", group: "Menus & Workspace", label: "Switch project", run: func(m *Model) tea.Cmd {
 		m.openProjectPicker()
 		return nil
@@ -205,10 +203,6 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			}},
 			{key: "-", label: "Split horizontal", needsFile: true, run: func(m *Model) tea.Cmd {
 				m.splitOpen(splitHorizontal)
-				return nil
-			}},
-			{key: "o", label: "Switch pane (or ←/→/↑/↓)", run: func(m *Model) tea.Cmd {
-				m.switchSplitPane()
 				return nil
 			}},
 			{key: "x", label: "Close split pane", run: func(m *Model) tea.Cmd {
@@ -534,6 +528,7 @@ func (m Model) whichKeyLines(editorW, maxH int) []string {
 		{"a", "New file"},
 		{"A", "New folder"},
 		{"r", "Rename (or F2)"},
+		{"m", "Move"},
 		{"d", "Delete (or Del)"},
 		{"R", "Refresh (Ctrl+R/F5)"},
 		{"?", "Tree shortcuts"},
@@ -680,13 +675,16 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 		{"a", "New file"},
 		{"A", "New folder"},
 		{"r / F2", "Rename"},
+		{"m", "Move (Tab suggest)"},
+		{"Space", "Mark to move"},
+		{"p / P", "Place here / root"},
 		{"d / Del", "Delete"},
 		{"R / Ctrl+R", "Refresh tree"},
 		{"Ctrl+K b", "Focus editor"},
-		{"Ctrl+K B", "Hide file tree"},
+		{"Ctrl+K v b", "Hide file tree"},
 	}
 
-	colW := 26
+	colW := 28
 	numCols := max(1, min(3, inner/colW))
 	colW = max(14, inner/numCols)
 
@@ -696,7 +694,7 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 		var row strings.Builder
 		for c := 0; c < numCols && i+c < len(entries); c++ {
 			e := entries[i+c]
-			cell := " " + wkKeyStyle.Render(fmt.Sprintf("%-9s", e[0])) + " " + e[1]
+			cell := " " + wkKeyStyle.Render(fmt.Sprintf("%-10s", e[0])) + " " + e[1]
 			cell = ansi.Truncate(cell, colW-1, "")
 			pad := max(0, colW-ansi.StringWidth(cell))
 			row.WriteString(cell + strings.Repeat(" ", pad))
@@ -738,6 +736,7 @@ func helpModalLines() []string {
 		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
 		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
 		{"Ctrl/Alt+Space", "Completion (or Ctrl+K l Space)"},
+		{"Ctrl+P", "Parameter hints (or Ctrl+K l s)"},
 		{"Ctrl+(Shift+)Enter", "Insert line below / above"},
 		{"Alt+↑ / Alt+↓", "Move line(s) up / down"},
 		{"Tab / Shift+Tab", "Indent / Dedent"},
@@ -755,8 +754,11 @@ func helpModalLines() []string {
 	treeCmds := [][2]string{
 		{"a / A", "New file / New folder"},
 		{"r / F2", "Rename file or folder"},
+		{"m", "Move file/folder (with Tab suggestions)"},
+		{"Space", "Mark file(s)/folder(s) to move"},
+		{"p / P", "Place marked items here / workspace root"},
 		{"d / Del", "Delete file or folder"},
-		{"R / Ctrl+R", "Refresh file tree (or F5)"},
+		{"R / Ctrl+R", "Refresh file tree"},
 	}
 	for _, tc := range treeCmds {
 		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", tc[0]))

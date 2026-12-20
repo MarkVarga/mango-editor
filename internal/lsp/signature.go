@@ -29,9 +29,10 @@ type SignatureHelpContext struct {
 
 // ParameterInfo is one parameter of a SignatureInfo.
 type ParameterInfo struct {
-	Label      string // non-empty when the server sent a string label
-	Start, End int    // UTF-16 offsets into SignatureInfo.Label when HasOffsets is true
-	HasOffsets bool
+	Label         string // non-empty when the server sent a string label
+	Documentation string // optional parameter-specific documentation
+	Start, End    int    // UTF-16 offsets into SignatureInfo.Label when HasOffsets is true
+	HasOffsets    bool
 }
 
 // SignatureInfo is one function overload returned by textDocument/signatureHelp.
@@ -112,7 +113,8 @@ func parseSignatureHelp(raw json.RawMessage) (SignatureHelp, error) {
 			Label         string          `json:"label"`
 			Documentation json.RawMessage `json:"documentation"`
 			Parameters    []struct {
-				Label json.RawMessage `json:"label"`
+				Label         json.RawMessage `json:"label"`
+				Documentation json.RawMessage `json:"documentation"`
 			} `json:"parameters"`
 			ActiveParameter *int `json:"activeParameter"`
 		} `json:"signatures"`
@@ -136,7 +138,9 @@ func parseSignatureHelp(raw json.RawMessage) (SignatureHelp, error) {
 			ActiveParameter: s.ActiveParameter,
 		}
 		for _, p := range s.Parameters {
-			info.Parameters = append(info.Parameters, parseParamInfo(p.Label))
+			pi := parseParamInfo(p.Label)
+			pi.Documentation = parseDoc(p.Documentation)
+			info.Parameters = append(info.Parameters, pi)
 		}
 		out.Signatures = append(out.Signatures, info)
 	}

@@ -466,12 +466,12 @@ func TestHoverBoxPlacement(t *testing.T) {
 
 func TestHoverFooterOnlyWhenLong(t *testing.T) {
 	m, _ := boxModel(t, "markdown", defSrc)
-	if v := viewText(m); strings.Contains(v, "Ctrl+K i to scroll") || regexp.MustCompile(`\d+-\d+ of \d+`).MatchString(v) {
-		t.Fatalf("footer on a short box:\n%s", v)
+	if v := viewText(m); strings.Contains(v, "Enter focus · e expand") || regexp.MustCompile(`\d+-\d+ of \d+`).MatchString(v) {
+		t.Fatalf("long footer on a short box:\n%s", v)
 	}
 	m, _ = boxModel(t, "long", defSrc)
 	v := viewText(m)
-	if !strings.Contains(v, "1-12 of 40 · Ctrl+K i to scroll") || !strings.Contains(v, "item 12") || strings.Contains(v, "item 13") {
+	if !strings.Contains(v, "1-12 of 40 · Enter focus · e expand") || !strings.Contains(v, "item 12") || strings.Contains(v, "item 13") {
 		t.Fatalf("long box:\n%s", v)
 	}
 }
@@ -515,11 +515,15 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 	if n := countHovers(t, count); n != 1 {
 		t.Fatalf("a second request was sent: %d", n)
 	}
-	if v := viewText(m); strings.Contains(v, "Ctrl+K i to scroll") || !strings.Contains(v, "1-12 of 40") {
+	if v := viewText(m); strings.Contains(v, "Enter focus") || !strings.Contains(v, "1-12 of 40") {
 		t.Fatalf("hint should be gone:\n%s", v)
 	}
+	if !m.hover.sel.active || m.hover.sel.selecting {
+		t.Fatalf("focus should enter cursor mode without selection: %+v", m.hover.sel)
+	}
+	// Moving down moves the cursor inside the box, scrolling when passing row 11.
 	m = pressNoRun(m, "down")
-	if m.hover == nil || m.hover.top != 1 || !strings.Contains(viewText(m), "2-13 of 40") {
+	if m.hover == nil || m.hover.sel.cur.Line != 1 || m.hover.top != 0 {
 		t.Fatalf("down: %+v", m.hover)
 	}
 	for _, c := range []struct {
@@ -527,8 +531,8 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 		top  int
 	}{
 		{[]string{"up"}, 0}, {[]string{"up"}, 0},
-		{[]string{"pgdown"}, 12}, {[]string{"pgdown"}, 24}, {[]string{"pgdown"}, 28}, {[]string{"down"}, 28},
-		{[]string{"pgup"}, 16}, {[]string{"home"}, 0}, {[]string{"end"}, 28},
+		{[]string{"pgdown"}, 1}, {[]string{"pgdown"}, 13}, {[]string{"pgdown"}, 25}, {[]string{"pgdown"}, 28},
+		{[]string{"pgup"}, 27},
 	} {
 		m = pressNoRun(m, c.keys...)
 		if m.hover == nil || m.hover.top != c.top {
@@ -536,7 +540,7 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 		}
 	}
 	if m.cur != (buffer.Pos{}) {
-		t.Fatalf("scroll keys moved the cursor: %v", m.cur)
+		t.Fatalf("cursor keys inside hover moved the editor cursor: %v", m.cur)
 	}
 	m = pressNoRun(m, "esc")
 	if m.hover != nil || m.cur != (buffer.Pos{}) || m.buf.Text() != defSrc {
@@ -545,12 +549,28 @@ func TestChordAgainFocusesAndScrolls(t *testing.T) {
 }
 
 func TestFocusedOtherKeySwallowed(t *testing.T) {
-	for _, k := range []string{"x", "left", "enter", "tab"} {
+	for _, k := range []string{"x", "tab"} {
 		m, _ := boxModel(t, "long", defSrc, "right")
 		m = pressNoRun(m, "ctrl+k", "i", k)
 		if m.hover != nil || m.buf.Text() != defSrc || m.cur != (buffer.Pos{Col: 1}) {
 			t.Fatalf("%s: hover=%v text=%q cur=%v", k, m.hover != nil, m.buf.Text(), m.cur)
 		}
+	}
+}
+
+func TestHoverEnterFocusesAndStaysFocused(t *testing.T) {
+	m, _ := boxModel(t, "long", defSrc)
+	m = pressNoRun(m, "enter")
+	if m.hover == nil || !m.hover.focused || !m.hover.sel.active || m.hover.sel.selecting {
+		t.Fatalf("Enter should focus hover in cursor-only mode: %+v", m.hover)
+	}
+	if m.buf.Text() != defSrc {
+		t.Fatalf("Enter should not insert a newline into buffer: %q", m.buf.Text())
+	}
+	// A second Enter while focused stays focused (matching error popup).
+	m = pressNoRun(m, "enter")
+	if m.hover == nil || !m.hover.focused {
+		t.Fatalf("second Enter should keep hover focused: %+v", m.hover)
 	}
 }
 
@@ -782,5 +802,128 @@ func TestHoverWithNoRoomSaysSoAndOpensNothing(t *testing.T) {
 	m = pressNoRun(m, "x")
 	if !strings.HasPrefix(m.buf.Text(), "x") {
 		t.Fatalf("an invisible box swallowed a key: %.10q", m.buf.Text())
+	}
+}
+
+func TestExtractDeclarationBlock(t *testing.T) {
+	tsLines := strings.Split(`// comment
+export interface User {
+  id: string;
+  meta: { role: string }; // brace inside comment }
+  label: "a } b";
+}
+export type Other = number;`, "\n")
+	gotTS := extractDeclarationBlock(tsLines, 1, 60)
+	if !strings.Contains(gotTS, "export interface User {") || !strings.Contains(gotTS, `label: "a } b";`) || strings.Contains(gotTS, "Other") {
+		t.Fatalf("TS interface extraction:\n%s", gotTS)
+	}
+
+	pyLines := strings.Split(`class Config:
+    host: str
+    port: int
+
+def next_fn():
+    pass`, "\n")
+	gotPy := extractDeclarationBlock(pyLines, 0, 60)
+	if !strings.Contains(gotPy, "host: str") || !strings.Contains(gotPy, "port: int") || strings.Contains(gotPy, "next_fn") {
+		t.Fatalf("Python class extraction:\n%s", gotPy)
+	}
+
+	unionLines := strings.Split(`export type Status =
+  | "pending"
+  | "active"
+  | "done";
+const after = 1;`, "\n")
+	gotUnion := extractDeclarationBlock(unionLines, 0, 60)
+	if !strings.Contains(gotUnion, `"pending"`) || !strings.Contains(gotUnion, `"done";`) || strings.Contains(gotUnion, "after") {
+		t.Fatalf("TS union extraction:\n%s", gotUnion)
+	}
+}
+
+func TestHoverExpandAndCollapseTypeInternals(t *testing.T) {
+	t.Setenv(lsptest.HoverEnvVar, "markdown")
+	files := map[string]string{
+		"a.go": "package a\n\nvar u User\n",
+		"other.go": `package a
+
+
+type User struct {
+	ID    string
+	Email string
+}
+`,
+	}
+	m, _, cmd := defModel(t, "other", files)
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: pressAct("ctrl+k", "i")},
+		step{when: func(m Model) bool { return m.hover != nil }},
+	)
+	// Focus hover (2nd Ctrl+K i), then press 'e' to expand type definition internals.
+	m = pumpScript(t, m, nil,
+		step{when: func(Model) bool { return true }, act: pressAct("ctrl+k", "i", "e")},
+		step{when: func(m Model) bool { return m.hover != nil && m.hover.expanded }},
+	)
+	v := viewText(m)
+	if !strings.Contains(v, "type User struct") || !strings.Contains(v, "ID    string") || !strings.Contains(v, "Email string") {
+		t.Fatalf("expanded hover missing struct fields:\n%s", v)
+	}
+	if !strings.Contains(v, "e collapse") {
+		t.Fatalf("expanded hover footer missing collapse hint:\n%s", v)
+	}
+
+	// Press 'e' again to collapse back to original hover parts.
+	m = pressNoRun(m, "e")
+	if m.hover == nil || m.hover.expanded {
+		t.Fatalf("expected hover collapsed: %+v", m.hover)
+	}
+	if v2 := viewText(m); strings.Contains(v2, "Email string") {
+		t.Fatalf("collapsed hover still contains expanded fields:\n%s", v2)
+	}
+}
+
+func TestHoverDirectExpandUnfocusedAndFocusedWithE(t *testing.T) {
+	t.Setenv(lsptest.HoverEnvVar, "markdown")
+	files := map[string]string{
+		"a.go": "package a\n\nvar u User\n",
+		"other.go": `package a
+
+
+type User struct {
+	ID    string
+	Email string
+}
+`,
+	}
+	m, _, cmd := defModel(t, "other", files)
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: pressAct("ctrl+k", "i")},
+		step{when: func(m Model) bool { return m.hover != nil }},
+	)
+	// Press 'e' directly while unfocused to expand without focusing first.
+	m = pumpScript(t, m, nil,
+		step{when: func(Model) bool { return true }, act: pressAct("e")},
+		step{when: func(m Model) bool { return m.hover != nil && m.hover.expanded }},
+	)
+	if m.hover.focused || m.hover.sel.active {
+		t.Fatalf("unfocused 'e' expand should not focus popup: %+v", m.hover)
+	}
+	if v := viewText(m); !strings.Contains(v, "Email string") || !strings.Contains(v, "e collapse") {
+		t.Fatalf("unfocused expanded hover missing fields/hint:\n%s", v)
+	}
+
+	// Pressing 'e' again while unfocused collapses without activating cursor mode.
+	m = pressNoRun(m, "e")
+	if m.hover == nil || m.hover.expanded || m.hover.focused || m.hover.sel.active {
+		t.Fatalf("unfocused 'e' collapse unexpected state: %+v", m.hover)
+	}
+
+	// Focus via Enter, then press 'e' inside focused popup to expand and collapse.
+	m = pumpScript(t, m, nil,
+		step{when: func(Model) bool { return true }, act: pressAct("enter", "e")},
+		step{when: func(m Model) bool { return m.hover != nil && m.hover.focused && m.hover.expanded }},
+	)
+	m = pressNoRun(m, "e")
+	if m.hover == nil || !m.hover.focused || m.hover.expanded {
+		t.Fatalf("focused 'e' collapse unexpected state: %+v", m.hover)
 	}
 }

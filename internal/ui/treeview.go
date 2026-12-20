@@ -1,19 +1,22 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/MarkVarga/mango-editor/internal/git"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 var (
-	treeSelFocused = lipgloss.NewStyle().Reverse(true)
-	treeSelBlurred = lipgloss.NewStyle().Bold(true)
-	treeDirStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("75"))
+	treeSelFocused  = lipgloss.NewStyle().Reverse(true)
+	treeSelBlurred  = lipgloss.NewStyle().Bold(true)
+	treeDirStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("75"))
+	treeMarkedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
 )
 
 func (m Model) treeListHeight() int {
@@ -91,12 +94,21 @@ func (m Model) renderTree(h int) []string {
 			continue
 		}
 		n := nodes[idx]
+		marked := m.isTreeMarked(n.Path)
 		icon := "  "
 		if n.IsDir {
 			icon = "▸ "
 			if n.Expanded {
 				icon = "▾ "
 			}
+			if marked {
+				icon = "»▸"
+				if n.Expanded {
+					icon = "»▾"
+				}
+			}
+		} else if marked {
+			icon = "» "
 		}
 		var badge string
 		var badgeState git.FileState
@@ -125,6 +137,8 @@ func (m Model) renderTree(h int) []string {
 			rowStyle = treeSelFocused
 		case isSelBlurred:
 			rowStyle = treeSelBlurred
+		case marked:
+			rowStyle = treeMarkedStyle
 		case ignored:
 			rowStyle = gitIgnoredStyle
 		case n.IsDir:
@@ -145,8 +159,17 @@ func (m Model) renderTree(h int) []string {
 		}
 	}
 	if showHint {
-		hint := " " + wkKeyStyle.Render("?") + " " + wkDimStyle.Render("shortcuts")
-		out[h-1] = padRightBg(hint, w, treeItemStyle)
+		var hint string
+		if n := len(m.treeMarked); n > 0 {
+			suffix := "marked · p place"
+			if w >= 26 {
+				suffix = "marked · p place · Esc"
+			}
+			hint = " " + wkKeyStyle.Render(fmt.Sprintf("%d", n)) + " " + wkDimStyle.Render(suffix)
+		} else {
+			hint = " " + wkKeyStyle.Render("?") + " " + wkDimStyle.Render("shortcuts")
+		}
+		out[h-1] = padRightBg(ansi.Truncate(hint, w, ""), w, treeItemStyle)
 	}
 	return out
 }

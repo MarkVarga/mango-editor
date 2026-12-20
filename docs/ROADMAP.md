@@ -76,6 +76,16 @@
 
 ---
 
+## `v0.12.0` — Terminal Copy/Paste & WSL Clipboard, Expandable Hover, File Tree Move, Parameter Hints & Keymap Polish *(released)*
+- [x] **Agents / Terminal Mouse Selection & Native Clipboard**: left-click drag selection in the embedded terminal pane (`Alt+3`), `Ctrl+C` (copies active selection without sending `SIGINT`; otherwise sends `SIGINT` as normal), `Ctrl+Shift+C` / right-click copy, `Esc` to clear selection, `Ctrl+Shift+V` / right-click / bracketed paste directly into the active PTY, plus native **WSL** (`clip.exe` / `powershell.exe`), **Wayland** (`wl-copy` / `wl-paste`), and **Termux** clipboard backends.
+- [x] **Expandable Hover Info (`Ctrl+K i` → `e`)**: toggle type/interface/struct/class internals directly from any hover popup (unfocused or focused) via LSP `textDocument/typeDefinition` / `definition` and TypeScript `verbosityLevel` hover, with multi-language declaration block extraction and syntax highlighting.
+- [x] **Cursor-First Hover & Error Popups**: press `Enter` (or repeat `Ctrl+K i` / `Ctrl+K e`) to enter cursor-only mode without auto-selecting text, preserving ANSI highlighting on non-cursor lines; press `v`, `Shift+arrows`, or `Ctrl+A` to select and `Ctrl+C`/`y` to copy.
+- [x] **File Tree Move (`m`) & Mark-and-Place (`Space` / `p` / `P`)**: move files and folders via the `m` modal with live workspace directory suggestions and `Tab`/`Shift+Tab` completion, or mark one or more items with `Space` and place them into the selected folder (`p`) or workspace root (`P`), automatically updating open tabs, syntax highlighting, and LSP sync.
+- [x] **On-Demand Parameter Hints (`Ctrl+P` / `Ctrl+K l s`)**: invoke signature help on demand anywhere inside a function call with active parameter documentation and live updates while moving horizontally across arguments.
+- [x] **Unified Confirmation Popups & Streamlined WYSIWYG Keymaps**: unified rounded centered `Ctrl+Q` confirmation modals across Editor, Git, and Agents without status-bar or footer duplication; removed redundant workspace-switching, split, hover, file-tree, and hidden Agents `Ctrl+K` aliases so both Editor and Agents Which-Key menus are 100% WYSIWYG.
+
+---
+
 ## `v1.0.0` — Stable Daily-Driver Release
 - Zero known data-loss bugs (atomic save, external-modification guard, unsaved-change protection everywhere).
 - Stable `Ctrl+K` keymap and stable config schema (SemVer compatibility promise for `1.x`).

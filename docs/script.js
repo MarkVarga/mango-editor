@@ -124,10 +124,10 @@
       group: "Code & +LSP Tools (Ctrl+K l)",
       items: [
         ["Ctrl+K d / r", "Go to Definition / Find References"],
-        ["Ctrl+K i", "Hover info (2× focus, highlight & copy)"],
+        ["Ctrl+K i", "Hover info (Enter focus, e expand types, v select)"],
         ["Ctrl+K n / a", "Rename Symbol / Code Actions"],
         ["Ctrl+K c / =", "Toggle line comment / Format Document"],
-        ["Ctrl+K e", "File Errors popup (n/p, highlight & copy)"],
+        ["Ctrl+K e", "File Errors popup (n/p, Enter cursor, v select)"],
         ["Ctrl+K l r / c", "Restart LSPs / Configure & Install LSP"],
         ["Ctrl+K l f / l", "Select Formatter / Select Linter (Ctrl+A scope)"],
         ["Ctrl+K l e / s / S", "Project Diagnostics / Signature Help / Smart Select"]
@@ -142,7 +142,6 @@
         ["Ctrl+K v x / b", "Close split pane / Show-Hide file tree"],
         ["Ctrl+K v m / h", "Markdown Preview / Git Hunk Diff & Revert"],
         ["Ctrl+K v w", "Cycle ARKAW keep-awake (auto/on/off)"],
-        ["Ctrl+K G / A", "Git workspace (Magit) / Agents & Terminals"],
         ["Ctrl+K t / ?", "Select theme / Scrollable cheatsheet"]
       ]
     },
@@ -166,7 +165,6 @@
         ["Ctrl+K b / B", "Focus sidebar / Show-Hide sidebar"],
         ["Ctrl+K x / R", "Stop session / Rename session"],
         ["Ctrl+K [ / ]", "Previous / Next session"],
-        ["Ctrl+\\", "Quick toggle Terminal / Sidebar focus"],
         ["Ctrl+K Ctrl+K", "Send literal Ctrl+K to running terminal"]
       ]
     },
@@ -178,6 +176,7 @@
         ["Ctrl+C / X / V", "Copy / Cut (or line) / Paste"],
         ["Alt+Shift+→", "Start Smart Select & expand"],
         ["Ctrl+Space", "LSP Completion & Snippets"],
+        ["Ctrl+P", "Parameter hints / Signature help (or Ctrl+K l s)"],
         ["Alt+← / →", "Jump back / forward in history"],
         ["Tab / Shift+Tab", "Indent / Dedent selection"]
       ]

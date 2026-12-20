@@ -49,6 +49,15 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
+	if m.workspace == wsAgents && m.agentView != nil && m.agentView.selDragging {
+		av := m.agentView
+		bodyY := msg.Y - m.workspaceBarHeight()
+		termW, termH := m.agentTermDims()
+		col := max(0, min(msg.X, termW-1))
+		row := max(0, min(bodyY-1, termH-1))
+		av.selCur = termPos{Row: row, Col: col}
+		return m, nil
+	}
 	if !m.mouseDragging || m.workspace != wsEditor || m.buf == nil {
 		return m, nil
 	}
@@ -435,7 +444,7 @@ func (m *Model) handleGitMouseWheel(delta int) {
 
 func (m *Model) handleAgentMouseClick(x, bodyY int, btn tea.MouseButton) tea.Cmd {
 	av := m.ensureAgentWorkspace()
-	if av.launcher != nil || av.confirm != nil || av.rename != nil || btn != tea.MouseLeft {
+	if av.launcher != nil || av.confirm != nil || av.rename != nil || av.picker != nil {
 		return nil
 	}
 	sbW := m.agentSidebarWidth(m.width)
@@ -444,13 +453,43 @@ func (m *Model) handleAgentMouseClick(x, bodyY int, btn tea.MouseButton) tea.Cmd
 		termW = max(10, m.width-sbW-1)
 	}
 
-	// Click in left terminal pane -> focus terminal.
+	// Click in left terminal pane -> focus terminal & handle selection / copy / paste.
 	if x < termW {
-		if len(av.sessions) > 0 {
-			av.focus = agentFocusTerminal
+		s := av.activeSession()
+		if s == nil {
+			return nil
+		}
+		av.focus = agentFocusTerminal
+		if btn == tea.MouseRight {
+			if av.hasTermSel(s) {
+				return m.copyAgentSelection()
+			}
+			return m.pasteIntoAgent()
+		}
+		if btn != tea.MouseLeft {
+			return nil
+		}
+		if bodyY >= 1 {
+			_, termH := m.agentTermDims()
+			row := max(0, min(bodyY-1, termH-1))
+			col := max(0, min(x, termW-1))
+			pos := termPos{Row: row, Col: col}
+			av.selSessionID = s.ID
+			av.selScrollOff = av.scrollOffsets[s.ID]
+			av.selAnchor = pos
+			av.selCur = pos
+			av.selActive = true
+			av.selDragging = true
+		} else {
+			av.clearTermSel()
 		}
 		return nil
 	}
+
+	if btn != tea.MouseLeft {
+		return nil
+	}
+	av.clearTermSel()
 
 	// Click in right session sidebar.
 	if sbW > 0 && x > termW {
@@ -488,6 +527,7 @@ func (m *Model) handleAgentMouseWheel(x, delta int) {
 	if s == nil {
 		return
 	}
+	av.clearTermSel()
 	// Wheel up (delta < 0) increases scrollback offset; wheel down decreases it.
 	off := av.scrollOffsets[s.ID] - delta
 	maxOff := s.ScrollbackLen()

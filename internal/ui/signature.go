@@ -150,9 +150,9 @@ func (m *Model) applySignatureReply(msg signatureMsg) {
 }
 
 // signatureAfterKey runs after an editor key: triggers signature help on server
-// trigger characters, updates an open popup on edits/retriggers, and closes it
-// on ')' or leaving the line.
-func (m *Model) signatureAfterKey(typed string, edited bool) tea.Cmd {
+// trigger characters, updates an open popup on edits or horizontal cursor moves,
+// and closes it on ')' or leaving the line.
+func (m *Model) signatureAfterKey(typed string, edited, moved bool) tea.Cmd {
 	if m.buf == nil || m.focus != focusEditor || m.pick != nil || m.rename != nil {
 		return nil
 	}
@@ -192,6 +192,12 @@ func (m *Model) signatureAfterKey(typed string, edited bool) tea.Cmd {
 	if m.sig != nil && edited {
 		return m.requestSignatureHelp(false, lsp.SignatureHelpContext{
 			TriggerKind: lsp.SigTriggerContentChange,
+			IsRetrigger: true,
+		})
+	}
+	if m.sig != nil && moved {
+		return m.requestSignatureHelp(false, lsp.SignatureHelpContext{
+			TriggerKind: lsp.SigTriggerInvoked,
 			IsRetrigger: true,
 		})
 	}
@@ -263,8 +269,17 @@ func (s *signatureBox) lines(editorW int) []string {
 	}
 	idx := max(0, min(s.active, len(s.help.Signatures)-1))
 	sig := s.help.Signatures[idx]
-	sigLine := renderSigLabel(sig, s.help.ActiveParameter)
+	activeParam := s.help.ActiveParameter
+	if sig.ActiveParameter != nil {
+		activeParam = *sig.ActiveParameter
+	}
+	sigLine := renderSigLabel(sig, activeParam)
 	content := []string{sigLine}
+	if activeParam >= 0 && activeParam < len(sig.Parameters) {
+		if pdoc := cleanSigLine(sig.Parameters[activeParam].Documentation); pdoc != "" {
+			content = append(content, sigDocStyle.Render(pdoc))
+		}
+	}
 	if doc := cleanSigLine(sig.Documentation); doc != "" {
 		content = append(content, sigDocStyle.Render(doc))
 	}

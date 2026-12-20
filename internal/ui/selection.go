@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	atclip "github.com/atotto/clipboard"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
 )
@@ -15,11 +14,13 @@ type clipboard interface {
 	Read() (string, error)
 }
 
-// systemClipboard uses the OS clipboard directly (Win32 API on Windows).
+// systemClipboard uses the OS clipboard directly (Win32 API on Windows,
+// pbcopy/pbpaste on macOS, clip.exe/powershell.exe on WSL, wl-copy/wl-paste on
+// Wayland, termux-clipboard on Termux, or xclip/xsel on X11).
 type systemClipboard struct{}
 
-func (systemClipboard) Write(s string) error  { return atclip.WriteAll(s) }
-func (systemClipboard) Read() (string, error) { return atclip.ReadAll() }
+func (systemClipboard) Write(s string) error  { return writeSystemClipboard(s) }
+func (systemClipboard) Read() (string, error) { return readSystemClipboard() }
 
 // selection returns the selected range in document order.
 func (m Model) selection() (buffer.Pos, buffer.Pos, bool) {

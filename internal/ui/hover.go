@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 	"github.com/MarkVarga/mango-editor/internal/mdlite"
 )
@@ -28,20 +30,38 @@ type hoverMsg struct {
 	err   error
 }
 
+// hoverExpandMsg delivers expanded hover details (verbose hover and/or resolved
+// type/symbol definitions) for the currently open hover box.
+type hoverExpandMsg struct {
+	seq       int
+	verbosity int
+	verbose   []lsp.HoverPart
+	targets   []lsp.TargetLocation
+	err       error
+}
+
 // hoverBox is the open hover. tab and version say what text it describes.
 type hoverBox struct {
-	tab     *tab
-	version int
-	parts   []lsp.HoverPart
-	focused bool
-	top     int // first visible content row
-	total   int // content rows; set when a focused key is handled
-	sel     popupSelection
+	tab       *tab
+	version   int
+	cur       buffer.Pos
+	baseParts []lsp.HoverPart // original LSP hover parts (for collapse)
+	parts     []lsp.HoverPart
+	focused   bool
+	expanded  bool
+	expanding bool
+	verbosity int
+	top       int // first visible content row
+	total     int // content rows; set when a focused key is handled
+	sel       popupSelection
 }
 
 const (
-	hoverMaxWidth = 80 // content cells
-	hoverMaxRows  = 12 // content rows
+	hoverMaxWidth         = 80 // content cells
+	hoverMaxRows          = 12 // content rows
+	hoverExpandedMaxWidth = 96 // content cells when expanded
+	hoverExpandedMaxRows  = 22 // content rows when expanded
+	hoverExpandMaxLines   = 60 // max lines extracted from a single type definition
 )
 
 // boxOpen and boxClose are the escape codes of pickBoxStyle, so the box
@@ -60,8 +80,12 @@ func boxFill(s string, inner int) string {
 // layout renders the content for an editor editorW cells wide and says how
 // many rows of it the box shows when room rows are free (borders included).
 func (h *hoverBox) layout(editorW, room int, fileExt string) (content []string, rows int) {
-	content = mdlite.Render(h.parts, max(1, min(hoverMaxWidth, editorW-2)), fileExt)
-	return content, max(1, min(hoverMaxRows, room-2, len(content)))
+	maxW, maxR := hoverMaxWidth, hoverMaxRows
+	if h.expanded {
+		maxW, maxR = hoverExpandedMaxWidth, hoverExpandedMaxRows
+	}
+	content = mdlite.Render(h.parts, max(1, min(maxW, editorW-2)), fileExt)
+	return content, max(1, min(maxR, room-2, len(content)))
 }
 
 // lines renders the box: borders, the visible content rows and, when not
@@ -84,23 +108,48 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 	for _, l := range content {
 		inner = max(inner, ansi.StringWidth(l))
 	}
+	expandHint := "e expand"
+	if h.expanding {
+		expandHint = "expanding…"
+	} else if h.expanded {
+		expandHint = "e collapse"
+	}
 	footer := ""
 	switch {
+	case h.sel.active && h.sel.selecting:
+		if len(content) > rows {
+			footer = fmt.Sprintf(" %d-%d of %d · SELECT · Ctrl+C/y copy · v/Esc ", top+1, top+rows, len(content))
+		} else {
+			footer = " SELECT · ↑/↓/←/→ extend · Ctrl+C/y copy · v/Esc "
+		}
+		inner = max(inner, ansi.StringWidth(footer))
 	case h.sel.active:
-		footer = " ↑/↓/←/→ move · Shift/v select · Ctrl+C/y copy · Esc "
+		if len(content) > rows {
+			footer = fmt.Sprintf(" %d-%d of %d · v select · %s · Ctrl+C copy · Esc ", top+1, top+rows, len(content), expandHint)
+		} else {
+			footer = fmt.Sprintf(" ↑/↓/←/→ move · v select · %s · Ctrl+C/y copy · Esc ", expandHint)
+		}
 		inner = max(inner, ansi.StringWidth(footer))
 	case len(content) > rows:
 		footer = fmt.Sprintf(" %d-%d of %d", top+1, top+rows, len(content))
 		if !h.focused {
-			footer += " · Ctrl+K i to scroll"
+			footer += " · Enter focus · " + expandHint
 		} else {
-			footer += " · Ctrl+C copy · v select"
+			footer += " · " + expandHint + " · Ctrl+C copy"
 		}
 		footer += " "
 		inner = max(inner, ansi.StringWidth(footer))
 	case h.focused:
-		footer = " Ctrl+C/y copy · v/Shift select · Esc "
+		footer = fmt.Sprintf(" ↑/↓/←/→ move · v select · %s · Ctrl+C/y copy · Esc ", expandHint)
 		inner = max(inner, ansi.StringWidth(footer))
+	default:
+		fullHint := " Enter focus · " + expandHint + " "
+		shortHint := " Enter · " + expandHint + " "
+		if inner >= ansi.StringWidth(fullHint) {
+			footer = fullHint
+		} else if inner >= ansi.StringWidth(shortHint) {
+			footer = shortHint
+		}
 	}
 	inner = max(1, min(inner, editorW-2))
 	border := func(l, mid, r string) string {
@@ -173,12 +222,43 @@ func (m Model) overlayHover(lines []string, w int) []string {
 	return overlayBox(lines, box, w, bar, row, col)
 }
 
-// focusedHoverKey handles scrolling, text selection, and clipboard copy inside
-// a focused hover box (or closes it).
+// focusHover enters cursor mode inside the currently open hover box without
+// starting a text selection.
+func (m *Model) focusHover() {
+	if m.hover == nil || m.buf == nil {
+		return
+	}
+	m.hover.focused = true
+	content, rows := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
+	m.hover.total = len(content)
+	if !m.hover.sel.active && len(content) > 0 {
+		plain := stripPopupLines(content)
+		top := max(0, min(m.hover.top, max(0, len(content)-rows)))
+		m.hover.sel.enterCursor(plain, top)
+	}
+	m.status = ""
+}
+
+// focusedHoverKey handles cursor navigation, text selection, expansion, and
+// clipboard copy inside a focused hover box (or closes it).
 func (m *Model) focusedHoverKey(stroke, text string) tea.Cmd {
 	content, rows := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
 	m.hover.total = len(content)
 	plain := stripPopupLines(content)
+	if !m.hover.sel.active && len(plain) > 0 {
+		m.hover.sel.enterCursor(plain, m.hover.top)
+	}
+	if stroke == "enter" {
+		return nil
+	}
+	// 'e' toggles expand/collapse of hover type details.
+	if stroke == "e" || text == "e" {
+		if m.hover.expanded {
+			m.collapseHover()
+			return nil
+		}
+		return m.requestHoverExpand()
+	}
 	if handled, copied := m.hover.sel.handleKey(stroke, text, plain, &m.hover.top, rows); handled {
 		if copied != "" {
 			return m.copyPopupText(copied)
@@ -189,6 +269,396 @@ func (m *Model) focusedHoverKey(stroke, text string) tea.Cmd {
 		m.hover = nil
 	}
 	return nil
+}
+
+func (m *Model) collapseHover() {
+	if m.hover == nil || !m.hover.expanded {
+		return
+	}
+	m.hover.expanded = false
+	m.hover.expanding = false
+	m.hover.verbosity = 0
+	if len(m.hover.baseParts) > 0 {
+		m.hover.parts = append([]lsp.HoverPart(nil), m.hover.baseParts...)
+	}
+	m.hover.top = 0
+	m.hover.sel.selecting = false
+	content, _ := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
+	m.hover.total = len(content)
+	if m.hover.focused && len(content) > 0 {
+		m.hover.sel.enterCursor(stripPopupLines(content), 0)
+	}
+	m.status = ""
+}
+
+func supportsVerboseHover(serverName string) bool {
+	switch serverName {
+	case "typescript-language-server", "vtsls", "ts_ls", "tsserver":
+		return true
+	}
+	return false
+}
+
+// requestHoverExpand fetches deeper type internals for the currently open hover
+// box using textDocument/typeDefinition (falling back to textDocument/definition)
+// and, for TypeScript servers, incremental verbosityLevel hover requests.
+func (m *Model) requestHoverExpand() tea.Cmd {
+	if m.hover == nil || m.buf == nil || m.hover.expanding {
+		return nil
+	}
+	spec, ok := lsp.ForFile(m.buf.Path)
+	if !ok {
+		m.status = "no additional type details available"
+		return nil
+	}
+	c := m.lsp.clients[spec.Name]
+	if c == nil || c.Exited() || !m.lspSynced {
+		m.status = "no hover expand: " + spec.Name + " is not ready"
+		return nil
+	}
+	m.hoverSeq++
+	seq := m.hoverSeq
+	nextVerb := m.hover.verbosity + 1
+	m.hover.expanding = true
+	m.hoverWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
+	path, timeout, parent := m.buf.Path, m.hoverTimeout, m.lsp.ctx
+	cur := m.hover.cur
+	if cur.Line < 0 || cur.Line >= m.buf.LineCount() {
+		cur = m.cur
+	}
+	pos := lsp.Position{Line: cur.Line, Character: lsp.RuneColToUTF16(m.buf.Line(cur.Line), cur.Col)}
+	tryVerbose := supportsVerboseHover(c.Name)
+
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(parent, timeout)
+		defer cancel()
+
+		var verbose []lsp.HoverPart
+		if tryVerbose {
+			if vp, err := c.HoverWithVerbosity(ctx, path, pos, nextVerb); err == nil && len(vp) > 0 {
+				verbose = vp
+			}
+		}
+		targets, err := c.TypeDefinition(ctx, path, pos)
+		if err != nil || len(targets) == 0 {
+			defTargets, defErr := c.DefinitionTargets(ctx, path, pos)
+			if defErr == nil && len(defTargets) > 0 {
+				targets = defTargets
+				err = nil
+			} else if err == nil {
+				err = defErr
+			}
+		}
+		return hoverExpandMsg{
+			seq:       seq,
+			verbosity: nextVerb,
+			verbose:   verbose,
+			targets:   targets,
+			err:       err,
+		}
+	}
+}
+
+func (m *Model) applyHoverExpand(msg hoverExpandMsg) {
+	if m.hover == nil || msg.seq != m.hoverSeq {
+		return
+	}
+	m.hover.expanding = false
+	if m.editorMovedFrom(m.hoverWant) {
+		return
+	}
+
+	base := m.hover.baseParts
+	if len(base) == 0 {
+		base = m.hover.parts
+	}
+	var out []lsp.HoverPart
+	added := false
+
+	// Prefer richer verbose hover when the server returned expanded details.
+	if len(msg.verbose) > 0 && !lsp.HoverPartsEqual(msg.verbose, base) {
+		out = append(out, msg.verbose...)
+		added = true
+	} else {
+		out = append(out, base...)
+	}
+
+	// Build a plain corpus of existing parts to avoid duplicating verbatim snippets.
+	var existing strings.Builder
+	for _, p := range out {
+		existing.WriteString(p.Value)
+		existing.WriteByte('\n')
+	}
+	existingStr := existing.String()
+
+	seenSnippets := map[string]bool{}
+	shown := 0
+	for _, tl := range msg.targets {
+		if shown >= 3 {
+			break
+		}
+		if !strings.HasPrefix(strings.ToLower(tl.URI), "file://") {
+			continue
+		}
+		defPath := lsp.URIToPath(tl.URI)
+		if defPath == "" {
+			continue
+		}
+		lines := m.loadSourceLines(defPath)
+		if len(lines) == 0 {
+			continue
+		}
+		snippet := extractTargetDeclaration(lines, tl)
+		trimmed := strings.TrimSpace(snippet)
+		if trimmed == "" || seenSnippets[trimmed] || strings.Contains(existingStr, trimmed) {
+			continue
+		}
+		seenSnippets[trimmed] = true
+		label := m.relPath(defPath)
+		if filepath.IsAbs(label) {
+			label = shortenHome(label)
+		}
+		out = append(out,
+			lsp.HoverPart{Kind: "markdown", Value: fmt.Sprintf("---\n*%s:%d*", filepath.ToSlash(label), tl.Range.Start.Line+1)},
+			lsp.HoverPart{Kind: "code", Lang: langFromExt(filepath.Ext(defPath)), Value: snippet},
+		)
+		added = true
+		shown++
+	}
+
+	if !added {
+		if msg.err != nil {
+			m.status = "hover expand: " + msg.err.Error()
+		} else {
+			m.status = "no additional type details available"
+		}
+		return
+	}
+
+	m.hover.parts = out
+	m.hover.expanded = true
+	m.hover.verbosity = msg.verbosity
+	content, rows := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
+	m.hover.total = len(content)
+	m.hover.top = max(0, min(m.hover.top, max(0, len(content)-rows)))
+	if m.hover.sel.active && len(content) > 0 {
+		plain := stripPopupLines(content)
+		m.hover.sel.cur = clampPopupPos(m.hover.sel.cur, plain)
+		m.hover.sel.anchor = clampPopupPos(m.hover.sel.anchor, plain)
+	}
+	m.status = ""
+}
+
+func (m *Model) loadSourceLines(path string) []string {
+	for _, t := range m.tabs {
+		if t.buf != nil && lsp.SamePath(t.buf.Path, path) {
+			out := make([]string, t.buf.LineCount())
+			for i := range out {
+				out[i] = string(t.buf.Line(i))
+			}
+			return out
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	return strings.Split(text, "\n")
+}
+
+func langFromExt(ext string) string {
+	ext = strings.ToLower(strings.TrimPrefix(ext, "."))
+	switch ext {
+	case "ts", "mts", "cts":
+		return "typescript"
+	case "tsx":
+		return "tsx"
+	case "js", "mjs", "cjs":
+		return "javascript"
+	case "jsx":
+		return "jsx"
+	case "py", "pyi":
+		return "python"
+	case "rs":
+		return "rust"
+	case "h", "hpp", "cc", "cpp":
+		return "cpp"
+	default:
+		return ext
+	}
+}
+
+func extractTargetDeclaration(lines []string, tl lsp.TargetLocation) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	if tl.TargetRange != nil && tl.TargetRange.End.Line > tl.TargetRange.Start.Line {
+		start := max(0, min(tl.TargetRange.Start.Line, len(lines)-1))
+		end := max(start, min(tl.TargetRange.End.Line, len(lines)-1))
+		truncated := false
+		if end-start+1 > hoverExpandMaxLines {
+			end = start + hoverExpandMaxLines - 1
+			truncated = true
+		}
+		out := append([]string(nil), lines[start:end+1]...)
+		if truncated {
+			out = append(out, "// ... (truncated)")
+		}
+		return strings.Join(out, "\n")
+	}
+	return extractDeclarationBlock(lines, tl.Range.Start.Line, hoverExpandMaxLines)
+}
+
+// extractDeclarationBlock extracts the full declaration (interface, struct,
+// type alias, class, enum, etc.) starting at startLine, handling brace-delimited,
+// indentation-delimited (Python), and multi-line union/alias declarations.
+func extractDeclarationBlock(lines []string, startLine, maxLines int) string {
+	if len(lines) == 0 || startLine < 0 || startLine >= len(lines) {
+		return ""
+	}
+	if maxLines < 1 {
+		maxLines = 1
+	}
+	endLimit := min(len(lines)-1, startLine+maxLines-1)
+	first := lines[startLine]
+	trimmedFirst := strings.TrimSpace(first)
+
+	// 1. Brace-delimited block (possibly with '{' on the next line for Allman style).
+	braceDepth := 0
+	sawBrace := false
+	inBlockComment := false
+	scanLineBraces := func(line string) {
+		var quote byte
+		for i := 0; i < len(line); i++ {
+			ch := line[i]
+			if inBlockComment {
+				if ch == '*' && i+1 < len(line) && line[i+1] == '/' {
+					inBlockComment = false
+					i++
+				}
+				continue
+			}
+			if quote != 0 {
+				if ch == '\\' && quote != '`' {
+					i++
+					continue
+				}
+				if ch == quote {
+					quote = 0
+				}
+				continue
+			}
+			if ch == '/' && i+1 < len(line) {
+				if line[i+1] == '/' {
+					break
+				}
+				if line[i+1] == '*' {
+					inBlockComment = true
+					i++
+					continue
+				}
+			}
+			if ch == '"' || ch == '\'' || ch == '`' {
+				quote = ch
+				continue
+			}
+			if ch == '{' {
+				braceDepth++
+				sawBrace = true
+			} else if ch == '}' && braceDepth > 0 {
+				braceDepth--
+			}
+		}
+	}
+
+	scanLineBraces(first)
+	if !sawBrace && startLine+1 <= endLimit && strings.HasPrefix(strings.TrimSpace(lines[startLine+1]), "{") {
+		scanLineBraces(lines[startLine+1])
+		if sawBrace {
+			end := startLine + 1
+			for i := startLine + 2; i <= endLimit && braceDepth > 0; i++ {
+				scanLineBraces(lines[i])
+				end = i
+			}
+			out := append([]string(nil), lines[startLine:end+1]...)
+			if braceDepth > 0 {
+				out = append(out, "// ... (truncated)")
+			}
+			return strings.Join(out, "\n")
+		}
+	}
+	if sawBrace {
+		end := startLine
+		for i := startLine + 1; i <= endLimit && braceDepth > 0; i++ {
+			scanLineBraces(lines[i])
+			end = i
+		}
+		out := append([]string(nil), lines[startLine:end+1]...)
+		if braceDepth > 0 {
+			out = append(out, "// ... (truncated)")
+		}
+		return strings.Join(out, "\n")
+	}
+
+	// 2. Indentation-delimited block (e.g. Python class / def).
+	if strings.HasSuffix(trimmedFirst, ":") {
+		baseIndent := indentColumns(first)
+		end := startLine
+		for i := startLine + 1; i <= endLimit; i++ {
+			t := strings.TrimSpace(lines[i])
+			if t == "" {
+				continue
+			}
+			if indentColumns(lines[i]) <= baseIndent {
+				break
+			}
+			end = i
+		}
+		out := append([]string(nil), lines[startLine:end+1]...)
+		if end == endLimit && end+1 < len(lines) && strings.TrimSpace(lines[end+1]) != "" && indentColumns(lines[end+1]) > baseIndent {
+			out = append(out, "# ... (truncated)")
+		}
+		return strings.Join(out, "\n")
+	}
+
+	// 3. Multi-line type aliases / unions / intersections (e.g. TS `type T =\n | A\n | B;`).
+	if strings.Contains(trimmedFirst, "=") && !strings.HasSuffix(trimmedFirst, ";") {
+		baseIndent := indentColumns(first)
+		end := startLine
+		for i := startLine + 1; i <= endLimit; i++ {
+			t := strings.TrimSpace(lines[i])
+			if t == "" {
+				break
+			}
+			if indentColumns(lines[i]) > baseIndent || strings.HasPrefix(t, "|") || strings.HasPrefix(t, "&") {
+				end = i
+				if strings.HasSuffix(t, ";") {
+					break
+				}
+				continue
+			}
+			break
+		}
+		return strings.Join(lines[startLine:end+1], "\n")
+	}
+
+	return first
+}
+
+func indentColumns(line string) int {
+	n := 0
+	for _, r := range line {
+		if r == ' ' {
+			n++
+		} else if r == '\t' {
+			n += 4
+		} else {
+			break
+		}
+	}
+	return n
 }
 
 // globalKeys win over an armed chord (when not a leader key) and an open hover
@@ -257,6 +727,12 @@ func (m *Model) applyHover(msg hoverMsg) {
 	default:
 		m.status = ""
 		m.endCompletion()
-		m.hover = &hoverBox{tab: m.tab, version: m.buf.Version, parts: msg.parts}
+		m.hover = &hoverBox{
+			tab:       m.tab,
+			version:   m.buf.Version,
+			cur:       m.cur,
+			baseParts: append([]lsp.HoverPart(nil), msg.parts...),
+			parts:     msg.parts,
+		}
 	}
 }
