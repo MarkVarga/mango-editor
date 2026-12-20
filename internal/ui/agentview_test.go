@@ -334,15 +334,24 @@ func TestAgentMouseSelectCopyAndPaste(t *testing.T) {
 	// Launch a command that echoes output and stays alive briefly to accept input.
 	var cmd []string
 	if runtime.GOOS == "windows" {
-		cmd = []string{"cmd.exe", "/c", "echo SELECT_ME_NOW& ping -n 10 127.0.0.1 >nul"}
+		cmd = []string{"cmd.exe", "/k", "echo SELECT_ME_NOW"}
 	} else {
 		cmd = []string{"sh", "-c", "printf 'SELECT_ME_NOW\\n'; cat"}
 	}
 	m.launchAgentSession("test-term", "custom", cmd, false)
+	s := m.agentView.activeSession()
+	defer func() {
+		m.Close()
+		if s != nil {
+			select {
+			case <-s.Done():
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}()
 
 	// Wait for SELECT_ME_NOW to appear and locate its actual (row, col) in the
 	// terminal viewport (Windows ConPTY does not always start output at row 0, col 0).
-	s := m.agentView.activeSession()
 	foundRow, foundCol := -1, -1
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
