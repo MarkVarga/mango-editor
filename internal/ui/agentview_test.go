@@ -334,30 +334,39 @@ func TestAgentMouseSelectCopyAndPaste(t *testing.T) {
 	// Launch a command that echoes output and stays alive briefly to accept input.
 	var cmd []string
 	if runtime.GOOS == "windows" {
-		cmd = []string{"cmd.exe", "/c", "echo SELECT_ME_NOW & ping -n 4 127.0.0.1 >nul"}
+		cmd = []string{"cmd.exe", "/c", "echo SELECT_ME_NOW& ping -n 10 127.0.0.1 >nul"}
 	} else {
 		cmd = []string{"sh", "-c", "printf 'SELECT_ME_NOW\\n'; cat"}
 	}
 	m.launchAgentSession("test-term", "custom", cmd, false)
 
-	// Wait for SELECT_ME_NOW to appear on row 0 of the terminal pane.
-	deadline := time.Now().Add(3 * time.Second)
+	// Wait for SELECT_ME_NOW to appear and locate its actual (row, col) in the
+	// terminal viewport (Windows ConPTY does not always start output at row 0, col 0).
+	s := m.agentView.activeSession()
+	foundRow, foundCol := -1, -1
+	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
-		if strings.Contains(viewText(m), "SELECT_ME_NOW") {
+		for r, line := range s.Render(0) {
+			plain := ansi.Strip(line)
+			if c := strings.Index(plain, "SELECT_ME_NOW"); c >= 0 {
+				foundRow, foundCol = r, c
+				break
+			}
+		}
+		if foundRow >= 0 {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	if !strings.Contains(viewText(m), "SELECT_ME_NOW") {
+	if foundRow < 0 {
 		t.Fatalf("terminal never displayed SELECT_ME_NOW:\n%s", viewText(m))
 	}
 
-	// Row 0 of terminal content is at Y = workspaceBarHeight (1) + paneHeader (1) = 2.
-	termRowY := m.workspaceBarHeight() + 1
-	// Drag-select columns 0..12 ("SELECT_ME_NOW").
-	m = update(t, m, tea.MouseClickMsg{X: 0, Y: termRowY, Button: tea.MouseLeft})
-	m = update(t, m, tea.MouseMotionMsg{X: 12, Y: termRowY, Button: tea.MouseLeft})
-	m = update(t, m, tea.MouseReleaseMsg{X: 12, Y: termRowY, Button: tea.MouseLeft})
+	termRowY := m.workspaceBarHeight() + 1 + foundRow
+	// Drag-select "SELECT_ME_NOW".
+	m = update(t, m, tea.MouseClickMsg{X: foundCol, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseMotionMsg{X: foundCol + len("SELECT_ME_NOW") - 1, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseReleaseMsg{X: foundCol + len("SELECT_ME_NOW") - 1, Y: termRowY, Button: tea.MouseLeft})
 
 	if !m.agentView.hasTermSel(m.agentView.activeSession()) {
 		t.Fatal("expected active terminal selection after mouse drag")
@@ -376,10 +385,10 @@ func TestAgentMouseSelectCopyAndPaste(t *testing.T) {
 	}
 
 	// Drag-select again and right-click to copy.
-	m = update(t, m, tea.MouseClickMsg{X: 0, Y: termRowY, Button: tea.MouseLeft})
-	m = update(t, m, tea.MouseMotionMsg{X: 5, Y: termRowY, Button: tea.MouseLeft})
-	m = update(t, m, tea.MouseReleaseMsg{X: 5, Y: termRowY, Button: tea.MouseLeft})
-	m = update(t, m, tea.MouseClickMsg{X: 2, Y: termRowY, Button: tea.MouseRight})
+	m = update(t, m, tea.MouseClickMsg{X: foundCol, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseMotionMsg{X: foundCol + len("SELECT") - 1, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseReleaseMsg{X: foundCol + len("SELECT") - 1, Y: termRowY, Button: tea.MouseLeft})
+	m = update(t, m, tea.MouseClickMsg{X: foundCol + 2, Y: termRowY, Button: tea.MouseRight})
 	if m.localClip != "SELECT" {
 		t.Fatalf("right-click copy = %q, want %q", m.localClip, "SELECT")
 	}
