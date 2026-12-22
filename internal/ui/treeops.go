@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/MarkVarga/mango-editor/internal/config"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
@@ -618,6 +619,7 @@ func (m *Model) updateTabsForMove(srcPath, destPath string, isDir bool) {
 		if lsp.SamePath(t.buf.Path, srcPath) {
 			m.closeLSP(t)
 			t.buf.Path = destPath
+			t.ec = config.ResolveEditorConfig(destPath)
 			t.bufKey = lsp.Canonical(destPath)
 			t.lspSynced = false
 			t.auxSynced = nil
@@ -627,6 +629,7 @@ func (m *Model) updateTabsForMove(srcPath, destPath string, isDir bool) {
 				m.closeLSP(t)
 				updated := filepath.Join(destPath, rel)
 				t.buf.Path = updated
+				t.ec = config.ResolveEditorConfig(updated)
 				t.bufKey = lsp.Canonical(updated)
 				t.lspSynced = false
 				t.auxSynced = nil

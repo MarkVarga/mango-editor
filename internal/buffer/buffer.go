@@ -156,6 +156,51 @@ func (b *Buffer) Reload() error {
 	return nil
 }
 
+// SetCRLF overrides the line ending mode used by Save (true = CRLF, false = LF).
+func (b *Buffer) SetCRLF(crlf bool) { b.crlf = crlf }
+
+// IsCRLF reports whether Save writes CRLF line endings.
+func (b *Buffer) IsCRLF() bool { return b.crlf }
+
+// TrimTrailingWhitespace strips trailing spaces and tabs from every line as
+// one atomic undo step and reports whether anything changed.
+func (b *Buffer) TrimTrailingWhitespace() bool {
+	changed := false
+	b.Atomic(func() {
+		for l := 0; l < len(b.lines); l++ {
+			line := b.lines[l]
+			end := len(line)
+			for end > 0 && (line[end-1] == ' ' || line[end-1] == '\t') {
+				end--
+			}
+			if end < len(line) {
+				b.DeleteRange(Pos{Line: l, Col: end}, Pos{Line: l, Col: len(line)})
+				changed = true
+			}
+		}
+	})
+	return changed
+}
+
+// EnsureFinalNewline appends a trailing newline when the buffer is non-empty
+// and does not already end with one.
+func (b *Buffer) EnsureFinalNewline() bool {
+	if len(b.lines) == 0 {
+		return false
+	}
+	last := len(b.lines) - 1
+	if last == 0 && len(b.lines[0]) == 0 {
+		return false
+	}
+	if len(b.lines[last]) == 0 {
+		return false
+	}
+	b.Atomic(func() {
+		b.InsertNewline(Pos{Line: last, Col: len(b.lines[last])})
+	})
+	return true
+}
+
 // Save atomically writes the buffer to Path with its original line endings
 // (temp file in the same directory + sync + rename) so crashes never leave a
 // truncated file.

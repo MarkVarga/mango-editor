@@ -37,6 +37,10 @@ var leaderCommands = []leaderCmd{
 	{key: "p", group: "Files & Search", label: "Quick Open file", run: func(m *Model) tea.Cmd {
 		return m.openQuickOpen()
 	}},
+	{key: "space", group: "Files & Search", label: "Command Palette", run: func(m *Model) tea.Cmd {
+		openCommandPaletteFn(m)
+		return nil
+	}},
 	{key: "/", group: "Files & Search", label: "Search in project", run: func(m *Model) tea.Cmd {
 		return m.openProjectSearch()
 	}},
@@ -96,6 +100,9 @@ var leaderCommands = []leaderCmd{
 	{key: "d", group: "Code / LSP", label: "Go to Definition", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		return m.gotoDefinition()
+	}},
+	{key: "o", group: "Code / LSP", label: "Go to Symbol (file)", needsFile: true, run: func(m *Model) tea.Cmd {
+		return m.openFileSymbols()
 	}},
 	{key: "r", group: "Code / LSP", label: "Find References", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
@@ -177,6 +184,9 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			{key: "e", label: "Project diagnostics", run: func(m *Model) tea.Cmd {
 				m.openDiagPalette()
 				return nil
+			}},
+			{key: "o", label: "Workspace symbols", run: func(m *Model) tea.Cmd {
+				return m.openWorkspaceSymbols()
 			}},
 			{key: "s", label: "Signature Help", needsFile: true, run: func(m *Model) tea.Cmd {
 				m.focus = focusEditor

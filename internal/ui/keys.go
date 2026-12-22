@@ -93,6 +93,12 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.projectPick != nil { // Project switcher modal: takes every key
 		return m, m.handleProjectPickerKey(stroke, k.Text)
 	}
+	if m.cmdPal != nil { // Command Palette modal: takes every key
+		return m, m.handleCommandPaletteKey(stroke, k.Text)
+	}
+	if m.symPick != nil { // Symbol picker modal: takes every key
+		return m, m.handleSymbolPickerKey(stroke, k.Text)
+	}
 	if m.jump != nil { // Jump Mode (Ctrl+K j): takes every key
 		m.handleJumpKey(stroke, k.Text)
 		return m, nil
@@ -434,6 +440,10 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		if !m.cycleSignature(1) {
 			edited = m.moveLines(1)
 		}
+	case "alt+shift+down":
+		edited = m.duplicateLineOrSelection()
+	case "ctrl+]":
+		m.jumpToMatchingBracket()
 	case "ctrl+a":
 		last := b.LineCount() - 1
 		m.anchor, m.selecting = buffer.Pos{}, true
@@ -500,7 +510,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 			first, last := m.selectedLineRange()
 			edited = m.indentLines(first, last)
 		} else {
-			edited = replace(func() bool { m.cur = b.Insert(m.cur, '\t'); return true })
+			edited = replace(func() bool { return m.insertTab() })
 		}
 	case "shift+tab":
 		first, last := m.selectedLineRange()

@@ -118,6 +118,31 @@ func (m *Model) tryPairBackspace() bool {
 	return true
 }
 
+// jumpToMatchingBracket moves the cursor to the matching opening/closing
+// bracket of the delimiter under or immediately before the cursor.
+func (m *Model) jumpToMatchingBracket() bool {
+	if m.buf == nil {
+		return false
+	}
+	a, b, ok := matchingBracket(m.buf, m.cur)
+	if !ok {
+		m.status = "no matching bracket"
+		return false
+	}
+	target := b
+	if m.cur == b {
+		target = a
+	}
+	if target != m.cur {
+		m.pushBack(place{path: m.buf.Path, pos: m.cur})
+	}
+	m.clearSelection()
+	m.clearExtraCursors()
+	m.cur = m.buf.Clamp(target)
+	m.scrollToCursor()
+	return true
+}
+
 const maxBracketScanLines = 500
 
 // matchingBracket returns the positions of the bracket at or immediately before

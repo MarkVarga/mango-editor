@@ -110,6 +110,9 @@ type Model struct {
 	fmtPick         *formatPickerModal // Ctrl+K l f select formatter for filetype modal
 	lintPick        *linterPickerModal // Ctrl+K l l select linter for filetype modal
 	projectPick     *projectPicker     // Ctrl+K P in-app project switcher modal
+	symPick         *symbolPicker      // Ctrl+K o / Ctrl+K l o symbol outline & workspace symbols
+	symSeq          int                // monotonic counter to drop stale symbol replies
+	cmdPal          *cmdPalette        // Ctrl+K Space fuzzy command palette
 	jump            *jumpSession       // Ctrl+K j Jump/Select word mode
 	smartSel        *smartSelectState  // Ctrl+K S Smart Expand/Shrink Selection transient state
 	smartSelSeq     int                // monotonic counter to drop stale selectionRange replies
@@ -322,6 +325,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case projectSearchMsg:
 		m.applyProjectSearch(msg)
 		return m, nil
+	case symbolsMsg:
+		m.applySymbols(msg)
+		return m, nil
 	case applyEditMsg:
 		if m.lsp == nil || m.lsp.clients[msg.name] != msg.client {
 			return m, nil
@@ -396,6 +402,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.quick != nil {
 			m.quick.insert(msg.Content)
 			return m, nil
+		}
+		if m.cmdPal != nil {
+			m.handleCommandPaletteKey("", msg.Content)
+			return m, nil
+		}
+		if m.symPick != nil {
+			return m, m.handleSymbolPickerKey("", msg.Content)
 		}
 		if m.find != nil {
 			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
@@ -493,6 +506,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.quick.insert(msg.Content)
 			return m, nil
 		}
+		if m.cmdPal != nil {
+			m.handleCommandPaletteKey("", msg.Content)
+			return m, nil
+		}
+		if m.symPick != nil {
+			return m, m.handleSymbolPickerKey("", msg.Content)
+		}
 		if m.find != nil {
 			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
 				m.refreshFind(true)
@@ -575,7 +595,7 @@ func (m *Model) OpenFile(path string) error {
 		}
 		return err
 	}
-	t := &tab{buf: b, bufKey: lsp.Canonical(path)}
+	t := &tab{buf: b, ec: config.ResolveEditorConfig(path), bufKey: lsp.Canonical(path)}
 	t.rehighlight()
 	at := m.active + 1
 	m.tabs = append(m.tabs[:at], append([]*tab{t}, m.tabs[at:]...)...)
@@ -622,6 +642,29 @@ func (m *Model) saveForce() {
 		return
 	}
 	m.overwriteArmed = false
+	if m.tab != nil {
+		ec := m.tab.ec
+		if ec.EndOfLine == "crlf" {
+			m.buf.SetCRLF(true)
+		} else if ec.EndOfLine == "lf" {
+			m.buf.SetCRLF(false)
+		}
+		trim := m.cfg.TrimTrailingWhitespace
+		if ec.TrimTrailingWhitespace != nil {
+			trim = *ec.TrimTrailingWhitespace
+		}
+		if trim && m.buf.TrimTrailingWhitespace() {
+			m.cur = m.buf.Clamp(m.cur)
+			if m.selecting {
+				m.anchor = m.buf.Clamp(m.anchor)
+			}
+		}
+		if ec.InsertFinalNewline != nil && *ec.InsertFinalNewline {
+			if m.buf.EnsureFinalNewline() {
+				m.cur = m.buf.Clamp(m.cur)
+			}
+		}
+	}
 	if err := m.buf.Save(); err != nil {
 		m.status = "save failed: " + err.Error()
 		return
@@ -781,6 +824,8 @@ func (m Model) render() string {
 	editorLines = m.overlayLinterPicker(editorLines, totalW)
 	editorLines = m.overlayInstallPrompt(editorLines, totalW)
 	editorLines = m.overlayProjectPicker(editorLines, totalW)
+	editorLines = m.overlaySymbolPicker(editorLines, totalW)
+	editorLines = m.overlayCommandPalette(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)
 	editorLines = m.overlayWhichKey(editorLines, totalW)

@@ -226,6 +226,8 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"hover":           map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"formatting":      map[string]any{},
 				"selectionRange":  map[string]any{},
+				"documentSymbol":  map[string]any{"hierarchicalDocumentSymbolSupport": true},
+				"inlayHint":       map[string]any{},
 				"synchronization": map[string]any{"didSave": true},
 				"completion": map[string]any{
 					"contextSupport": true,
@@ -240,6 +242,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 			"workspace": map[string]any{
 				"applyEdit":        true,
 				"configuration":    true,
+				"symbol":           map[string]any{},
 				"workspaceFolders": true,
 			},
 		},

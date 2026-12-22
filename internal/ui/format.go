@@ -27,6 +27,9 @@ type formatMsg struct {
 }
 
 func (m Model) tabWidth() int {
+	if m.tab != nil && m.tab.ec.TabWidth > 0 {
+		return m.tab.ec.TabWidth
+	}
 	if m.cfg.TabWidth > 0 {
 		return m.cfg.TabWidth
 	}
@@ -35,7 +38,7 @@ func (m Model) tabWidth() int {
 
 // formatOptions derives LSP FormattingOptions from the buffer's indentation style.
 func formatOptions(m *Model) lsp.FormattingOptions {
-	unit := detectIndentUnit(m.buf)
+	unit := m.indentUnit()
 	if unit == "\t" {
 		return lsp.FormattingOptions{TabSize: m.tabWidth(), InsertSpaces: false}
 	}

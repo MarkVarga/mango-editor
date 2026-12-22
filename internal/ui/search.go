@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -49,13 +50,25 @@ type projectSearchMsg struct {
 	matches   []projectMatch
 	fileCount int
 	truncated bool
+	regexErr  string
 }
 
 type projectSearch struct {
 	query         []rune
 	cur           int
 	allSel        bool
+	glob          []rune
+	gCur          int
+	gAllSel       bool
+	replace       []rune
+	rCur          int
+	rAllSel       bool
+	showReplace   bool
+	focusField    int // 0=query, 1=glob, 2=replace
 	caseSensitive bool
+	useRegex      bool
+	wholeWord     bool
+	regexErr      string
 	searching     bool
 	matches       []projectMatch
 	fileCount     int
@@ -127,19 +140,89 @@ func (m *Model) triggerProjectSearch() tea.Cmd {
 	root := m.root
 	query := append([]rune(nil), s.query...)
 	caseSens := s.caseSensitive
-	return runProjectSearch(root, seq, query, caseSens, openDocs)
+	useRegex := s.useRegex
+	wholeWord := s.wholeWord
+	globStr := strings.TrimSpace(string(s.glob))
+	return runProjectSearch(root, seq, query, caseSens, useRegex, wholeWord, globStr, openDocs)
 }
 
-func runProjectSearch(root string, seq int, query []rune, caseSensitive bool, openDocs map[string]string) tea.Cmd {
-	return func() tea.Msg {
-		needle := query
-		if !caseSensitive {
-			needle = make([]rune, len(query))
-			for i, r := range query {
-				needle[i] = unicode.ToLower(r)
+// matchSearchGlob checks relSlash (forward-slash relative path) against a
+// comma-separated glob list supporting optional "!" exclusions (e.g. "*.go, !*_test.go").
+func matchSearchGlob(globStr, relSlash string) bool {
+	if globStr == "" {
+		return true
+	}
+	base := filepath.Base(relSlash)
+	var includes, excludes []string
+	for _, part := range strings.Split(globStr, ",") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(p, "!") {
+			if ex := strings.TrimSpace(p[1:]); ex != "" {
+				excludes = append(excludes, ex)
+			}
+		} else {
+			includes = append(includes, p)
+		}
+	}
+	matchOne := func(pat string) bool {
+		pat = filepath.ToSlash(pat)
+		if strings.Contains(pat, "/") {
+			ok, err := filepath.Match(pat, relSlash)
+			if err == nil && ok {
+				return true
+			}
+			// Handle "**/" prefix recursively.
+			if strings.HasPrefix(pat, "**/") {
+				sub := strings.TrimPrefix(pat, "**/")
+				if ok, _ := filepath.Match(sub, base); ok {
+					return true
+				}
+				if ok, _ := filepath.Match(sub, relSlash); ok {
+					return true
+				}
+			}
+			if strings.HasSuffix(pat, "/**") {
+				pref := strings.TrimSuffix(pat, "/**") + "/"
+				return strings.HasPrefix(relSlash, pref)
+			}
+			return false
+		}
+		ok, err := filepath.Match(pat, base)
+		return err == nil && ok
+	}
+	if len(includes) > 0 {
+		matched := false
+		for _, inc := range includes {
+			if matchOne(inc) {
+				matched = true
+				break
 			}
 		}
-		n := len(needle)
+		if !matched {
+			return false
+		}
+	}
+	for _, exc := range excludes {
+		if matchOne(exc) {
+			return false
+		}
+	}
+	return true
+}
+
+func runProjectSearch(root string, seq int, query []rune, caseSensitive, useRegex, wholeWord bool, globStr string, openDocs map[string]string) tea.Cmd {
+	return func() tea.Msg {
+		var re *regexp.Regexp
+		if useRegex {
+			var err error
+			re, err = compileSearchRegex(string(query), caseSensitive)
+			if err != nil {
+				return projectSearchMsg{seq: seq, regexErr: err.Error()}
+			}
+		}
 
 		// Collect candidate files first in deterministic sorted order.
 		type fileItem struct{ rel, full string }
@@ -159,7 +242,11 @@ func runProjectSearch(root string, seq int, query []rune, caseSensitive bool, op
 			if err != nil {
 				return nil
 			}
-			files = append(files, fileItem{rel: filepath.ToSlash(rel), full: path})
+			relSlash := filepath.ToSlash(rel)
+			if !matchSearchGlob(globStr, relSlash) {
+				return nil
+			}
+			files = append(files, fileItem{rel: relSlash, full: path})
 			return nil
 		})
 		slices.SortFunc(files, func(a, b fileItem) int {
@@ -198,42 +285,24 @@ func runProjectSearch(root string, seq int, query []rune, caseSensitive bool, op
 			for ln, raw := range rawLines {
 				clean := strings.TrimSuffix(raw, "\r")
 				rs := []rune(clean)
-				if len(rs) < n {
-					continue
-				}
-				for col := 0; col <= len(rs)-n; {
-					ok := true
-					for j := 0; j < n; j++ {
-						r := rs[col+j]
-						if !caseSensitive {
-							r = unicode.ToLower(r)
-						}
-						if r != needle[j] {
-							ok = false
-							break
-						}
+				spans := findLineMatches(rs, query, caseSensitive, wholeWord, re)
+				for _, sp := range spans {
+					if !fileMatched {
+						fileMatched = true
+						fileCount++
 					}
-					if ok {
-						if !fileMatched {
-							fileMatched = true
-							fileCount++
-						}
-						matches = append(matches, projectMatch{
-							rel:      f.rel,
-							full:     f.full,
-							line:     ln,
-							startCol: col,
-							endCol:   col + n,
-							text:     clean,
-							preview:  buildPreview(rawLines, ln, col, col+n),
-						})
-						if len(matches) >= projectSearchMaxMatches {
-							truncated = true
-							return projectSearchMsg{seq: seq, matches: matches, fileCount: fileCount, truncated: truncated}
-						}
-						col += n
-					} else {
-						col++
+					matches = append(matches, projectMatch{
+						rel:      f.rel,
+						full:     f.full,
+						line:     ln,
+						startCol: sp[0],
+						endCol:   sp[1],
+						text:     clean,
+						preview:  buildPreview(rawLines, ln, sp[0], sp[1]),
+					})
+					if len(matches) >= projectSearchMaxMatches {
+						truncated = true
+						return projectSearchMsg{seq: seq, matches: matches, fileCount: fileCount, truncated: truncated}
 					}
 				}
 			}
@@ -266,6 +335,7 @@ func (m *Model) applyProjectSearch(msg projectSearchMsg) {
 		return
 	}
 	m.search.searching = false
+	m.search.regexErr = msg.regexErr
 	m.search.matches = msg.matches
 	m.search.fileCount = msg.fileCount
 	m.search.truncated = msg.truncated
@@ -273,22 +343,91 @@ func (m *Model) applyProjectSearch(msg projectSearchMsg) {
 	m.search.top = 0
 }
 
+func (s *projectSearch) activeField() (buf *[]rune, cur *int, allSel *bool) {
+	switch s.focusField {
+	case 1:
+		return &s.glob, &s.gCur, &s.gAllSel
+	case 2:
+		if s.showReplace {
+			return &s.replace, &s.rCur, &s.rAllSel
+		}
+	}
+	return &s.query, &s.cur, &s.allSel
+}
+
 func (s *projectSearch) insert(text string) bool {
 	rs := cleanRenameText(text)
 	if len(rs) == 0 {
 		return false
 	}
-	if s.allSel {
-		s.query = rs
-		s.cur = len(rs)
-		s.allSel = false
+	buf, cur, allSel := s.activeField()
+	if *allSel {
+		*buf = rs
+		*cur = len(rs)
+		*allSel = false
 		return true
 	}
-	head := append([]rune(nil), s.query[:s.cur]...)
-	tail := s.query[s.cur:]
-	s.query = append(append(head, rs...), tail...)
-	s.cur += len(rs)
+	head := append([]rune(nil), (*buf)[:*cur]...)
+	tail := (*buf)[*cur:]
+	*buf = append(append(head, rs...), tail...)
+	*cur += len(rs)
 	return true
+}
+
+func (m *Model) projectReplaceAll() (totalRepl, totalFiles int) {
+	s := m.search
+	if s == nil || len(s.query) == 0 || s.regexErr != "" || len(s.matches) == 0 {
+		return 0, 0
+	}
+	// Group matches by file path preserving document order.
+	byFile := map[string][]projectMatch{}
+	var order []string
+	for _, mt := range s.matches {
+		if _, seen := byFile[mt.full]; !seen {
+			order = append(order, mt.full)
+		}
+		byFile[mt.full] = append(byFile[mt.full], mt)
+	}
+	rep := s.replace
+	for _, fullPath := range order {
+		fMatches := byFile[fullPath]
+		if idx := m.findTab(fullPath); idx >= 0 {
+			t := m.tabs[idx]
+			t.buf.Atomic(func() {
+				for i := len(fMatches) - 1; i >= 0; i-- {
+					mt := fMatches[i]
+					replaceRange(t.buf, buffer.Pos{Line: mt.line, Col: mt.startCol}, buffer.Pos{Line: mt.line, Col: mt.endCol}, rep)
+				}
+			})
+			t.cur = t.buf.Clamp(t.cur)
+			t.rehighlight()
+			totalRepl += len(fMatches)
+			totalFiles++
+			continue
+		}
+		b, err := buffer.Load(fullPath)
+		if err != nil {
+			continue
+		}
+		b.Atomic(func() {
+			for i := len(fMatches) - 1; i >= 0; i-- {
+				mt := fMatches[i]
+				replaceRange(b, buffer.Pos{Line: mt.line, Col: mt.startCol}, buffer.Pos{Line: mt.line, Col: mt.endCol}, rep)
+			}
+		})
+		if err := b.Save(); err != nil {
+			continue
+		}
+		totalRepl += len(fMatches)
+		totalFiles++
+	}
+	if totalFiles > 0 {
+		if m.gitRoot != "" {
+			m.gitDirty = true
+		}
+		m.status = fmt.Sprintf("replaced %d occurrences across %d file(s)", totalRepl, totalFiles)
+	}
+	return totalRepl, totalFiles
 }
 
 func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
@@ -296,9 +435,34 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 	if s == nil {
 		return nil
 	}
+	maxField := 1
+	if s.showReplace {
+		maxField = 2
+	}
 	switch stroke {
 	case "esc":
 		m.search = nil
+		return nil
+	case "tab":
+		s.focusField = (s.focusField + 1) % (maxField + 1)
+		return nil
+	case "shift+tab":
+		s.focusField = (s.focusField - 1 + (maxField + 1)) % (maxField + 1)
+		return nil
+	case "ctrl+h":
+		s.showReplace = !s.showReplace
+		if s.showReplace {
+			s.focusField = 2
+		} else if s.focusField == 2 {
+			s.focusField = 0
+		}
+		return nil
+	case "ctrl+r", "alt+enter":
+		if s.showReplace {
+			if n, _ := m.projectReplaceAll(); n > 0 {
+				return m.triggerProjectSearch()
+			}
+		}
 		return nil
 	case "enter":
 		if len(s.matches) > 0 && s.sel >= 0 && s.sel < len(s.matches) {
@@ -314,6 +478,12 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 	case "alt+c":
 		s.caseSensitive = !s.caseSensitive
 		return m.triggerProjectSearch()
+	case "alt+r":
+		s.useRegex = !s.useRegex
+		return m.triggerProjectSearch()
+	case "alt+w":
+		s.wholeWord = !s.wholeWord
+		return m.triggerProjectSearch()
 	case "up", "ctrl+p":
 		if s.sel > 0 {
 			s.sel--
@@ -326,49 +496,57 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 		s.sel = max(0, s.sel-projectSearchMaxRows)
 	case "pgdown":
 		s.sel = min(max(0, len(s.matches)-1), s.sel+projectSearchMaxRows)
-	case "left":
-		if s.allSel {
-			s.cur, s.allSel = 0, false
-		} else if s.cur > 0 {
-			s.cur--
-		}
-	case "right":
-		if s.allSel {
-			s.cur, s.allSel = len(s.query), false
-		} else if s.cur < len(s.query) {
-			s.cur++
-		}
-	case "home":
-		s.cur, s.allSel = 0, false
-	case "end":
-		s.cur, s.allSel = len(s.query), false
-	case "ctrl+a":
-		s.allSel = len(s.query) > 0
-		s.cur = len(s.query)
-	case "ctrl+u":
-		if len(s.query) > 0 {
-			s.query, s.cur, s.allSel = nil, 0, false
-			return m.triggerProjectSearch()
-		}
-	case "backspace":
-		if s.allSel {
-			s.query, s.cur, s.allSel = nil, 0, false
-			return m.triggerProjectSearch()
-		} else if s.cur > 0 {
-			s.query = append(s.query[:s.cur-1], s.query[s.cur:]...)
-			s.cur--
-			return m.triggerProjectSearch()
-		}
-	case "delete":
-		if s.allSel {
-			s.query, s.cur, s.allSel = nil, 0, false
-			return m.triggerProjectSearch()
-		} else if s.cur < len(s.query) {
-			s.query = append(s.query[:s.cur], s.query[s.cur+1:]...)
-			return m.triggerProjectSearch()
-		}
 	default:
-		if text != "" && s.insert(text) {
+		buf, cur, allSel := s.activeField()
+		changed := false
+		switch stroke {
+		case "left":
+			if *allSel {
+				*cur, *allSel = 0, false
+			} else if *cur > 0 {
+				*cur--
+			}
+		case "right":
+			if *allSel {
+				*cur, *allSel = len(*buf), false
+			} else if *cur < len(*buf) {
+				*cur++
+			}
+		case "home":
+			*cur, *allSel = 0, false
+		case "end":
+			*cur, *allSel = len(*buf), false
+		case "ctrl+a":
+			*allSel = len(*buf) > 0
+			*cur = len(*buf)
+		case "ctrl+u":
+			if len(*buf) > 0 {
+				*buf, *cur, *allSel = nil, 0, false
+				changed = true
+			}
+		case "backspace":
+			if *allSel {
+				*buf, *cur, *allSel = nil, 0, false
+				changed = true
+			} else if *cur > 0 {
+				*buf = append((*buf)[:*cur-1], (*buf)[*cur:]...)
+				*cur--
+				changed = true
+			}
+		case "delete":
+			if *allSel {
+				*buf, *cur, *allSel = nil, 0, false
+				changed = true
+			} else if *cur < len(*buf) {
+				*buf = append((*buf)[:*cur], (*buf)[*cur+1:]...)
+				changed = true
+			}
+		default:
+			if text != "" && s.insert(text) {
+				changed = true
+			}
+		}
+		if changed && s.focusField != 2 {
 			return m.triggerProjectSearch()
 		}
 	}
@@ -407,31 +585,45 @@ func (s *projectSearch) lines(editorW, maxBody int) []string {
 	}
 	inner := max(1, min(projectSearchMaxWidth, editorW-2))
 
-	caseTag := ""
+	var tags string
 	if s.caseSensitive {
-		caseTag = " [Aa]"
+		tags += " [Aa]"
+	}
+	if s.useRegex {
+		tags += " [.*]"
+	}
+	if s.wholeWord {
+		tags += " [\\b]"
 	}
 	var title string
 	switch {
+	case s.regexErr != "":
+		title = " Search in Project (invalid regex)" + tags + " "
 	case s.searching:
-		title = " Search in Project (searching…)" + caseTag + " "
+		title = " Search in Project (searching…)" + tags + " "
 	case len(s.query) == 0:
-		title = " Search in Project" + caseTag + " "
+		title = " Search in Project" + tags + " "
 	case len(s.matches) == 0:
-		title = " Search in Project (0 matches)" + caseTag + " "
+		title = " Search in Project (0 matches)" + tags + " "
 	default:
 		plus := ""
 		if s.truncated {
 			plus = "+"
 		}
-		title = fmt.Sprintf(" Search in Project (%d%s in %d files)%s ", len(s.matches), plus, s.fileCount, caseTag)
+		title = fmt.Sprintf(" Search in Project (%d%s in %d files)%s ", len(s.matches), plus, s.fileCount, tags)
 	}
 	tTrunc := ansi.Truncate(title, inner, "")
 	out := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
 
-	fieldW := max(1, inner-3)
-	inputRow := findLabelStyle.Render("> ") + renderFindField(s.query, s.cur, s.allSel, true, fieldW)
+	fieldW := max(1, inner-7)
+	inputRow := findLabelStyle.Render("Find  ") + renderFindField(s.query, s.cur, s.allSel, s.focusField == 0, fieldW)
 	out = append(out, pickBoxStyle.Render("│")+boxFill(" "+inputRow, inner)+pickBoxStyle.Render("│"))
+	globRow := findLabelStyle.Render("Files ") + renderFindField(s.glob, s.gCur, s.gAllSel, s.focusField == 1, fieldW)
+	out = append(out, pickBoxStyle.Render("│")+boxFill(" "+globRow, inner)+pickBoxStyle.Render("│"))
+	if s.showReplace {
+		replRow := findLabelStyle.Render("Repl  ") + renderFindField(s.replace, s.rCur, s.rAllSel, s.focusField == 2, fieldW)
+		out = append(out, pickBoxStyle.Render("│")+boxFill(" "+replRow, inner)+pickBoxStyle.Render("│"))
+	}
 	out = append(out, pickBoxStyle.Render("├"+strings.Repeat("─", inner)+"┤"))
 
 	// Decide whether we have room for the bottom context preview pane.
@@ -501,7 +693,10 @@ func (s *projectSearch) lines(editorW, maxBody int) []string {
 		}
 	}
 
-	foot := " ↑/↓ · Enter open · Alt+C Aa · Esc "
+	foot := " Tab field · Alt+C/R/W · Ctrl+H repl · Enter open · Esc "
+	if s.showReplace {
+		foot = " Tab field · Ctrl+R replace all · Alt+C/R/W · Esc "
+	}
 	fTrunc := ansi.Truncate(foot, inner, "")
 	out = append(out, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
 	return out

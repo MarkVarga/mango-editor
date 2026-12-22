@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/config"
 	"github.com/MarkVarga/mango-editor/internal/git"
 	"github.com/MarkVarga/mango-editor/internal/highlight"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
@@ -12,6 +13,7 @@ import (
 // tab is one open file and everything the editor keeps per file.
 type tab struct {
 	buf           *buffer.Buffer
+	ec            config.EditorConfigProps // resolved .editorconfig rules for buf.Path
 	cur           buffer.Pos
 	desiredCol    int  // sticky visual column for consecutive Up/Down/PgUp/PgDn moves
 	hasDesiredCol bool // true while desiredCol is active
@@ -22,8 +24,9 @@ type tab struct {
 
 	spansVersion int // buffer version the spans were computed for
 
-	anchor    buffer.Pos // selection anchor; the cursor is the other end
-	selecting bool
+	anchor       buffer.Pos // selection anchor; the cursor is the other end
+	selecting    bool
+	extraCursors []cursorState // secondary cursors for multicursor editing
 
 	bufKey     string         // lsp.Canonical(buf.Path)
 	lspSynced  bool           // didOpen sent to primary server for buf
@@ -73,6 +76,9 @@ func (m *Model) activate(i int) {
 		m.jump = nil
 		m.smartSel = nil
 		m.smartSelSeq++
+		m.symPick = nil
+		m.symSeq++
+		m.cmdPal = nil
 		m.endSignature()
 	}
 	m.active, m.tab = i, m.tabs[i]

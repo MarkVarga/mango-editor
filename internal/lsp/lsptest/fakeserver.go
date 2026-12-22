@@ -265,6 +265,43 @@ func run(mode string) {
 			answerExecuteCommand(send, m)
 		case m.Method == "textDocument/formatting":
 			answerFormatting(send, m)
+		case m.Method == "textDocument/documentSymbol":
+			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": []map[string]any{
+				{
+					"name":           "MainFunc",
+					"kind":           12,
+					"range":          lsp.Range{Start: lsp.Position{Line: 2, Character: 0}, End: lsp.Position{Line: 4, Character: 1}},
+					"selectionRange": lsp.Range{Start: lsp.Position{Line: 2, Character: 5}, End: lsp.Position{Line: 2, Character: 13}},
+				},
+			}})
+		case m.Method == "workspace/symbol":
+			var p struct {
+				TextDocument struct{ URI string } `json:"textDocument"`
+				Query        string               `json:"query"`
+			}
+			_ = json.Unmarshal(m.Params, &p)
+			var res []map[string]any
+			for uri := range docs {
+				res = append(res, map[string]any{
+					"name":          "WorkspaceTarget",
+					"kind":          12,
+					"containerName": "demo",
+					"location": lsp.Location{
+						URI:   uri,
+						Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 0}, End: lsp.Position{Line: 1, Character: 10}},
+					},
+				})
+				break
+			}
+			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": res})
+		case m.Method == "textDocument/inlayHint":
+			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": []map[string]any{
+				{
+					"position": lsp.Position{Line: 0, Character: 7},
+					"label":    ": string",
+					"kind":     1,
+				},
+			}})
 		case m.Method == "shutdown":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
 		case m.Method == "exit":
