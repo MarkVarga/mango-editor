@@ -754,8 +754,7 @@ func helpModalLines() []string {
 	body = append(body, " "+wkGroupStyle.Render("Direct Shortcuts"))
 	direct := [][2]string{
 		{"Alt+1 / 2 / 3", "Switch workspace (Editor / Git / Agents)"},
-		{"Ctrl+S", "Save file"},
-		{"Ctrl+Q", "Quit"},
+		{"Ctrl+S / Ctrl+Q", "Save file / Quit"},
 		{"Ctrl+Z / Ctrl+Y", "Undo / Redo (or Ctrl+Shift+Z)"},
 		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
 		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
@@ -787,6 +786,36 @@ func helpModalLines() []string {
 	for _, tc := range treeCmds {
 		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", tc[0]))
 		body = append(body, " "+k+" "+tc[1])
+	}
+	body = append(body, "")
+	body = append(body, " "+wkGroupStyle.Render("Multicursor & Editing"))
+	multiCmds := [][2]string{
+		{"Ctrl+D", "Add next occurrence (Multicursor)"},
+		{"Ctrl+Alt+↑ / ↓", "Add cursor above / below"},
+		{"Alt+Click", "Toggle cursor at click position"},
+		{"Alt+Shift+↓", "Duplicate line or selection"},
+		{"Ctrl+]", "Jump to matching bracket"},
+		{"Alt+Z", "Toggle soft word wrap"},
+	}
+	for _, mc := range multiCmds {
+		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", mc[0]))
+		body = append(body, " "+k+" "+mc[1])
+	}
+	body = append(body, "")
+	body = append(body, " "+wkGroupStyle.Render("Meow Modal Mode (opt-in: Ctrl+K v k)"))
+	meowCmds := [][2]string{
+		{"Space", "Open Ctrl+K Which-Key leader menu"},
+		{"i / a / o / O / c", "Insert / Append / Open line / Change"},
+		{"h j k l / H J K L", "Move / Extend selection"},
+		{"w / b / e / x", "Select word / back / extend / line"},
+		{"f / t <ch> / ; / g", "Find / Till char / Flip / Cancel sel"},
+		{", / . <obj>", "Inner / Bounds of () [] {} \"\" '' w l d"},
+		{"d / y / p / u / U", "Delete / Copy / Paste / Undo / Redo"},
+		{"m / v / Esc", "Beacon (all occurrences) / SmartSel / Normal"},
+	}
+	for _, mc := range meowCmds {
+		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", mc[0]))
+		body = append(body, " "+k+" "+mc[1])
 	}
 	body = append(body, "")
 	body = append(body, " "+wkGroupStyle.Render("Leader Commands (Ctrl+K …)"))
