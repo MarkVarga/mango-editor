@@ -391,6 +391,14 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 			return nil
 		}
 	}
+	if m.meowEnabled() {
+		if edited, cmd, handled := m.handleMeowKey(stroke, text); handled {
+			if edited {
+				return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
+			}
+			return cmd
+		}
+	}
 	if m.hasMultiCursor() {
 		if edited, cmd, handled := m.multiCursorKey(stroke, text); handled {
 			if edited {

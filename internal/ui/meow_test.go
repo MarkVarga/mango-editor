@@ -1,0 +1,142 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+)
+
+func TestMeowToggleAndBadges(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.txt": "hello world\n"})
+	m = openFile(t, m, dir, "a.txt")
+
+	// Default is zero-modal.
+	if m.meowEnabled() {
+		t.Fatal("expected Meow mode disabled by default")
+	}
+	if strings.Contains(viewText(m), "NORMAL") {
+		t.Fatalf("unexpected NORMAL badge when Meow disabled:\n%s", viewText(m))
+	}
+
+	// Toggle on via Ctrl+K v k.
+	m = press(t, m, "ctrl+k", "v", "k")
+	if !m.meowEnabled() || !m.meowNormal {
+		t.Fatal("expected Meow NORMAL mode active after Ctrl+K v k")
+	}
+	if !strings.Contains(viewText(m), "NORMAL") {
+		t.Fatalf("expected NORMAL badge in status bar:\n%s", viewText(m))
+	}
+
+	// Press i -> INSERT, type text, press Esc -> NORMAL.
+	m = press(t, m, "i")
+	if m.meowNormal {
+		t.Fatal("expected INSERT mode after i")
+	}
+	if !strings.Contains(viewText(m), "INSERT") {
+		t.Fatalf("expected INSERT badge in status bar:\n%s", viewText(m))
+	}
+	m = typeText(t, m, "hi ")
+	m = press(t, m, "esc")
+	if !m.meowNormal {
+		t.Fatal("expected NORMAL mode after Esc")
+	}
+	if got := m.buf.Text(); got != "hi hello world\n" {
+		t.Fatalf("buffer = %q, want %q", got, "hi hello world\n")
+	}
+
+	// Space bridges to Ctrl+K Which-Key leader!
+	m = press(t, m, "space")
+	if !m.chordArmed {
+		t.Fatal("expected Space in Meow NORMAL to arm Ctrl+K Which-Key leader")
+	}
+	m = press(t, m, "esc")
+
+	// Toggle off via Ctrl+K v k.
+	m = press(t, m, "ctrl+k", "v", "k")
+	if m.meowEnabled() {
+		t.Fatal("expected Meow mode disabled after second toggle")
+	}
+}
+
+func TestMeowSelectionMotionsThingsAndOperators(t *testing.T) {
+	src := "alpha beta gamma\nfn(one, \"two\")\nline3\nline4\n"
+	m, dir := newTestModel(t, map[string]string{"a.txt": src})
+	m = openFile(t, m, dir, "a.txt")
+	m.toggleMeowMode()
+
+	// w selects "alpha", then c replaces it with "ALPHA".
+	m = press(t, m, "w")
+	s, e, ok := m.selection()
+	if !ok || s != (buffer.Pos{Line: 0, Col: 0}) || e != (buffer.Pos{Line: 0, Col: 5}) {
+		t.Fatalf("after w: sel = (%v, %v, %v)", s, e, ok)
+	}
+	m = press(t, m, "c")
+	m = typeText(t, m, "ALPHA")
+	m = press(t, m, "esc")
+	if got := string(m.buf.Line(0)); got != "ALPHA beta gamma" {
+		t.Fatalf("line 0 after w+c = %q, want %q", got, "ALPHA beta gamma")
+	}
+
+	// u undoes typing, second u restores deleted word; U redoes both.
+	m = press(t, m, "u", "u")
+	if got := string(m.buf.Line(0)); got != "alpha beta gamma" {
+		t.Fatalf("line 0 after u u = %q", got)
+	}
+	m = press(t, m, "U", "U")
+	if got := string(m.buf.Line(0)); got != "ALPHA beta gamma" {
+		t.Fatalf("line 0 after U U = %q", got)
+	}
+
+	// Move to inside quotes on line 1: fn(one, "two") -> col 10 is 'w'.
+	m.cur = buffer.Pos{Line: 1, Col: 10}
+	m.clearSelection()
+	// ," selects inner quotes ("two" -> two).
+	m = press(t, m, ",", "\"")
+	s, e, ok = m.selection()
+	if !ok || string(m.buf.Line(1)[s.Col:e.Col]) != "two" {
+		t.Fatalf("after ,\": sel = (%v, %v, %v) text=%q", s, e, ok, string(m.buf.Line(1)[s.Col:e.Col]))
+	}
+	// .( selects bounds of parens: (one, "two").
+	m = press(t, m, ".", "(")
+	s, e, ok = m.selection()
+	if !ok || string(m.buf.Line(1)[s.Col:e.Col]) != `(one, "two")` {
+		t.Fatalf("after .(: sel = (%v, %v, %v)", s, e, ok)
+	}
+
+	// x selects whole line, pressing x again extends to next line, d deletes both.
+	m.cur = buffer.Pos{Line: 2, Col: 0}
+	m.clearSelection()
+	m = press(t, m, "x", "x", "d")
+	if strings.Contains(m.buf.Text(), "line3") || strings.Contains(m.buf.Text(), "line4") {
+		t.Fatalf("expected line3 and line4 deleted by x x d, got:\n%s", m.buf.Text())
+	}
+}
+
+func TestMeowBeaconMulticursorBatchEdit(t *testing.T) {
+	src := "foo = 1\nbar = foo + foo\n"
+	m, dir := newTestModel(t, map[string]string{"a.txt": src})
+	m = openFile(t, m, dir, "a.txt")
+	m.toggleMeowMode()
+
+	// w selects "foo", m enters BEACON (all 3 occurrences), c changes all 3 to "baz".
+	m = press(t, m, "w", "m")
+	if !m.hasMultiCursor() || len(m.tab.extraCursors) != 2 {
+		t.Fatalf("expected 3 cursors in BEACON mode, got %d", 1+len(m.tab.extraCursors))
+	}
+	if !strings.Contains(viewText(m), "BEACON") {
+		t.Fatalf("expected BEACON badge in status bar:\n%s", viewText(m))
+	}
+	m = press(t, m, "c")
+	m = typeText(t, m, "baz")
+	m = press(t, m, "esc")
+	want := "baz = 1\nbar = baz + baz\n"
+	if got := m.buf.Text(); got != want {
+		t.Fatalf("after BEACON edit:\ngot:  %q\nwant: %q", got, want)
+	}
+	// Esc in NORMAL exits BEACON (clears extra cursors).
+	m = press(t, m, "esc")
+	if m.hasMultiCursor() {
+		t.Fatal("expected extra cursors cleared after Esc in NORMAL")
+	}
+}

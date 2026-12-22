@@ -135,6 +135,10 @@ type Model struct {
 	overwriteArmed bool // Ctrl+S on a file modified on disk asked what to do
 	mouseDragging  bool // left mouse button held down in editor for drag selection
 
+	meowNormal  bool   // Meow modal editing: true = NORMAL/BEACON, false = INSERT
+	meowPending string // pending 2-key Meow prefix ("f", "t", ",", ".")
+	meowSelKind string // active Meow selection unit ("word", "line") for 1-9 expand
+
 	width, height int
 }
 
@@ -153,7 +157,7 @@ func NewModel(root string) (Model, error) {
 	if !cfg.ShowFileTree {
 		initFocus = focusEditor
 	}
-	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), arkaw: arkaw.New(arkaw.ParseMode(cfg.ArkawMode)), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, meowNormal: cfg.ModalMode == "meow", recordState: true, lsp: newLSPManager(tree.Root.Path), arkaw: arkaw.New(arkaw.ParseMode(cfg.ArkawMode)), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi

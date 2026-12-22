@@ -245,6 +245,10 @@ var leaderSubmenus = map[string]leaderSubmenu{
 				m.toggleWordWrap()
 				return nil
 			}},
+			{key: "k", label: "Toggle Meow modal mode", run: func(m *Model) tea.Cmd {
+				m.toggleMeowMode()
+				return nil
+			}},
 			{key: "w", label: "ARKAW keep-awake mode", run: func(m *Model) tea.Cmd {
 				m.cycleArkawMode()
 				return nil

@@ -32,6 +32,11 @@ func (m Model) renderStatus() string {
 		badge = statusBadgeStyle.Render(" mg ")
 		badgeW = 4
 	}
+	meowPart := ""
+	if mb := m.meowStatusBadge(); mb != "" && m.width >= 32 {
+		meowPart = mb
+		badgeW += lipgloss.Width(mb)
+	}
 	branchPart := ""
 	if b := m.gitBranchLabel(); b != "" && m.width >= 36 {
 		bw := lipgloss.Width(b)
@@ -67,5 +72,5 @@ func (m Model) renderStatus() string {
 		!strings.Contains(right, "starting") {
 		rightStyled = statusLspReadyStyle.Render(truncate(right, rw))
 	}
-	return badge + branchPart + statusStyle.Render(truncate(left, max(0, avail-rw))) + rightStyled
+	return badge + meowPart + branchPart + statusStyle.Render(truncate(left, max(0, avail-rw))) + rightStyled
 }
