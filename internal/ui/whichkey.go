@@ -188,6 +188,9 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			{key: "o", label: "Workspace symbols", run: func(m *Model) tea.Cmd {
 				return m.openWorkspaceSymbols()
 			}},
+			{key: "i", label: "Toggle inlay hints", run: func(m *Model) tea.Cmd {
+				return m.toggleInlayHints()
+			}},
 			{key: "s", label: "Signature Help", needsFile: true, run: func(m *Model) tea.Cmd {
 				m.focus = focusEditor
 				return m.requestSignatureHelp(true, lsp.SignatureHelpContext{
@@ -237,6 +240,10 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			}},
 			{key: "g", label: "Toggle inline Git blame", run: func(m *Model) tea.Cmd {
 				return m.toggleGitBlame()
+			}},
+			{key: "z", label: "Toggle word wrap (Alt+Z)", run: func(m *Model) tea.Cmd {
+				m.toggleWordWrap()
+				return nil
 			}},
 			{key: "w", label: "ARKAW keep-awake mode", run: func(m *Model) tea.Cmd {
 				m.cycleArkawMode()

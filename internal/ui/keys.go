@@ -450,6 +450,8 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		}
 	case "alt+shift+down":
 		edited = m.duplicateLineOrSelection()
+	case "alt+z":
+		m.toggleWordWrap()
 	case "ctrl+]":
 		m.jumpToMatchingBracket()
 	case "ctrl+d":

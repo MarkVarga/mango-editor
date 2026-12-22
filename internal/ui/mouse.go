@@ -336,6 +336,39 @@ func (m Model) editorPosAt(x, bodyY int) (buffer.Pos, bool) {
 	if ey < 0 {
 		ey = 0
 	}
+	textX := ex - m.gutterWidth()
+	if textX < 0 {
+		textX = 0
+	}
+	if m.cfg.WordWrap {
+		tw := m.textWidth()
+		row := 0
+		lineIdx := m.buf.LineCount() - 1
+		var hitChunks [][]cell
+		chunkIdx := 0
+		found := false
+		for ln := m.top; ln < m.buf.LineCount(); ln++ {
+			chunks := wrapCellChunks(m.lineWrappedCells(ln), tw)
+			if ey < row+len(chunks) {
+				lineIdx = ln
+				hitChunks = chunks
+				chunkIdx = ey - row
+				found = true
+				break
+			}
+			row += len(chunks)
+		}
+		line := m.buf.Line(lineIdx)
+		var targetVis int
+		if found {
+			targetVis = realVisualColAtChunkOffset(hitChunks, chunkIdx, textX)
+		} else {
+			targetVis = visualCol(line, len(line))
+		}
+		col := runeColAtVisual(line, targetVis)
+		m.hasDesiredCol = false
+		return buffer.Pos{Line: lineIdx, Col: col}, true
+	}
 	lineIdx := m.top + ey
 	if lineIdx < 0 {
 		lineIdx = 0
@@ -344,12 +377,22 @@ func (m Model) editorPosAt(x, bodyY int) (buffer.Pos, bool) {
 		lineIdx = m.buf.LineCount() - 1
 	}
 
-	textX := ex - m.gutterWidth()
-	if textX < 0 {
-		textX = 0
-	}
 	targetVis := m.lft + textX
 	line := m.buf.Line(lineIdx)
+	if m.cfg.InlayHints && m.tab != nil && len(m.tab.inlayHints[lineIdx]) > 0 {
+		cells := m.lineWrappedCells(lineIdx)
+		realVis := 0
+		limit := min(targetVis, len(cells))
+		for i := 0; i < limit; i++ {
+			if !cells[i].virtual {
+				realVis++
+			}
+		}
+		if targetVis > len(cells) {
+			realVis += targetVis - len(cells)
+		}
+		targetVis = realVis
+	}
 	col := runeColAtVisual(line, targetVis)
 	m.hasDesiredCol = false
 	return buffer.Pos{Line: lineIdx, Col: col}, true

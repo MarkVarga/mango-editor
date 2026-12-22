@@ -185,6 +185,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if bcmd := m.syncBlame(); bcmd != nil {
 		cmd = tea.Batch(cmd, bcmd)
 	}
+	if icmd := m.syncInlayHints(); icmd != nil {
+		cmd = tea.Batch(cmd, icmd)
+	}
 	return m, cmd
 }
 
@@ -292,6 +295,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case blameMsg:
 		m.applyBlame(msg)
+		return m, nil
+	case inlayHintsMsg:
+		m.applyInlayHints(msg)
 		return m, nil
 	case definitionMsg:
 		m.applyDefinition(msg)

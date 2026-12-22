@@ -46,6 +46,13 @@ type tab struct {
 	mdCache        []string // cached mdlite.RenderDocument output
 	mdCacheVersion int      // buffer version mdCache was rendered for
 	mdCacheWidth   int      // wrap width mdCache was rendered for
+
+	inlayHints   map[int][]lsp.InlayHint // 0-based line -> LSP inlay hints
+	inlayVersion int                     // buffer version inlayHints was fetched for
+	inlayFrom    int                     // fetched range start (0-based line)
+	inlayTo      int                     // fetched range end (0-based line, exclusive)
+	inlaySeq     int                     // sequence for stale reply filtering
+	inlayPending bool
 }
 
 // activate makes tab i the active one. Out of range (or no tabs) leaves an

@@ -167,6 +167,7 @@ func run(mode string) {
 			if os.Getenv(FormatEnvVar) != "none" {
 				caps["documentFormattingProvider"] = true
 			}
+			caps["inlayHintProvider"] = true
 			if mode == "pulldiag" {
 				caps["diagnosticProvider"] = map[string]any{"identifier": "fake-pull"}
 			}

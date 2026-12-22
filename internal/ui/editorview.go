@@ -70,11 +70,31 @@ func (m *Model) scrollToCursor() {
 	if m.cur.Line < m.top {
 		m.top = m.cur.Line
 	}
+	if m.cfg.WordWrap {
+		m.lft = 0
+		tw := m.textWidth()
+		for m.top < m.cur.Line {
+			rows := 0
+			for ln := m.top; ln < m.cur.Line; ln++ {
+				ch, _ := m.wrappedLineLayout(ln, tw)
+				rows += len(ch)
+				if rows >= h {
+					break
+				}
+			}
+			_, curSub := m.wrappedLineLayout(m.cur.Line, tw)
+			if rows+curSub < h {
+				break
+			}
+			m.top++
+		}
+		return
+	}
 	if m.cur.Line >= m.top+h {
 		m.top = m.cur.Line - h + 1
 	}
 	line := m.buf.Line(m.cur.Line)
-	vc := visualCol(line, m.cur.Col)
+	vc := visualCol(line, m.cur.Col) + m.inlayCellsBefore(line, m.cur.Line, m.cur.Col)
 	cw := 1
 	if m.cur.Col < len(line) && line[m.cur.Col] != '\t' {
 		cw = max(1, runeCells(line[m.cur.Col]))
@@ -97,6 +117,7 @@ type cell struct {
 	sel     bool  // inside the selection
 	match   uint8 // 0=none, 1=find match, 2=current find match
 	bracket bool  // matching bracket highlight
+	virtual bool  // non-buffer inline annotation (e.g. LSP inlay hint)
 }
 
 // lineCells lays a line out in screen cells. Runes [selFrom, selTo) are
@@ -162,10 +183,11 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 	if m.focus == focusEditor {
 		bracketA, bracketB, hasBracket = matchingBracket(m.buf, m.cur)
 	}
-	for i := range out {
-		ln := m.top + i
+	row := 0
+	for ln := m.top; row < h; ln++ {
 		if ln >= m.buf.LineCount() {
-			out[i] = blank
+			out[row] = blank
+			row++
 			continue
 		}
 		isCurLine := ln == m.cur.Line && m.focus == focusEditor
@@ -196,15 +218,37 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		cells = m.applyExtraCursorCells(cells, line, ln)
 		m.applyFindMatchCells(cells, line, ln)
 		applyBracketMatchCells(cells, line, ln, hasBracket, bracketA, bracketB)
-		if m.jump != nil && m.jump.tab == m.tab {
-			out[i] = gutter + m.renderJumpCells(ln, cells, tw, baseStyle)
-		} else {
-			blameNote := ""
-			if isCurLine {
-				blameNote = m.inlineBlameAnnotation(ln)
-			}
-			out[i] = gutter + m.renderCellsWithSuffix(cells, spans, tw, baseStyle, blameNote)
+		cells = m.applyInlayHintCells(cells, line, ln)
+		blameNote := ""
+		if isCurLine {
+			blameNote = m.inlineBlameAnnotation(ln)
 		}
+		if m.cfg.WordWrap && (m.jump == nil || m.jump.tab != m.tab) {
+			chunks := wrapCellChunks(cells, tw)
+			contGutter := gStyle.Background(baseStyle.GetBackground()).Render(strings.Repeat(" ", m.gutterWidth()))
+			for ci, ch := range chunks {
+				if row >= h {
+					break
+				}
+				g := gutter
+				if ci > 0 {
+					g = contGutter
+				}
+				note := ""
+				if ci == len(chunks)-1 {
+					note = blameNote
+				}
+				out[row] = g + m.renderCellsSlice(ch, spans, 0, tw, baseStyle, note)
+				row++
+			}
+			continue
+		}
+		if m.jump != nil && m.jump.tab == m.tab {
+			out[row] = gutter + m.renderJumpCells(ln, cells, tw, baseStyle)
+		} else {
+			out[row] = gutter + m.renderCellsSlice(cells, spans, m.lft, tw, baseStyle, blameNote)
+		}
+		row++
 	}
 	return out
 }
@@ -231,47 +275,55 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lip
 }
 
 func (m Model) renderCellsWithSuffix(cells []cell, spans []highlight.Span, w int, base lipgloss.Style, suffix string) string {
+	return m.renderCellsSlice(cells, spans, m.lft, w, base, suffix)
+}
+
+func (m Model) renderCellsSlice(cells []cell, spans []highlight.Span, startX, w int, base lipgloss.Style, suffix string) string {
 	var sb strings.Builder
 	var run strings.Builder
-	runSpan, runCursor, runSel, runMatch, runBracket := -2, false, false, uint8(0), false
+	runSpan, runCursor, runSel, runMatch, runBracket, runVirtual := -2, false, false, uint8(0), false, false
 	flush := func() {
 		if run.Len() == 0 {
 			return
 		}
 		st := base
-		if runSpan >= 0 {
-			st = spans[runSpan].Style.Background(base.GetBackground())
-		}
-		if runBracket {
-			st = st.Background(selectionBg).Underline(true).Bold(true)
-		}
-		if runMatch == 1 {
-			st = st.Background(findMatchBg)
-		} else if runMatch == 2 {
-			st = st.Background(findCurMatchBg)
-		}
-		if runSel {
-			st = st.Background(selectionBg)
-		}
-		if runCursor {
-			st = cursorStyle
+		if runVirtual {
+			st = hintStyle.Background(base.GetBackground())
+		} else {
+			if runSpan >= 0 {
+				st = spans[runSpan].Style.Background(base.GetBackground())
+			}
+			if runBracket {
+				st = st.Background(selectionBg).Underline(true).Bold(true)
+			}
+			if runMatch == 1 {
+				st = st.Background(findMatchBg)
+			} else if runMatch == 2 {
+				st = st.Background(findCurMatchBg)
+			}
+			if runSel {
+				st = st.Background(selectionBg)
+			}
+			if runCursor {
+				st = cursorStyle
+			}
 		}
 		sb.WriteString(st.Render(run.String()))
 		run.Reset()
 	}
 	drawn := 0
-	for x := m.lft; x < len(cells) && drawn < w; x++ {
+	for x := startX; x < len(cells) && drawn < w; x++ {
 		c := cells[x]
 		if c.cont {
-			if x == m.lft { // left half scrolled away
+			if x == startX { // left half scrolled away
 				c = cell{r: ' ', span: -1}
 			} else {
 				continue
 			}
 		}
-		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel || c.match != runMatch || c.bracket != runBracket {
+		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel || c.match != runMatch || c.bracket != runBracket || c.virtual != runVirtual {
 			flush()
-			runSpan, runCursor, runSel, runMatch, runBracket = c.span, c.cursor, c.sel, c.match, c.bracket
+			runSpan, runCursor, runSel, runMatch, runBracket, runVirtual = c.span, c.cursor, c.sel, c.match, c.bracket, c.virtual
 		}
 		cw := 1
 		if c.r != ' ' {
