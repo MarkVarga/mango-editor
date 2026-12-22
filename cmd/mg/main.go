@@ -100,6 +100,7 @@ func main() {
 			m, err = ui.NewModel(target)
 			if err == nil {
 				_ = config.RecordProject(target)
+				m.RestoreWorkspaceSession()
 			}
 		} else {
 			absFile, absErr := filepath.Abs(target)

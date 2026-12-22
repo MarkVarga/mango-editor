@@ -193,12 +193,17 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		}
 		line := m.buf.Line(ln)
 		cells := lineCells(line, spans, cursorCol, selFrom, selTo)
+		cells = m.applyExtraCursorCells(cells, line, ln)
 		m.applyFindMatchCells(cells, line, ln)
 		applyBracketMatchCells(cells, line, ln, hasBracket, bracketA, bracketB)
 		if m.jump != nil && m.jump.tab == m.tab {
 			out[i] = gutter + m.renderJumpCells(ln, cells, tw, baseStyle)
 		} else {
-			out[i] = gutter + m.renderCells(cells, spans, tw, baseStyle)
+			blameNote := ""
+			if isCurLine {
+				blameNote = m.inlineBlameAnnotation(ln)
+			}
+			out[i] = gutter + m.renderCellsWithSuffix(cells, spans, tw, baseStyle, blameNote)
 		}
 	}
 	return out
@@ -222,6 +227,10 @@ func padRightBg(s string, w int, bg lipgloss.Style) string {
 
 // renderCells draws cells [lft, lft+w) and pads to w, grouping runs of equal style.
 func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lipgloss.Style) string {
+	return m.renderCellsWithSuffix(cells, spans, w, base, "")
+}
+
+func (m Model) renderCellsWithSuffix(cells []cell, spans []highlight.Span, w int, base lipgloss.Style, suffix string) string {
 	var sb strings.Builder
 	var run strings.Builder
 	runSpan, runCursor, runSel, runMatch, runBracket := -2, false, false, uint8(0), false
@@ -275,6 +284,19 @@ func (m Model) renderCells(cells []cell, spans []highlight.Span, w int, base lip
 		drawn += cw
 	}
 	flush()
+	if suffix != "" && drawn+4 < w {
+		avail := w - drawn - 3
+		note := truncate(suffix, min(lipgloss.Width(suffix), avail))
+		note = strings.TrimRight(note, " ")
+		if note != "" {
+			gap := "   "
+			sb.WriteString(base.Render(gap))
+			drawn += len(gap)
+			bStyle := hintStyle.Background(base.GetBackground())
+			sb.WriteString(bStyle.Render(note))
+			drawn += lipgloss.Width(note)
+		}
+	}
 	if drawn < w {
 		sb.WriteString(base.Render(strings.Repeat(" ", w-drawn)))
 	}

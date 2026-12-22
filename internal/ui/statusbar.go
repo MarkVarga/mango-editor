@@ -47,6 +47,9 @@ func (m Model) renderStatus() string {
 			left += " [+]"
 		}
 		left += fmt.Sprintf("  Ln %d, Col %d", m.cur.Line+1, m.cur.Col+1)
+		if m.hasMultiCursor() {
+			left += fmt.Sprintf(" (%d cursors)", 1+len(m.tab.extraCursors))
+		}
 	}
 	if m.status != "" && !confirmPopup {
 		left += "  │ " + m.status

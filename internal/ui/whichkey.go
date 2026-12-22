@@ -235,6 +235,9 @@ var leaderSubmenus = map[string]leaderSubmenu{
 				m.openHunkDiff()
 				return nil
 			}},
+			{key: "g", label: "Toggle inline Git blame", run: func(m *Model) tea.Cmd {
+				return m.toggleGitBlame()
+			}},
 			{key: "w", label: "ARKAW keep-awake mode", run: func(m *Model) tea.Cmd {
 				m.cycleArkawMode()
 				return nil

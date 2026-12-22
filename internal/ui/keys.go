@@ -56,7 +56,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.handleAgentKey(k)
 	}
 	if m.workspace == wsGit {
-		gitModalOpen := m.gitView != nil && (m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.viewer != nil || m.gitView.discard != nil)
+		gitModalOpen := m.gitView != nil && (m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.stash != nil || m.gitView.viewer != nil || m.gitView.discard != nil)
 		if !gitModalOpen {
 			switch stroke {
 			case "alt+1":
@@ -391,6 +391,14 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 			return nil
 		}
 	}
+	if m.hasMultiCursor() {
+		if edited, cmd, handled := m.multiCursorKey(stroke, text); handled {
+			if edited {
+				return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
+			}
+			return cmd
+		}
+	}
 	b := m.buf
 	oldLines, oldEndLen := 0, 0
 	if m.snip != nil && m.snip.tab == m.tab {
@@ -444,6 +452,12 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		edited = m.duplicateLineOrSelection()
 	case "ctrl+]":
 		m.jumpToMatchingBracket()
+	case "ctrl+d":
+		m.addNextOccurrence()
+	case "ctrl+alt+up":
+		m.addCursorVertical(-1)
+	case "ctrl+alt+down":
+		m.addCursorVertical(1)
 	case "ctrl+a":
 		last := b.LineCount() - 1
 		m.anchor, m.selecting = buffer.Pos{}, true

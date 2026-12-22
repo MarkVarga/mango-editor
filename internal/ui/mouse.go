@@ -44,7 +44,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	case wsAgents:
 		return m, m.handleAgentMouseClick(msg.X, bodyY, msg.Button)
 	default:
-		return m.handleEditorMouseClick(msg.X, bodyY, msg.Button)
+		return m.handleEditorMouseClick(msg.X, bodyY, msg.Button, msg.Mod)
 	}
 }
 
@@ -150,7 +150,7 @@ func (m *Model) handleWorkspaceBarClick(x int) tea.Cmd {
 	return nil
 }
 
-func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton) (tea.Model, tea.Cmd) {
+func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton, mod tea.KeyMod) (tea.Model, tea.Cmd) {
 	// Ignore clicks while a blocking modal is open.
 	if m.treeOp != nil || m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil || m.lintPick != nil || m.projectPick != nil || m.diagList != nil ||
 		m.search != nil || m.quick != nil || m.rename != nil || m.themePick != nil {
@@ -260,6 +260,11 @@ func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton) (tea.Mo
 		absX += m.treeWidth() + 1
 	}
 	if pos, ok := m.editorPosAt(absX, bodyY); ok {
+		if mod.Contains(tea.ModAlt) {
+			m.toggleCursorAt(pos)
+			return m, nil
+		}
+		m.clearExtraCursors()
 		m.cur = pos
 		m.anchor = pos
 		m.selecting = false

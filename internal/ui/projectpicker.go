@@ -179,6 +179,7 @@ func (m *Model) requestSwitchProject(target string) tea.Cmd {
 // switchProject shuts down current LSPs, closes tabs, reloads the file tree and
 // resets Git state for targetDir.
 func (m *Model) switchProject(targetDir string) tea.Cmd {
+	m.saveWorkspaceSession()
 	tree, err := filetree.New(targetDir)
 	if err != nil {
 		m.status = "switch project failed: " + err.Error()
@@ -218,6 +219,7 @@ func (m *Model) switchProject(targetDir string) tea.Cmd {
 	m.workspace = wsEditor
 	if m.recordState {
 		_ = config.RecordProject(m.root)
+		m.RestoreWorkspaceSession()
 	}
 	m.status = "switched to " + filepath.Base(m.root)
 	return m.refreshGitStatusCmd()

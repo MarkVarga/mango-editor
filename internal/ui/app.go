@@ -58,6 +58,8 @@ type Model struct {
 	gitStatus git.RepoStatus  // latest async branch + file/dir status snapshot
 	gitSeq    int             // monotonic counter to drop stale gitStatusMsg
 	gitDirty  bool            // trigger an async git status refresh in Update()
+	blame     blameState      // latest async inline git blame for cursor line
+	blameSeq  int             // monotonic counter to drop stale blameMsg
 	workspace workspaceKind   // active full-bleed top-level workspace tab (Editor / Git / Agents)
 	gitView   *gitWorkspace   // Magit-inspired Git workspace state
 	agentView *agentWorkspace // Agents & Terminals embedded PTY workspace state
@@ -180,6 +182,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if gcmd := m.syncGit(); gcmd != nil {
 		cmd = tea.Batch(cmd, gcmd)
 	}
+	if bcmd := m.syncBlame(); bcmd != nil {
+		cmd = tea.Batch(cmd, bcmd)
+	}
 	return m, cmd
 }
 
@@ -282,6 +287,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case gitCommitShowMsg:
 		m.applyGitCommitShow(msg)
 		return m, nil
+	case gitStashesMsg:
+		m.applyGitStashes(msg)
+		return m, nil
+	case blameMsg:
+		m.applyBlame(msg)
+		return m, nil
 	case definitionMsg:
 		m.applyDefinition(msg)
 		return m, nil
@@ -380,6 +391,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.gitView.commit.input.insert(msg.Content)
 				case m.gitView.branch != nil && m.gitView.branch.creating && m.gitView.branch.createIn != nil:
 					m.gitView.branch.createIn.insert(msg.Content)
+				case m.gitView.stash != nil && m.gitView.stash.pushing && m.gitView.stash.pushIn != nil:
+					m.gitView.stash.pushIn.insert(msg.Content)
 				}
 			}
 			return m, nil
@@ -555,6 +568,12 @@ func (m *Model) pasted(text string) tea.Cmd {
 // paste inserts text as one undo step that replaces any selection.
 func (m *Model) paste(text string) tea.Cmd {
 	if m.focus != focusEditor || m.buf == nil {
+		return nil
+	}
+	if m.hasMultiCursor() {
+		if m.pasteMulti(text) {
+			return scheduleHighlight(m.buf, m.buf.Version)
+		}
 		return nil
 	}
 	oldLines, oldEndLen := 0, 0

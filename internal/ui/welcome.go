@@ -164,6 +164,8 @@ func (m *Model) enterWorkspace(root, filePath string, line int) error {
 		if err := m.OpenFileAtLine(filePath, line); err != nil {
 			return err
 		}
+	} else {
+		m.RestoreWorkspaceSession()
 	}
 	return nil
 }
