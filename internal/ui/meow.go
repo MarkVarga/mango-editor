@@ -15,7 +15,18 @@ var (
 	meowNormalBadgeStyle = lipgloss.NewStyle().Background(lipgloss.Color("75")).Foreground(lipgloss.Color("234")).Bold(true)
 	meowInsertBadgeStyle = lipgloss.NewStyle().Background(lipgloss.Color("114")).Foreground(lipgloss.Color("234")).Bold(true)
 	meowBeaconBadgeStyle = lipgloss.NewStyle().Background(lipgloss.Color("213")).Foreground(lipgloss.Color("234")).Bold(true)
+	meowHintStyle        = lipgloss.NewStyle().Background(lipgloss.Color("220")).Foreground(lipgloss.Color("234")).Bold(true)
 )
+
+// meowStepHint is one inline numeric expand indicator (1..9) shown in Meow
+// NORMAL mode after w/e/b/x/f/t so the user sees exactly where pressing 1..9
+// will expand the selection.
+type meowStepHint struct {
+	line   int
+	col    int        // rune column on line where the badge renders
+	digit  rune       // '1'..'9'
+	target buffer.Pos // exact cursor position selected when pressing digit
+}
 
 func (m Model) meowEnabled() bool {
 	return m.cfg.ModalMode == "meow"
@@ -27,13 +38,15 @@ func (m *Model) toggleMeowMode() {
 		m.meowNormal = false
 		m.meowPending = ""
 		m.meowSelKind = ""
-		m.status = "Meow modal mode: off"
+		m.meowHints = nil
+		m.status = "Meow: off"
 	} else {
 		m.cfg.ModalMode = "meow"
 		m.meowNormal = true
 		m.meowPending = ""
 		m.meowSelKind = ""
-		m.status = "Meow modal mode: on (NORMAL · Space for Ctrl+K · i/a to insert)"
+		m.meowHints = nil
+		m.status = "Meow: on (Space=Ctrl+K · i=insert)"
 	}
 	if m.recordState {
 		_ = config.Save(m.cfg)
@@ -96,8 +109,10 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 			case "t":
 				m.meowFindChar(ch, true)
 			case ",":
+				m.meowHints = nil
 				m.meowSelectThing(ch, true)
 			case ".":
+				m.meowHints = nil
 				m.meowSelectThing(ch, false)
 			}
 			m.scrollToCursor()
@@ -110,7 +125,8 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		key = text
 	}
 
-	// Numeric expand (1-9) extends the active word/line selection just like Meow's meow-expand.
+	// Numeric expand (1-9) jumps/extends directly to the visible numbered step
+	// indicator (or expands the active selection by N units).
 	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
 		n := int(key[0] - '0')
 		m.meowExpand(n)
@@ -122,6 +138,7 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 	switch key {
 	// Leader bridge: Space opens Mango's Ctrl+K Which-Key menu.
 	case "space", " ":
+		m.meowHints = nil
 		m.chordArmed = true
 		m.chordGroup = ""
 		m.status = chordWaiting
@@ -135,6 +152,7 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		m.meowEnterInsert(true)
 		return false, nil, true
 	case "o":
+		m.meowHints = nil
 		m.clearExtraCursors()
 		m.clearSelection()
 		edited := m.insertLineBelow()
@@ -143,6 +161,7 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		m.scrollToCursor()
 		return edited, nil, true
 	case "O":
+		m.meowHints = nil
 		m.clearExtraCursors()
 		m.clearSelection()
 		edited := m.insertLineAbove()
@@ -151,6 +170,7 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		m.scrollToCursor()
 		return edited, nil, true
 	case "c":
+		m.meowHints = nil
 		edited := m.meowChange()
 		m.meowNormal = false
 		m.meowSelKind = ""
@@ -159,54 +179,65 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 
 	// Selection-first basic movement (h/j/k/l move, H/J/K/L extend).
 	case "h":
+		m.meowHints = nil
 		m.clearSelection()
 		m.meowSelKind = ""
 		m.move("left")
 		m.scrollToCursor()
 		return false, nil, true
 	case "j":
+		m.meowHints = nil
 		m.clearSelection()
 		m.meowSelKind = ""
 		m.move("down")
 		m.scrollToCursor()
 		return false, nil, true
 	case "k":
+		m.meowHints = nil
 		m.clearSelection()
 		m.meowSelKind = ""
 		m.move("up")
 		m.scrollToCursor()
 		return false, nil, true
 	case "l":
+		m.meowHints = nil
 		m.clearSelection()
 		m.meowSelKind = ""
 		m.move("right")
 		m.scrollToCursor()
 		return false, nil, true
 	case "H":
+		m.meowHints = nil
 		m.meowExtendMove("left")
 		return false, nil, true
 	case "J":
+		m.meowHints = nil
 		m.meowExtendMove("down")
 		return false, nil, true
 	case "K":
+		m.meowHints = nil
 		m.meowExtendMove("up")
 		return false, nil, true
 	case "L":
+		m.meowHints = nil
 		m.meowExtendMove("right")
 		return false, nil, true
 	case "0", "^":
+		m.meowHints = nil
 		m.clearSelection()
 		m.meowSelKind = ""
 		m.move("home")
 		m.scrollToCursor()
 		return false, nil, true
 	case "$":
+		m.meowHints = nil
 		m.clearSelection()
 		m.meowSelKind = ""
 		m.move("end")
 		m.scrollToCursor()
 		return false, nil, true
 	case "G":
+		m.meowHints = nil
 		m.clearSelection()
 		m.meowSelKind = ""
 		last := b.LineCount() - 1
@@ -214,24 +245,24 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		m.scrollToCursor()
 		return false, nil, true
 
-	// Selection-first word / line / find / thing motions.
-	case "w":
+	// Selection-first word / line / find / thing motions (display 1..9 step hints).
+	case "w", "e":
 		m.meowNextWord(false)
-		m.scrollToCursor()
-		return false, nil, true
-	case "e":
-		m.meowNextWord(true)
+		m.refreshMeowHints()
 		m.scrollToCursor()
 		return false, nil, true
 	case "b":
 		m.meowBackWord()
+		m.refreshMeowHints()
 		m.scrollToCursor()
 		return false, nil, true
 	case "x":
 		m.meowSelectLine()
+		m.refreshMeowHints()
 		m.scrollToCursor()
 		return false, nil, true
 	case "f", "t", ",", ".":
+		m.meowHints = nil
 		m.meowPending = key
 		return false, nil, true
 	case ";":
@@ -239,8 +270,10 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 			m.anchor, m.cur = m.cur, m.anchor
 			m.scrollToCursor()
 		}
+		m.meowHints = nil
 		return false, nil, true
 	case "g", "esc":
+		m.meowHints = nil
 		m.clearExtraCursors()
 		m.clearSelection()
 		m.meowSelKind = ""
@@ -251,11 +284,13 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 
 	// Operators (act on selection or char under cursor).
 	case "d":
+		m.meowHints = nil
 		edited, cmd := m.meowDelete(true)
 		m.meowSelKind = ""
 		m.scrollToCursor()
 		return edited, cmd, true
 	case "D":
+		m.meowHints = nil
 		m.clearExtraCursors()
 		line := b.Line(m.cur.Line)
 		if m.cur.Col < len(line) {
@@ -268,16 +303,19 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		}
 		return false, nil, true
 	case "y":
+		m.meowHints = nil
 		cmd := m.copySelection()
 		m.clearSelection()
 		m.meowSelKind = ""
 		return false, cmd, true
 	case "p":
+		m.meowHints = nil
 		cmd := m.meowPaste()
 		m.meowSelKind = ""
 		m.scrollToCursor()
 		return true, cmd, true
 	case "u":
+		m.meowHints = nil
 		m.clearExtraCursors()
 		m.clearSelection()
 		m.meowSelKind = ""
@@ -288,6 +326,7 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		}
 		return false, nil, true
 	case "U":
+		m.meowHints = nil
 		m.clearExtraCursors()
 		m.clearSelection()
 		m.meowSelKind = ""
@@ -300,17 +339,22 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 
 	// Search, Smart Select & Beacon (Multicursor!).
 	case "/":
+		m.meowHints = nil
 		m.openFind(false)
 		return false, nil, true
 	case "n":
+		m.meowHints = nil
 		m.meowRepeatFind(1)
 		return false, nil, true
 	case "N":
+		m.meowHints = nil
 		m.meowRepeatFind(-1)
 		return false, nil, true
 	case "v":
+		m.meowHints = nil
 		return false, m.startSmartSelect(), true
 	case "m":
+		m.meowHints = nil
 		m.selectAllOccurrences()
 		m.meowSelKind = ""
 		return false, nil, true
@@ -328,6 +372,7 @@ func (m *Model) meowEnterInsert(appendMode bool) {
 	m.meowNormal = false
 	m.meowPending = ""
 	m.meowSelKind = ""
+	m.meowHints = nil
 	if m.hasMultiCursor() {
 		// Position every cursor at the start (i) or end (a) of its selection.
 		if s, e, ok := m.selection(); ok {
@@ -556,7 +601,7 @@ func (m *Model) meowBackWord() {
 	m.anchor = wordEnd
 	m.cur = pos
 	m.selecting = true
-	m.meowSelKind = "word"
+	m.meowSelKind = "word-back"
 }
 
 func (m *Model) meowSelectLine() {
@@ -592,6 +637,12 @@ func (m *Model) meowSelectLine() {
 }
 
 func (m *Model) meowExpand(n int) {
+	if idx := n - 1; idx >= 0 && idx < len(m.meowHints) {
+		m.cur = m.meowHints[idx].target
+		m.selecting = m.cur != m.anchor
+		m.refreshMeowHints()
+		return
+	}
 	if !m.selecting {
 		return
 	}
@@ -600,10 +651,17 @@ func (m *Model) meowExpand(n int) {
 		for i := 0; i < n; i++ {
 			m.meowSelectLine()
 		}
+		m.refreshMeowHints()
 	case "word":
 		for i := 0; i < n; i++ {
 			m.meowNextWord(true)
 		}
+		m.refreshMeowHints()
+	case "word-back":
+		for i := 0; i < n; i++ {
+			m.meowBackWord()
+		}
+		m.refreshMeowHints()
 	default:
 		for i := 0; i < n; i++ {
 			m.move("right")
@@ -623,10 +681,183 @@ func (m *Model) meowFindChar(target rune, till bool) {
 			}
 			m.cur = buffer.Pos{Line: m.cur.Line, Col: endCol}
 			m.selecting = m.cur != m.anchor
-			m.meowSelKind = ""
+			m.meowSelKind = "find"
+			m.meowFindRune = target
+			m.meowFindTill = till
+			m.refreshMeowHints()
 			return
 		}
 	}
+	m.meowHints = nil
+}
+
+// refreshMeowHints computes up to 9 inline numeric step indicators (1..9)
+// matching the active Meow selection motion (word, word-back, line, or find).
+func (m *Model) refreshMeowHints() {
+	m.meowHints = nil
+	if !m.meowEnabled() || !m.meowNormal || m.buf == nil {
+		return
+	}
+	b := m.buf
+	switch m.meowSelKind {
+	case "word":
+		pos := m.cur
+		maxLine := min(b.LineCount()-1, m.top+max(20, m.editorHeight()+5))
+		for step := 0; step < 9; step++ {
+			line := b.Line(pos.Line)
+			found := false
+			for {
+				if pos.Col < len(line) && isMeowWordRune(line[pos.Col]) {
+					found = true
+					break
+				}
+				if pos.Col < len(line) {
+					pos.Col++
+				} else if pos.Line < maxLine {
+					pos.Line++
+					pos.Col = 0
+					line = b.Line(pos.Line)
+				} else {
+					break
+				}
+			}
+			if !found {
+				break
+			}
+			for pos.Col < len(line) && isMeowWordRune(line[pos.Col]) {
+				pos.Col++
+			}
+			m.meowHints = append(m.meowHints, meowStepHint{
+				line:   pos.Line,
+				col:    pos.Col,
+				digit:  rune('1' + step),
+				target: pos,
+			})
+		}
+	case "word-back":
+		pos := m.cur
+		minLine := max(0, m.top-5)
+		for step := 0; step < 9; step++ {
+			found := false
+			for {
+				if pos.Col > 0 {
+					pos.Col--
+				} else if pos.Line > minLine {
+					pos.Line--
+					pos.Col = len(b.Line(pos.Line))
+					continue
+				} else {
+					break
+				}
+				if isMeowWordRune(b.Line(pos.Line)[pos.Col]) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				break
+			}
+			line := b.Line(pos.Line)
+			for pos.Col > 0 && isMeowWordRune(line[pos.Col-1]) {
+				pos.Col--
+			}
+			m.meowHints = append(m.meowHints, meowStepHint{
+				line:   pos.Line,
+				col:    pos.Col,
+				digit:  rune('1' + step),
+				target: pos,
+			})
+		}
+	case "line":
+		_, e := orderPos(m.anchor, m.cur)
+		baseLine := e.Line
+		if e.Col > 0 {
+			baseLine++
+		}
+		for step := 0; step < 9; step++ {
+			ln := baseLine + step
+			if ln >= b.LineCount() {
+				break
+			}
+			target := buffer.Pos{Line: ln, Col: len(b.Line(ln))}
+			if ln+1 < b.LineCount() {
+				target = buffer.Pos{Line: ln + 1, Col: 0}
+			}
+			m.meowHints = append(m.meowHints, meowStepHint{
+				line:   ln,
+				col:    len(b.Line(ln)),
+				digit:  rune('1' + step),
+				target: target,
+			})
+		}
+	case "find":
+		line := b.Line(m.cur.Line)
+		searchFrom := m.cur.Col
+		if m.meowFindTill {
+			searchFrom = m.cur.Col + 1
+		}
+		step := 0
+		for i := searchFrom; i < len(line) && step < 9; i++ {
+			if line[i] == m.meowFindRune {
+				endCol := i + 1
+				if m.meowFindTill {
+					endCol = i
+				}
+				m.meowHints = append(m.meowHints, meowStepHint{
+					line:   m.cur.Line,
+					col:    i + 1,
+					digit:  rune('1' + step),
+					target: buffer.Pos{Line: m.cur.Line, Col: endCol},
+				})
+				step++
+			}
+		}
+	}
+}
+
+// applyMeowHintCells splices virtual numeric step badges (1..9) into line ln's
+// cells without shifting real buffer positions.
+func (m Model) applyMeowHintCells(cells []cell, line []rune, ln int) []cell {
+	if !m.meowEnabled() || !m.meowNormal || len(m.meowHints) == 0 {
+		return cells
+	}
+	type ins struct {
+		realVis int
+		digit   rune
+	}
+	var inserts []ins
+	for _, h := range m.meowHints {
+		if h.line == ln {
+			inserts = append(inserts, ins{realVis: visualCol(line, h.col), digit: h.digit})
+		}
+	}
+	if len(inserts) == 0 {
+		return cells
+	}
+	// Sort ascending by real visual column (word-back hints arrive in descending order).
+	for i := 1; i < len(inserts); i++ {
+		for j := i; j > 0 && inserts[j].realVis < inserts[j-1].realVis; j-- {
+			inserts[j], inserts[j-1] = inserts[j-1], inserts[j]
+		}
+	}
+	out := make([]cell, 0, len(cells)+len(inserts))
+	realSeen := 0
+	insIdx := 0
+	for _, c := range cells {
+		for insIdx < len(inserts) && inserts[insIdx].realVis <= realSeen {
+			out = append(out, cell{r: inserts[insIdx].digit, span: -1, virtual: true, meowHint: true})
+			insIdx++
+		}
+		out = append(out, c)
+		if !c.virtual {
+			realSeen++
+		}
+	}
+	for insIdx < len(inserts) {
+		out = append(out, cell{r: inserts[insIdx].digit, span: -1, virtual: true, meowHint: true})
+		insIdx++
+	}
+	return out
 }
 
 func (m *Model) meowSelectThing(thing rune, inner bool) {

@@ -110,14 +110,15 @@ func (m *Model) scrollToCursor() {
 
 // cell is one screen column of a line.
 type cell struct {
-	r       rune
-	span    int   // index into the line's spans, -1 for unstyled
-	cursor  bool  // the cursor is on this cell
-	cont    bool  // right half of a wide rune
-	sel     bool  // inside the selection
-	match   uint8 // 0=none, 1=find match, 2=current find match
-	bracket bool  // matching bracket highlight
-	virtual bool  // non-buffer inline annotation (e.g. LSP inlay hint)
+	r        rune
+	span     int   // index into the line's spans, -1 for unstyled
+	cursor   bool  // the cursor is on this cell
+	cont     bool  // right half of a wide rune
+	sel      bool  // inside the selection
+	match    uint8 // 0=none, 1=find match, 2=current find match
+	bracket  bool  // matching bracket highlight
+	virtual  bool  // non-buffer inline annotation (e.g. LSP inlay hint)
+	meowHint bool  // Meow numeric step indicator badge (1..9)
 }
 
 // lineCells lays a line out in screen cells. Runes [selFrom, selTo) are
@@ -219,6 +220,7 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		m.applyFindMatchCells(cells, line, ln)
 		applyBracketMatchCells(cells, line, ln, hasBracket, bracketA, bracketB)
 		cells = m.applyInlayHintCells(cells, line, ln)
+		cells = m.applyMeowHintCells(cells, line, ln)
 		blameNote := ""
 		if isCurLine {
 			blameNote = m.inlineBlameAnnotation(ln)
@@ -281,13 +283,15 @@ func (m Model) renderCellsWithSuffix(cells []cell, spans []highlight.Span, w int
 func (m Model) renderCellsSlice(cells []cell, spans []highlight.Span, startX, w int, base lipgloss.Style, suffix string) string {
 	var sb strings.Builder
 	var run strings.Builder
-	runSpan, runCursor, runSel, runMatch, runBracket, runVirtual := -2, false, false, uint8(0), false, false
+	runSpan, runCursor, runSel, runMatch, runBracket, runVirtual, runMeowHint := -2, false, false, uint8(0), false, false, false
 	flush := func() {
 		if run.Len() == 0 {
 			return
 		}
 		st := base
-		if runVirtual {
+		if runMeowHint {
+			st = meowHintStyle
+		} else if runVirtual {
 			st = hintStyle.Background(base.GetBackground())
 		} else {
 			if runSpan >= 0 {
@@ -321,9 +325,9 @@ func (m Model) renderCellsSlice(cells []cell, spans []highlight.Span, startX, w 
 				continue
 			}
 		}
-		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel || c.match != runMatch || c.bracket != runBracket || c.virtual != runVirtual {
+		if c.span != runSpan || c.cursor != runCursor || c.sel != runSel || c.match != runMatch || c.bracket != runBracket || c.virtual != runVirtual || c.meowHint != runMeowHint {
 			flush()
-			runSpan, runCursor, runSel, runMatch, runBracket, runVirtual = c.span, c.cursor, c.sel, c.match, c.bracket, c.virtual
+			runSpan, runCursor, runSel, runMatch, runBracket, runVirtual, runMeowHint = c.span, c.cursor, c.sel, c.match, c.bracket, c.virtual, c.meowHint
 		}
 		cw := 1
 		if c.r != ' ' {

@@ -152,6 +152,9 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.lspPopOpen && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" {
+		return m, m.handleLSPStatusKey(stroke, k.Text)
+	}
 	if m.hover != nil && m.hover.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" { // modal, like the pick list
 		return m, m.focusedHoverKey(stroke, k.Text)
 	}
@@ -464,6 +467,8 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		m.jumpToMatchingBracket()
 	case "ctrl+d":
 		m.addNextOccurrence()
+	case "ctrl+u":
+		m.undoCursorOp()
 	case "ctrl+alt+up":
 		m.addCursorVertical(-1)
 	case "ctrl+alt+down":

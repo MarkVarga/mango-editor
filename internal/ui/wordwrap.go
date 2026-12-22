@@ -53,6 +53,7 @@ func (m Model) lineWrappedCells(ln int) []cell {
 	}
 	cells := lineCells(line, nil, cursorCol, 0, 0)
 	cells = m.applyInlayHintCells(cells, line, ln)
+	cells = m.applyMeowHintCells(cells, line, ln)
 	return cells
 }
 

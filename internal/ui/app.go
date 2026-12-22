@@ -135,9 +135,13 @@ type Model struct {
 	overwriteArmed bool // Ctrl+S on a file modified on disk asked what to do
 	mouseDragging  bool // left mouse button held down in editor for drag selection
 
-	meowNormal  bool   // Meow modal editing: true = NORMAL/BEACON, false = INSERT
-	meowPending string // pending 2-key Meow prefix ("f", "t", ",", ".")
-	meowSelKind string // active Meow selection unit ("word", "line") for 1-9 expand
+	lspPopOpen   bool // bottom-right clickable/toggleable LSP status popover
+	meowNormal   bool // Meow modal editing: true = NORMAL/BEACON, false = INSERT
+	meowPending  string
+	meowSelKind  string // active Meow selection unit ("word", "word-back", "line", "find")
+	meowFindRune rune   // last f/t target rune for numeric expand hints
+	meowFindTill bool
+	meowHints    []meowStepHint // live 1..9 inline step indicators in Meow NORMAL mode
 
 	width, height int
 }
@@ -858,6 +862,7 @@ func (m Model) render() string {
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)
 	editorLines = m.overlayWhichKey(editorLines, totalW)
+	editorLines = m.overlayLSPStatus(editorLines, totalW)
 	editorLines = m.overlayConfirmPrompt(editorLines, totalW)
 	editorLines = m.overlayHelp(editorLines, totalW)
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider

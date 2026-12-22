@@ -191,6 +191,10 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			{key: "i", label: "Toggle inlay hints", run: func(m *Model) tea.Cmd {
 				return m.toggleInlayHints()
 			}},
+			{key: "?", label: "LSP status & details", needsFile: true, run: func(m *Model) tea.Cmd {
+				m.lspPopOpen = !m.lspPopOpen
+				return nil
+			}},
 			{key: "s", label: "Signature Help", needsFile: true, run: func(m *Model) tea.Cmd {
 				m.focus = focusEditor
 				return m.requestSignatureHelp(true, lsp.SignatureHelpContext{
@@ -791,6 +795,7 @@ func helpModalLines() []string {
 	body = append(body, " "+wkGroupStyle.Render("Multicursor & Editing"))
 	multiCmds := [][2]string{
 		{"Ctrl+D", "Add next occurrence (Multicursor)"},
+		{"Ctrl+U", "Undo last cursor / deselect occurrence"},
 		{"Ctrl+Alt+↑ / ↓", "Add cursor above / below"},
 		{"Alt+Click", "Toggle cursor at click position"},
 		{"Alt+Shift+↓", "Duplicate line or selection"},

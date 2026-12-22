@@ -489,11 +489,21 @@ func renderFindField(text []rune, cur int, allSel, focused bool, fieldW int) str
 	return sb.String()
 }
 
+func renderSearchToggleStrip(caseSens, wholeWord, useRegex bool) string {
+	item := func(on bool, key, label string) string {
+		if on {
+			return wkKeyStyle.Render("[✓] " + key + " " + label)
+		}
+		return hintStyle.Render("[ ] " + key + " " + label)
+	}
+	return " " + item(caseSens, "Alt+C", "Case") + "  " + item(wholeWord, "Alt+W", "Word") + "  " + item(useRegex, "Alt+R", "Regex")
+}
+
 func (f *findBar) lines(editorW int) []string {
 	if editorW < 10 {
 		return nil
 	}
-	inner := min(44, editorW-2)
+	inner := min(56, editorW-2)
 	inner = max(1, inner)
 
 	countStr := ""
@@ -504,33 +514,24 @@ func (f *findBar) lines(editorW int) []string {
 			countStr = fmt.Sprintf(" (%d/%d)", f.cur+1, len(f.matches))
 		}
 	}
-	var tags string
-	if f.caseSensitive {
-		tags += " [Aa]"
-	}
-	if f.useRegex {
-		tags += " [.*]"
-	}
-	if f.wholeWord {
-		tags += " [\\b]"
-	}
-	title := " Find" + countStr + tags + " "
+	title := " Find" + countStr + " "
 	tTrunc := ansi.Truncate(title, inner, "")
 	top := pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")
 
-	labelW := 5 // "Find " or "Repl "
+	labelW := 8 // "Find    " or "Replace "
 	fieldW := max(1, inner-labelW-1)
-	findRow := findLabelStyle.Render("Find ") + renderFindField(f.query, f.qCur, f.qAllSel, !f.focusReplace, fieldW)
+	findRow := findLabelStyle.Render("Find    ") + renderFindField(f.query, f.qCur, f.qAllSel, !f.focusReplace, fieldW)
 	out := []string{
 		top,
 		pickBoxStyle.Render("│") + boxFill(" "+findRow, inner) + pickBoxStyle.Render("│"),
 	}
-	foot := " Enter/↑↓ · Alt+C/R/W · Ctrl+H · Esc "
+	foot := " Enter/↑↓ next · Ctrl+H replace · Esc "
 	if f.showReplace {
-		replRow := findLabelStyle.Render("Repl ") + renderFindField(f.replace, f.rCur, f.rAllSel, f.focusReplace, fieldW)
+		replRow := findLabelStyle.Render("Replace ") + renderFindField(f.replace, f.rCur, f.rAllSel, f.focusReplace, fieldW)
 		out = append(out, pickBoxStyle.Render("│")+boxFill(" "+replRow, inner)+pickBoxStyle.Render("│"))
-		foot = " Tab · Enter repl · Ctrl+R all · Esc "
+		foot = " Tab field · Enter replace · Ctrl+R all · Esc "
 	}
+	out = append(out, pickBoxStyle.Render("│")+boxFill(renderSearchToggleStrip(f.caseSensitive, f.wholeWord, f.useRegex), inner)+pickBoxStyle.Render("│"))
 	if f.regexErr != "" {
 		out = append(out, pickBoxStyle.Render("│")+boxFill(" "+treeOpWarnStyle.Render("regex error"), inner)+pickBoxStyle.Render("│"))
 	}

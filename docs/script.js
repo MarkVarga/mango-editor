@@ -130,7 +130,7 @@
         ["Ctrl+K n / a", "Rename Symbol / Code Actions"],
         ["Ctrl+K c / =", "Toggle line comment / Format Document"],
         ["Ctrl+K e", "File Errors popup (n/p, Enter cursor, v select)"],
-        ["Ctrl+K l i", "Toggle LSP Inlay Hints"],
+        ["Ctrl+K l i / ?", "Toggle LSP Inlay Hints / LSP Status Popover"],
         ["Ctrl+K l r / c", "Restart LSPs / Configure & Install LSP"],
         ["Ctrl+K l f / l", "Select Formatter / Select Linter (Ctrl+A scope)"],
         ["Ctrl+K l e / s / S", "Project Diagnostics / Signature Help / Smart Select"]
@@ -179,7 +179,7 @@
         ["Ctrl+S / Q", "Save file / Quit (guards active agents)"],
         ["Ctrl+Z / Y", "Undo / Redo (or Ctrl+Shift+Z)"],
         ["Ctrl+C / X / V", "Copy / Cut (or line) / Paste"],
-        ["Ctrl+D", "Add next occurrence (Multicursor)"],
+        ["Ctrl+D / Ctrl+U", "Add next occurrence / Undo last cursor (Multicursor)"],
         ["Ctrl+Alt+↑ / ↓", "Add cursor above / below"],
         ["Alt+Click", "Toggle cursor at click position"],
         ["Alt+Shift+↓", "Duplicate line or selection"],

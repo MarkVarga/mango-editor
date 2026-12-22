@@ -29,9 +29,70 @@ func (c cursorState) bounds() (start, end buffer.Pos, hasSel bool) {
 	return a, b, true
 }
 
+// cursorSnapshot captures the full primary + secondary cursor state so Ctrl+U
+// can undo the last multicursor addition / selection step cleanly.
+type cursorSnapshot struct {
+	primary cursorState
+	extra   []cursorState
+}
+
+const maxCursorHistory = 64
+
+func (m *Model) pushCursorHistory() {
+	if m.tab == nil {
+		return
+	}
+	snap := cursorSnapshot{
+		primary: m.primaryCursorState(),
+		extra:   append([]cursorState(nil), m.tab.extraCursors...),
+	}
+	m.tab.cursorHistory = append(m.tab.cursorHistory, snap)
+	if len(m.tab.cursorHistory) > maxCursorHistory {
+		m.tab.cursorHistory = m.tab.cursorHistory[len(m.tab.cursorHistory)-maxCursorHistory:]
+	}
+}
+
+// undoCursorOp implements VS Code's Ctrl+U (cursorUndo), restoring the
+// previous cursor/selection set before the last Ctrl+D / Alt+Click / Ctrl+Alt+↑↓.
+func (m *Model) undoCursorOp() bool {
+	if m.tab == nil || m.buf == nil || len(m.tab.cursorHistory) == 0 {
+		return false
+	}
+	n := len(m.tab.cursorHistory)
+	snap := m.tab.cursorHistory[n-1]
+	m.tab.cursorHistory = m.tab.cursorHistory[:n-1]
+	snap.primary.cur = m.buf.Clamp(snap.primary.cur)
+	if snap.primary.selecting {
+		snap.primary.anchor = m.buf.Clamp(snap.primary.anchor)
+		if snap.primary.anchor == snap.primary.cur {
+			snap.primary.selecting = false
+		}
+	}
+	m.setPrimaryCursorState(snap.primary)
+	if len(snap.extra) == 0 {
+		m.tab.extraCursors = nil
+	} else {
+		extra := make([]cursorState, len(snap.extra))
+		for i, c := range snap.extra {
+			c.cur = m.buf.Clamp(c.cur)
+			if c.selecting {
+				c.anchor = m.buf.Clamp(c.anchor)
+				if c.anchor == c.cur {
+					c.selecting = false
+				}
+			}
+			extra[i] = c
+		}
+		m.tab.extraCursors = extra
+	}
+	m.scrollToCursor()
+	return true
+}
+
 func (m *Model) clearExtraCursors() {
 	if m.tab != nil {
 		m.tab.extraCursors = nil
+		m.tab.cursorHistory = nil
 	}
 }
 
@@ -207,6 +268,7 @@ func (m *Model) addNextOccurrence() {
 		if !ok {
 			return
 		}
+		m.pushCursorHistory()
 		m.anchor = s
 		m.cur = e
 		m.selecting = true
@@ -254,6 +316,7 @@ func (m *Model) addNextOccurrence() {
 			cur:       buffer.Pos{Line: mt.line, Col: mt.endCol},
 			selecting: true,
 		}
+		m.pushCursorHistory()
 		cs = append(cs, nextCur)
 		m.setAllCursors(cs, len(cs)-1)
 		m.scrollToCursor()
@@ -298,6 +361,7 @@ func (m *Model) selectAllOccurrences() {
 		}
 		cs = append(cs, cursorState{anchor: s, cur: e, selecting: true})
 	}
+	m.pushCursorHistory()
 	m.setAllCursors(cs, primaryIdx)
 	m.scrollToCursor()
 }
@@ -326,6 +390,7 @@ func (m *Model) addCursorVertical(delta int) {
 		vc = ref.desiredCol
 	}
 	col := runeColAtVisual(m.buf.Line(targetLine), vc)
+	m.pushCursorHistory()
 	cs = append(cs, cursorState{
 		cur:           buffer.Pos{Line: targetLine, Col: col},
 		desiredCol:    vc,
@@ -348,6 +413,7 @@ func (m *Model) toggleCursorAt(pos buffer.Pos) {
 	if len(cs) > 1 {
 		for i, c := range cs {
 			if c.cur == pos {
+				m.pushCursorHistory()
 				cs = append(cs[:i], cs[i+1:]...)
 				pIdx := 0
 				if i == 0 {
@@ -358,6 +424,7 @@ func (m *Model) toggleCursorAt(pos buffer.Pos) {
 			}
 		}
 	}
+	m.pushCursorHistory()
 	cs = append(cs, cursorState{cur: pos})
 	m.setAllCursors(cs, len(cs)-1)
 	m.scrollToCursor()
@@ -507,6 +574,9 @@ func (m *Model) multiCursorKey(stroke, text string) (edited bool, cmd tea.Cmd, h
 		return false, nil, true
 	case "ctrl+d":
 		m.addNextOccurrence()
+		return false, nil, true
+	case "ctrl+u":
+		m.undoCursorOp()
 		return false, nil, true
 	case "ctrl+alt+up":
 		m.addCursorVertical(-1)

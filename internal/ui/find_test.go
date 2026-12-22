@@ -77,8 +77,8 @@ func TestFindCaseSensitiveToggle(t *testing.T) {
 	if !m.find.caseSensitive || len(m.find.matches) != 2 {
 		t.Fatalf("case-sensitive=%v matches=%d, want true / 2", m.find.caseSensitive, len(m.find.matches))
 	}
-	if v := viewText(m); !strings.Contains(v, "[Aa]") {
-		t.Fatalf("view missing [Aa] indicator:\n%s", v)
+	if v := viewText(m); !strings.Contains(v, "[✓] Alt+C Case") {
+		t.Fatalf("view missing active Case indicator:\n%s", v)
 	}
 }
 

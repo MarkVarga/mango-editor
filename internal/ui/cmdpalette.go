@@ -95,6 +95,10 @@ func buildPaletteActions() []paletteAction {
 			m.addNextOccurrence()
 			return nil
 		}},
+		{group: "Edit", label: "Undo Last Cursor (Multicursor)", shortcut: "Ctrl+U", needsFile: true, run: func(m *Model) tea.Cmd {
+			m.undoCursorOp()
+			return nil
+		}},
 		{group: "Edit", label: "Select All Occurrences (Multicursor)", shortcut: "", needsFile: true, run: func(m *Model) tea.Cmd {
 			m.selectAllOccurrences()
 			return nil

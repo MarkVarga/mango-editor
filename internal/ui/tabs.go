@@ -24,9 +24,10 @@ type tab struct {
 
 	spansVersion int // buffer version the spans were computed for
 
-	anchor       buffer.Pos // selection anchor; the cursor is the other end
-	selecting    bool
-	extraCursors []cursorState // secondary cursors for multicursor editing
+	anchor        buffer.Pos // selection anchor; the cursor is the other end
+	selecting     bool
+	extraCursors  []cursorState    // secondary cursors for multicursor editing
+	cursorHistory []cursorSnapshot // Ctrl+U undo stack for multicursor operations
 
 	bufKey     string         // lsp.Canonical(buf.Path)
 	lspSynced  bool           // didOpen sent to primary server for buf
@@ -86,6 +87,8 @@ func (m *Model) activate(i int) {
 		m.symPick = nil
 		m.symSeq++
 		m.cmdPal = nil
+		m.lspPopOpen = false
+		m.meowHints = nil
 		m.endSignature()
 	}
 	m.active, m.tab = i, m.tabs[i]

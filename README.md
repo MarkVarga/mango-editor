@@ -141,7 +141,7 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K v b` / `m` / `h` / `g`** | Show-Hide file tree / Markdown Preview / Git Hunk Diff / Inline Git Blame |
 | **`Ctrl+K v z` / `k` / `w`** | Toggle Word Wrap (`Alt+Z`) / Toggle Meow Mode / Cycle ARKAW |
 | **`Ctrl+K t`** | Theme Selector (live preview) |
-| **`Ctrl+D` / `Ctrl+Alt+↑↓` / `Alt+Click`** | Multicursor: Add next occurrence / cursor above-below / click cursor |
+| **`Ctrl+D` / `Ctrl+U` / `Ctrl+Alt+↑↓` / `Alt+Click`** | Multicursor: Add next occurrence / Undo last cursor / vertical / click |
 | **`Alt+Shift+↓` / `Ctrl+]`** | Duplicate Line or Selection / Jump to Matching Bracket |
 | **`Alt+Z`** | Toggle Soft Word Wrap |
 | **`Ctrl+S` / `Ctrl+Q`** | Save / Quit |

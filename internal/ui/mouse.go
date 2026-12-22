@@ -24,6 +24,22 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	// Status bar click (bottom row): hit-test clickable LSP status pill.
+	if msg.Y == m.height-1 {
+		if msg.Button == tea.MouseLeft {
+			if sx, ex, ok := m.lspStatusPillBounds(); ok && msg.X >= sx && msg.X < ex {
+				m.lspPopOpen = !m.lspPopOpen
+				return m, nil
+			}
+		}
+		m.lspPopOpen = false
+		return m, nil
+	}
+	if m.lspPopOpen {
+		m.lspPopOpen = false
+		return m, nil
+	}
+
 	wsH := m.workspaceBarHeight()
 	if wsH > 0 && msg.Y == 0 {
 		if msg.Button == tea.MouseLeft {
@@ -157,6 +173,7 @@ func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton, mod tea
 		return m, nil
 	}
 	m.chordArmed = false
+	m.meowHints = nil
 	m.hover = nil
 	m.hunkPop = nil
 	m.comp = nil

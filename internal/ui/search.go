@@ -60,6 +60,9 @@ type projectSearch struct {
 	glob          []rune
 	gCur          int
 	gAllSel       bool
+	globPool      []string // cached workspace files, dir/**, and *.ext patterns for suggestions
+	globSugg      []string // live suggestions for the current comma-separated token
+	globSuggIdx   int
 	replace       []rune
 	rCur          int
 	rAllSel       bool
@@ -106,11 +109,144 @@ func (m *Model) openProjectSearch() tea.Cmd {
 		cur:           len(rs),
 		allSel:        len(rs) > 0,
 		caseSensitive: m.lastSearchCase,
+		globPool:      collectSearchGlobPool(m.root),
 	}
 	if len(rs) > 0 {
 		return m.triggerProjectSearch()
 	}
 	return nil
+}
+
+// collectSearchGlobPool walks root once (skipping ignored dirs, capped at 2000
+// files) to build completion candidates for the Files glob input: extension
+// patterns (*.go), directory globs (internal/ui/**), and workspace file paths.
+func collectSearchGlobPool(root string) []string {
+	if root == "" {
+		return nil
+	}
+	extSeen := map[string]struct{}{}
+	dirSeen := map[string]struct{}{}
+	var exts, dirs, files []string
+	const maxFiles = 2000
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != root && quickOpenSkipDirs[name] {
+				return filepath.SkipDir
+			}
+			if path != root {
+				if rel, err := filepath.Rel(root, path); err == nil {
+					pat := filepath.ToSlash(rel) + "/**"
+					if _, ok := dirSeen[pat]; !ok {
+						dirSeen[pat] = struct{}{}
+						dirs = append(dirs, pat)
+					}
+				}
+			}
+			return nil
+		}
+		if len(files) >= maxFiles {
+			return nil
+		}
+		if rel, err := filepath.Rel(root, path); err == nil {
+			relSlash := filepath.ToSlash(rel)
+			files = append(files, relSlash)
+			if ext := filepath.Ext(name); ext != "" {
+				pat := "*" + ext
+				if _, ok := extSeen[pat]; !ok {
+					extSeen[pat] = struct{}{}
+					exts = append(exts, pat)
+				}
+			}
+		}
+		return nil
+	})
+	slices.Sort(exts)
+	slices.Sort(dirs)
+	slices.Sort(files)
+	out := make([]string, 0, len(exts)+len(dirs)+len(files))
+	out = append(out, exts...)
+	out = append(out, dirs...)
+	out = append(out, files...)
+	return out
+}
+
+// globTokenAtCursor extracts the comma-separated token before gCur and its
+// start rune index, plus any leading "!" exclusion prefix.
+func (s *projectSearch) globTokenAtCursor() (tokStart int, neg bool, token string) {
+	prefix := string(s.glob[:min(s.gCur, len(s.glob))])
+	lastComma := strings.LastIndexByte(prefix, ',')
+	raw := prefix
+	tokStart = 0
+	if lastComma >= 0 {
+		raw = prefix[lastComma+1:]
+		tokStart = len([]rune(prefix[:lastComma+1]))
+	}
+	trimmed := strings.TrimLeft(raw, " \t")
+	tokStart += len([]rune(raw)) - len([]rune(trimmed))
+	if strings.HasPrefix(trimmed, "!") {
+		neg = true
+		trimmed = strings.TrimLeft(trimmed[1:], " \t")
+		tokStart = len([]rune(prefix)) - len([]rune(trimmed))
+	}
+	return tokStart, neg, trimmed
+}
+
+func (s *projectSearch) refreshGlobSuggestions() {
+	s.globSugg = nil
+	s.globSuggIdx = 0
+	if s.focusField != 1 || len(s.globPool) == 0 {
+		return
+	}
+	_, _, tok := s.globTokenAtCursor()
+	if tok == "" {
+		return
+	}
+	low := strings.ToLower(tok)
+	var prefMatches, subMatches []string
+	for _, cand := range s.globPool {
+		cl := strings.ToLower(cand)
+		if cl == low {
+			continue
+		}
+		base := strings.ToLower(filepath.Base(cand))
+		switch {
+		case strings.HasPrefix(cl, low) || strings.HasPrefix(base, low):
+			prefMatches = append(prefMatches, cand)
+		case strings.Contains(cl, low):
+			subMatches = append(subMatches, cand)
+		}
+		if len(prefMatches) >= 6 {
+			break
+		}
+	}
+	s.globSugg = append(prefMatches, subMatches...)
+	if len(s.globSugg) > 6 {
+		s.globSugg = s.globSugg[:6]
+	}
+}
+
+func (s *projectSearch) acceptGlobSuggestion() bool {
+	if s.focusField != 1 || len(s.globSugg) == 0 {
+		return false
+	}
+	idx := s.globSuggIdx
+	if idx < 0 || idx >= len(s.globSugg) {
+		idx = 0
+	}
+	chosen := s.globSugg[idx]
+	tokStart, _, _ := s.globTokenAtCursor()
+	head := append([]rune(nil), s.glob[:tokStart]...)
+	tail := s.glob[min(s.gCur, len(s.glob)):]
+	ins := []rune(chosen)
+	s.glob = append(append(head, ins...), tail...)
+	s.gCur = tokStart + len(ins)
+	s.gAllSel = false
+	s.refreshGlobSuggestions()
+	return true
 }
 
 func (m *Model) triggerProjectSearch() tea.Cmd {
@@ -445,9 +581,18 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 		return nil
 	case "tab":
 		s.focusField = (s.focusField + 1) % (maxField + 1)
+		s.refreshGlobSuggestions()
 		return nil
 	case "shift+tab":
 		s.focusField = (s.focusField - 1 + (maxField + 1)) % (maxField + 1)
+		s.refreshGlobSuggestions()
+		return nil
+	case "ctrl+space", "ctrl+@", "alt+space":
+		if s.focusField == 1 && len(s.globSugg) > 0 {
+			if s.acceptGlobSuggestion() {
+				return m.triggerProjectSearch()
+			}
+		}
 		return nil
 	case "ctrl+h":
 		s.showReplace = !s.showReplace
@@ -456,6 +601,7 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 		} else if s.focusField == 2 {
 			s.focusField = 0
 		}
+		s.refreshGlobSuggestions()
 		return nil
 	case "ctrl+r", "alt+enter":
 		if s.showReplace {
@@ -507,6 +653,11 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 				*cur--
 			}
 		case "right":
+			if s.focusField == 1 && !*allSel && *cur == len(*buf) && len(s.globSugg) > 0 {
+				if s.acceptGlobSuggestion() {
+					return m.triggerProjectSearch()
+				}
+			}
 			if *allSel {
 				*cur, *allSel = len(*buf), false
 			} else if *cur < len(*buf) {
@@ -546,8 +697,13 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 				changed = true
 			}
 		}
-		if changed && s.focusField != 2 {
-			return m.triggerProjectSearch()
+		if changed {
+			if s.focusField == 1 {
+				s.refreshGlobSuggestions()
+			}
+			if s.focusField != 2 {
+				return m.triggerProjectSearch()
+			}
 		}
 	}
 	if s.sel < s.top {
@@ -585,45 +741,52 @@ func (s *projectSearch) lines(editorW, maxBody int) []string {
 	}
 	inner := max(1, min(projectSearchMaxWidth, editorW-2))
 
-	var tags string
-	if s.caseSensitive {
-		tags += " [Aa]"
-	}
-	if s.useRegex {
-		tags += " [.*]"
-	}
-	if s.wholeWord {
-		tags += " [\\b]"
-	}
 	var title string
 	switch {
 	case s.regexErr != "":
-		title = " Search in Project (invalid regex)" + tags + " "
+		title = " Search in Project (invalid regex) "
 	case s.searching:
-		title = " Search in Project (searching…)" + tags + " "
+		title = " Search in Project (searching…) "
 	case len(s.query) == 0:
-		title = " Search in Project" + tags + " "
+		title = " Search in Project "
 	case len(s.matches) == 0:
-		title = " Search in Project (0 matches)" + tags + " "
+		title = " Search in Project (0 matches) "
 	default:
 		plus := ""
 		if s.truncated {
 			plus = "+"
 		}
-		title = fmt.Sprintf(" Search in Project (%d%s in %d files)%s ", len(s.matches), plus, s.fileCount, tags)
+		title = fmt.Sprintf(" Search in Project (%d%s in %d files) ", len(s.matches), plus, s.fileCount)
 	}
 	tTrunc := ansi.Truncate(title, inner, "")
 	out := []string{pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")}
 
-	fieldW := max(1, inner-7)
-	inputRow := findLabelStyle.Render("Find  ") + renderFindField(s.query, s.cur, s.allSel, s.focusField == 0, fieldW)
+	fieldW := max(1, inner-9)
+	inputRow := findLabelStyle.Render("Find    ") + renderFindField(s.query, s.cur, s.allSel, s.focusField == 0, fieldW)
 	out = append(out, pickBoxStyle.Render("│")+boxFill(" "+inputRow, inner)+pickBoxStyle.Render("│"))
-	globRow := findLabelStyle.Render("Files ") + renderFindField(s.glob, s.gCur, s.gAllSel, s.focusField == 1, fieldW)
+	globRow := findLabelStyle.Render("Files   ") + renderFindField(s.glob, s.gCur, s.gAllSel, s.focusField == 1, fieldW)
 	out = append(out, pickBoxStyle.Render("│")+boxFill(" "+globRow, inner)+pickBoxStyle.Render("│"))
+	if s.focusField == 1 && len(s.globSugg) > 0 {
+		var sb strings.Builder
+		sb.WriteString("        " + hintStyle.Render("↳ "))
+		for i, sg := range s.globSugg {
+			if i > 0 {
+				sb.WriteString(hintStyle.Render(" · "))
+			}
+			if i == s.globSuggIdx {
+				sb.WriteString(wkKeyStyle.Render(sg))
+			} else {
+				sb.WriteString(hintStyle.Render(sg))
+			}
+		}
+		sb.WriteString(hintStyle.Render("  (→/Ctrl+Space)"))
+		out = append(out, pickBoxStyle.Render("│")+boxFill(sb.String(), inner)+pickBoxStyle.Render("│"))
+	}
 	if s.showReplace {
-		replRow := findLabelStyle.Render("Repl  ") + renderFindField(s.replace, s.rCur, s.rAllSel, s.focusField == 2, fieldW)
+		replRow := findLabelStyle.Render("Replace ") + renderFindField(s.replace, s.rCur, s.rAllSel, s.focusField == 2, fieldW)
 		out = append(out, pickBoxStyle.Render("│")+boxFill(" "+replRow, inner)+pickBoxStyle.Render("│"))
 	}
+	out = append(out, pickBoxStyle.Render("│")+boxFill(renderSearchToggleStrip(s.caseSensitive, s.wholeWord, s.useRegex), inner)+pickBoxStyle.Render("│"))
 	out = append(out, pickBoxStyle.Render("├"+strings.Repeat("─", inner)+"┤"))
 
 	// Decide whether we have room for the bottom context preview pane.
@@ -693,9 +856,9 @@ func (s *projectSearch) lines(editorW, maxBody int) []string {
 		}
 	}
 
-	foot := " Tab field · Alt+C/R/W · Ctrl+H repl · Enter open · Esc "
+	foot := " Tab field · Ctrl+H replace · Enter open · Esc "
 	if s.showReplace {
-		foot = " Tab field · Ctrl+R replace all · Alt+C/R/W · Esc "
+		foot = " Tab field · Ctrl+R replace all · Enter open · Esc "
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
 	out = append(out, pickBoxStyle.Render("└"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"┘"))
