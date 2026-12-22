@@ -73,8 +73,8 @@ func (m Model) lspStatusPill(availWidth int) (text string, style lipgloss.Style,
 				f := m.lsp.failures[spec.Name]
 				alertText = " " + fitFailure(spec.Name, f.reason, shortenHome(f.log), max(12, availWidth-2)) + " "
 			}
-		case strings.HasPrefix(st, "install failed") || strings.Contains(st, "exited") || strings.HasPrefix(st, "not installed:"):
-			if strings.HasPrefix(st, "install failed") || strings.Contains(st, "exited") {
+		case strings.HasPrefix(st, "failed:") || strings.HasPrefix(st, "install failed") || strings.Contains(st, "exited") || strings.HasPrefix(st, "not installed:"):
+			if strings.HasPrefix(st, "failed:") || strings.HasPrefix(st, "install failed") || strings.Contains(st, "exited") {
 				failed = true
 			}
 			if alertText == "" && m.status == "" {
@@ -167,12 +167,12 @@ func (m Model) overlayLSPStatus(lines []string, w int) []string {
 			st = "idle"
 		}
 		var dot string
-		switch st {
-		case "ready":
+		switch {
+		case st == "ready":
 			dot = lspPillReadyStyle.Background(pickBoxStyle.GetBackground()).Render("●")
-		case "starting", "installing…", "stopping":
+		case st == "starting" || st == "installing…" || st == "stopping":
 			dot = lspPillWarnStyle.Background(pickBoxStyle.GetBackground()).Render("◌")
-		case stateFailed:
+		case st == stateFailed || strings.HasPrefix(st, "failed:") || strings.HasPrefix(st, "install failed") || strings.Contains(st, "exited"):
 			dot = lspPillErrStyle.Background(pickBoxStyle.GetBackground()).Render("⚠")
 		default:
 			dot = lspPillDimStyle.Background(pickBoxStyle.GetBackground()).Render("○")

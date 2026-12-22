@@ -184,4 +184,10 @@ func TestCompactLSPStatusPillAndClickablePopover(t *testing.T) {
 	if !m.lspPopOpen {
 		t.Fatal("expected Ctrl+K l ? to open LSP popover")
 	}
+
+	// Start failures ("failed: ...") show a warning indicator in the popover.
+	m.lsp.state["gopls"] = "failed: gopls initialize: context deadline exceeded"
+	if pv := viewText(m); !strings.Contains(pv, "⚠") || !strings.Contains(pv, "context deadline exceeded") {
+		t.Fatalf("expected warning dot and failure reason in LSP popover:\n%s", pv)
+	}
 }
