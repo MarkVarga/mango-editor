@@ -88,6 +88,21 @@ func sampleBox(src *image.NRGBA, x0, y0, x1, y1 int, bgR, bgG, bgB uint8) (r, g,
 	return uint8(min(255, cr)), uint8(min(255, cg)), uint8(min(255, cb)), true
 }
 
+func quantizeChannel(v uint8) uint8 {
+	q := ((int(v) + 8) / 16) * 16
+	if q > 255 {
+		return 255
+	}
+	return uint8(q)
+}
+
+func absDiffU8(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
+}
+
 // renderHalfBlockLogo dynamically scales the embedded 128x122 Mango logo to
 // fit within maxCols x maxRows terminal cells using TrueColor Unicode half
 // blocks (▀ / ▄), blending transparent edges seamlessly into bgHex.
@@ -124,7 +139,20 @@ func renderHalfBlockLogo(bgHex string, maxCols, maxRows int) ([]string, int) {
 	logoCacheMu.Unlock()
 
 	bgR, bgG, bgB := parseHexRGB(bgHex)
-	bgEsc := fmt.Sprintf("\x1b[48;2;%d;%d;%dm", bgR, bgG, bgB)
+	type rgb struct {
+		r, g, b uint8
+		set     bool
+	}
+	bgCol := rgb{bgR, bgG, bgB, true}
+	quantize := func(r, g, b uint8, on bool) (rgb, bool) {
+		if !on {
+			return bgCol, false
+		}
+		if absDiffU8(r, bgR)+absDiffU8(g, bgG)+absDiffU8(b, bgB) <= 20 {
+			return bgCol, false
+		}
+		return rgb{quantizeChannel(r), quantizeChannel(g), quantizeChannel(b), true}, true
+	}
 
 	rows := make([]string, 0, dstH/2)
 	for dy := 0; dy < dstH; dy += 2 {
@@ -133,22 +161,52 @@ func renderHalfBlockLogo(bgHex string, maxCols, maxRows int) ([]string, int) {
 		by0 := (dy + 1) * srcH / dstH
 		by1 := (dy + 2) * srcH / dstH
 		var sb strings.Builder
+		var curFG, curBG rgb
 		for dx := 0; dx < dstW; dx++ {
 			x0 := dx * srcW / dstW
 			x1 := (dx + 1) * srcW / dstW
 			tr, tg, tb, topOn := sampleBox(img, x0, ty0, x1, ty1, bgR, bgG, bgB)
 			br, bg_, bb, botOn := sampleBox(img, x0, by0, x1, by1, bgR, bgG, bgB)
+			topC, topVis := quantize(tr, tg, tb, topOn)
+			botC, botVis := quantize(br, bg_, bb, botOn)
+
+			var wantFG, wantBG rgb
+			var ch rune
 			switch {
-			case !topOn && !botOn:
-				sb.WriteString(bgEsc)
-				sb.WriteByte(' ')
-			case topOn && !botOn:
-				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm%s▀", tr, tg, tb, bgEsc)
-			case !topOn && botOn:
-				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm%s▄", br, bg_, bb, bgEsc)
+			case !topVis && !botVis:
+				wantBG = bgCol
+				ch = ' '
+			case topVis && !botVis:
+				wantFG = topC
+				wantBG = bgCol
+				ch = '▀'
+			case !topVis && botVis:
+				wantFG = botC
+				wantBG = bgCol
+				ch = '▄'
+			case topC == botC:
+				wantBG = topC
+				ch = ' '
 			default:
-				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm▀", tr, tg, tb, br, bg_, bb)
+				wantFG = topC
+				wantBG = botC
+				ch = '▀'
 			}
+
+			needFG := wantFG.set && wantFG != curFG
+			needBG := wantBG.set && wantBG != curBG
+			switch {
+			case needFG && needBG:
+				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm", wantFG.r, wantFG.g, wantFG.b, wantBG.r, wantBG.g, wantBG.b)
+				curFG, curBG = wantFG, wantBG
+			case needFG:
+				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm", wantFG.r, wantFG.g, wantFG.b)
+				curFG = wantFG
+			case needBG:
+				fmt.Fprintf(&sb, "\x1b[48;2;%d;%d;%dm", wantBG.r, wantBG.g, wantBG.b)
+				curBG = wantBG
+			}
+			sb.WriteRune(ch)
 		}
 		sb.WriteString("\x1b[0m")
 		rows = append(rows, sb.String())
