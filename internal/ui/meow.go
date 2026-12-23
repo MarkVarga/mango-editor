@@ -93,6 +93,7 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 	if m.meowPending != "" {
 		pend := m.meowPending
 		m.meowPending = ""
+		m.status = ""
 		if stroke == "esc" {
 			return false, nil, true
 		}
@@ -264,6 +265,16 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 	case "f", "t", ",", ".":
 		m.meowHints = nil
 		m.meowPending = key
+		switch key {
+		case "f":
+			m.status = "find char: …"
+		case "t":
+			m.status = "till char: …"
+		case ",":
+			m.status = "inner thing: () [] {} \"\" '' w l d"
+		case ".":
+			m.status = "bounds thing: () [] {} \"\" '' w l d"
+		}
 		return false, nil, true
 	case ";":
 		if m.selecting && m.anchor != m.cur {
@@ -670,22 +681,29 @@ func (m *Model) meowExpand(n int) {
 }
 
 func (m *Model) meowFindChar(target rune, till bool) {
-	line := m.buf.Line(m.cur.Line)
-	start := m.cur.Col + 1
-	for i := start; i < len(line); i++ {
-		if line[i] == target {
-			m.anchor = m.cur
-			endCol := i + 1
-			if till {
-				endCol = i
+	b := m.buf
+	maxLine := min(b.LineCount()-1, m.top+max(20, m.editorHeight()+5))
+	for ln := m.cur.Line; ln <= maxLine; ln++ {
+		line := b.Line(ln)
+		start := 0
+		if ln == m.cur.Line {
+			start = m.cur.Col + 1
+		}
+		for i := start; i < len(line); i++ {
+			if line[i] == target {
+				m.anchor = m.cur
+				endCol := i + 1
+				if till {
+					endCol = i
+				}
+				m.cur = buffer.Pos{Line: ln, Col: endCol}
+				m.selecting = m.cur != m.anchor
+				m.meowSelKind = "find"
+				m.meowFindRune = target
+				m.meowFindTill = till
+				m.refreshMeowHints()
+				return
 			}
-			m.cur = buffer.Pos{Line: m.cur.Line, Col: endCol}
-			m.selecting = m.cur != m.anchor
-			m.meowSelKind = "find"
-			m.meowFindRune = target
-			m.meowFindTill = till
-			m.refreshMeowHints()
-			return
 		}
 	}
 	m.meowHints = nil
@@ -791,25 +809,31 @@ func (m *Model) refreshMeowHints() {
 			})
 		}
 	case "find":
-		line := b.Line(m.cur.Line)
-		searchFrom := m.cur.Col
-		if m.meowFindTill {
-			searchFrom = m.cur.Col + 1
-		}
+		maxLine := min(b.LineCount()-1, m.top+max(20, m.editorHeight()+5))
 		step := 0
-		for i := searchFrom; i < len(line) && step < 9; i++ {
-			if line[i] == m.meowFindRune {
-				endCol := i + 1
+		for ln := m.cur.Line; ln <= maxLine && step < 9; ln++ {
+			line := b.Line(ln)
+			searchFrom := 0
+			if ln == m.cur.Line {
+				searchFrom = m.cur.Col
 				if m.meowFindTill {
-					endCol = i
+					searchFrom = m.cur.Col + 1
 				}
-				m.meowHints = append(m.meowHints, meowStepHint{
-					line:   m.cur.Line,
-					col:    i + 1,
-					digit:  rune('1' + step),
-					target: buffer.Pos{Line: m.cur.Line, Col: endCol},
-				})
-				step++
+			}
+			for i := searchFrom; i < len(line) && step < 9; i++ {
+				if line[i] == m.meowFindRune {
+					endCol := i + 1
+					if m.meowFindTill {
+						endCol = i
+					}
+					m.meowHints = append(m.meowHints, meowStepHint{
+						line:   ln,
+						col:    i + 1,
+						digit:  rune('1' + step),
+						target: buffer.Pos{Line: ln, Col: endCol},
+					})
+					step++
+				}
 			}
 		}
 	}

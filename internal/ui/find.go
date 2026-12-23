@@ -385,10 +385,10 @@ func (m *Model) handleFindKey(stroke, text string) (editedBuf bool) {
 		}
 		m.findStep(1)
 		return false
-	case "shift+enter", "up", "alt+p":
+	case "shift+enter", "up", "alt+p", "ctrl+p":
 		m.findStep(-1)
 		return false
-	case "down", "alt+n":
+	case "down", "alt+n", "ctrl+n":
 		m.findStep(1)
 		return false
 	case "alt+enter", "ctrl+r":

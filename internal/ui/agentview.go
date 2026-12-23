@@ -425,12 +425,12 @@ func (m *Model) handleAgentKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "ctrl+q":
 		return m.requestQuit()
-	case "up", "k":
+	case "up", "k", "ctrl+p":
 		if av.sel > 0 {
 			av.sel--
 		}
 		return nil
-	case "down", "j":
+	case "down", "j", "ctrl+n":
 		if av.sel < len(av.sessions)-1 {
 			av.sel++
 		}
@@ -583,12 +583,12 @@ func (m *Model) handleAgentLauncherKey(stroke, text string) tea.Cmd {
 	case "esc", "q":
 		av.launcher = nil
 		return nil
-	case "up", "k":
+	case "up", "k", "ctrl+p":
 		if l.sel > 0 {
 			l.sel--
 		}
 		return nil
-	case "down", "j":
+	case "down", "j", "ctrl+n":
 		if l.sel < total-1 {
 			l.sel++
 		}

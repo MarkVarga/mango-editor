@@ -158,9 +158,10 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.hover != nil && m.hover.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" { // modal, like the pick list
 		return m, m.focusedHoverKey(stroke, k.Text)
 	}
-	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K keeps it, Enter focuses, e expands/collapses, Esc closes only, any other key closes and then acts
+	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K (or Meow Space) keeps it, Enter focuses, e expands/collapses, Esc closes only, any other key closes and then acts
 		switch {
 		case stroke == "ctrl+k":
+		case m.meowEnabled() && m.meowNormal && (stroke == "space" || k.Text == " "):
 		case stroke == "enter":
 			m.focusHover()
 			return m, nil
@@ -338,9 +339,9 @@ func (m *Model) treeKey(stroke, text string) tea.Cmd {
 	case "d", "delete":
 		m.openTreeDelete()
 		return nil
-	case "up":
+	case "up", "ctrl+p":
 		m.treeSel = max(0, m.treeSel-1)
-	case "down":
+	case "down", "ctrl+n":
 		m.treeSel = min(len(nodes)-1, m.treeSel+1)
 	case "pgup":
 		m.treeSel = max(0, m.treeSel-m.bodyHeight())

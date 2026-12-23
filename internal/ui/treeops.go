@@ -394,7 +394,7 @@ func (m *Model) handleTreeOpKey(stroke, text string) tea.Cmd {
 	if op.kind == treeOpMove {
 		sugg := op.moveSuggestions()
 		switch stroke {
-		case "down":
+		case "down", "ctrl+n":
 			if len(sugg) > 0 {
 				op.suggIdx = (op.suggIdx + 1) % len(sugg)
 				if len(op.tabMatches) > 0 {
@@ -405,7 +405,7 @@ func (m *Model) handleTreeOpKey(stroke, text string) tea.Cmd {
 				}
 			}
 			return nil
-		case "up":
+		case "up", "ctrl+p":
 			if len(sugg) > 0 {
 				op.suggIdx = (op.suggIdx - 1 + len(sugg)) % len(sugg)
 				if len(op.tabMatches) > 0 {

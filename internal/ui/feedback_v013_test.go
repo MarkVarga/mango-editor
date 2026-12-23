@@ -191,3 +191,141 @@ func TestCompactLSPStatusPillAndClickablePopover(t *testing.T) {
 		t.Fatalf("expected warning dot and failure reason in LSP popover:\n%s", pv)
 	}
 }
+
+func TestProjectSearchGlobSuggestionCycling(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"file_a.go": "package p\nvar hit = 1\n",
+		"file_b.go": "package p\nvar hit = 2\n",
+		"file_c.go": "package p\nvar hit = 3\n",
+	})
+	m = openFile(t, m, dir, "file_a.go")
+
+	m = press(t, m, "ctrl+k", "/")
+	m = typeText(t, m, "hit")
+	// Switch to Files field and type "file_" to get 3 suggestions.
+	m = press(t, m, "tab")
+	m = typeText(t, m, "file_")
+	if len(m.search.globSugg) < 3 {
+		t.Fatalf("expected >= 3 glob suggestions, got %v", m.search.globSugg)
+	}
+	if m.search.globSuggIdx != 0 {
+		t.Fatalf("initial globSuggIdx = %d, want 0", m.search.globSuggIdx)
+	}
+
+	// Ctrl+N moves to the 2nd suggestion (file_b.go), Ctrl+P moves back, Ctrl+N x2 moves to file_c.go.
+	m = press(t, m, "ctrl+n")
+	if m.search.globSuggIdx != 1 {
+		t.Fatalf("after ctrl+n: globSuggIdx = %d, want 1", m.search.globSuggIdx)
+	}
+	m = press(t, m, "ctrl+p")
+	if m.search.globSuggIdx != 0 {
+		t.Fatalf("after ctrl+p: globSuggIdx = %d, want 0", m.search.globSuggIdx)
+	}
+	m = press(t, m, "ctrl+n", "right")
+	if got := string(m.search.glob); got != m.search.globPool[0] && got != "file_b.go" {
+		t.Fatalf("after ctrl+n + right: glob = %q, want file_b.go", got)
+	}
+	if got := string(m.search.glob); got != "file_b.go" {
+		t.Fatalf("glob = %q, want file_b.go", got)
+	}
+}
+
+func TestMeowFindCharMultiLineAndStepHints(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"a.txt": "alpha (one)\nbeta (two)\ngamma (three)\n",
+	})
+	m = openFile(t, m, dir, "a.txt")
+	m.toggleMeowMode()
+
+	// Press 'f' -> shows pending status prompt; then '(' -> selects through first '('
+	// and lights up numeric hints 1 & 2 on the '(' characters on lines 1 and 2!
+	m = press(t, m, "f")
+	if !strings.Contains(m.status, "find char") {
+		t.Fatalf("expected pending find char status, got %q", m.status)
+	}
+	m = press(t, m, "(")
+	if len(m.meowHints) < 2 {
+		t.Fatalf("expected multi-line numeric hints for f+(, got %+v", m.meowHints)
+	}
+	if m.cur != (buffer.Pos{Line: 0, Col: 7}) {
+		t.Fatalf("after f+(: cur = %+v, want {0 7}", m.cur)
+	}
+
+	// Press '2' -> extends selection directly to the 2nd hinted '(' on line 2!
+	m = press(t, m, "2")
+	if m.cur != (buffer.Pos{Line: 2, Col: 7}) {
+		t.Fatalf("after f+( then 2: cur = %+v, want {2 7}", m.cur)
+	}
+}
+
+func TestMeowFocusedHoverNavigationAndCtrlNP(t *testing.T) {
+	m, _ := boxModel(t, "long", defSrc)
+	m.toggleMeowMode()
+
+	// Space i while unfocused hover is open should keep & focus hover (just like Ctrl+K i).
+	m = pressNoRun(m, "space", "i")
+	if m.hover == nil || !m.hover.focused {
+		t.Fatalf("expected Space i in Meow mode to focus hover, got %+v", m.hover)
+	}
+
+	// Navigate inside focused hover with w, b, ctrl+n, ctrl+p, x — buffer cursor must NOT move!
+	origBufCur := m.cur
+	m = pressNoRun(m, "w")
+	if m.hover == nil || !m.hover.focused {
+		t.Fatalf("w in focused hover closed hover instead of navigating inside it")
+	}
+	if !m.hover.sel.selecting || m.hover.sel.cur.Col == 0 {
+		t.Fatalf("expected w to select first word inside hover: %+v", m.hover.sel)
+	}
+	if m.cur != origBufCur {
+		t.Fatalf("buffer cursor moved while hover was focused: got %+v, want %+v", m.cur, origBufCur)
+	}
+
+	// Ctrl+N moves down inside hover, Ctrl+P moves up inside hover.
+	m = pressNoRun(m, "g", "ctrl+n", "ctrl+n")
+	if m.hover == nil || m.hover.sel.cur.Line != 2 {
+		t.Fatalf("after 2x ctrl+n in hover: line = %+v, want 2", m.hover.sel.cur)
+	}
+	m = pressNoRun(m, "ctrl+p")
+	if m.hover == nil || m.hover.sel.cur.Line != 1 {
+		t.Fatalf("after ctrl+p in hover: line = %+v, want 1", m.hover.sel.cur)
+	}
+
+	// x selects current line inside hover in Meow mode without closing hover.
+	m = pressNoRun(m, "x")
+	if m.hover == nil || !m.hover.focused || !m.hover.sel.selecting {
+		t.Fatalf("expected x in Meow focused hover to select line: %+v", m.hover)
+	}
+	if m.cur != origBufCur || m.buf.Text() != defSrc {
+		t.Fatalf("buffer touched while navigating focused hover")
+	}
+}
+
+func TestUniversalCtrlNPInCompletionAndPickList(t *testing.T) {
+	// PickList Ctrl+N / Ctrl+P
+	pl := &pickList{
+		title: "Refs",
+		items: []pickItem{{label: "a"}, {label: "b"}, {label: "c"}},
+	}
+	pl.key("ctrl+n")
+	if pl.sel != 1 {
+		t.Fatalf("pickList ctrl+n: sel = %d, want 1", pl.sel)
+	}
+	pl.key("ctrl+p")
+	if pl.sel != 0 {
+		t.Fatalf("pickList ctrl+p: sel = %d, want 0", pl.sel)
+	}
+
+	// Code Actions Ctrl+N / Ctrl+P
+	am := &actionMenu{
+		items: []actionItem{{}, {}},
+	}
+	am.key("ctrl+n")
+	if am.sel != 1 {
+		t.Fatalf("actionMenu ctrl+n: sel = %d, want 1", am.sel)
+	}
+	am.key("ctrl+p")
+	if am.sel != 0 {
+		t.Fatalf("actionMenu ctrl+p: sel = %d, want 0", am.sel)
+	}
+}

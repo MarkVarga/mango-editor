@@ -173,9 +173,9 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 // closes it. h.total must hold the content's row count.
 func (h *hoverBox) key(stroke string, rows int) (closed bool) {
 	switch stroke {
-	case "up":
+	case "up", "ctrl+p":
 		h.top--
-	case "down":
+	case "down", "ctrl+n":
 		h.top++
 	case "pgup":
 		h.top -= rows
@@ -259,7 +259,7 @@ func (m *Model) focusedHoverKey(stroke, text string) tea.Cmd {
 		}
 		return m.requestHoverExpand()
 	}
-	if handled, copied := m.hover.sel.handleKey(stroke, text, plain, &m.hover.top, rows); handled {
+	if handled, copied := m.hover.sel.handleKey(stroke, text, plain, &m.hover.top, rows, m.meowEnabled()); handled {
 		if copied != "" {
 			return m.copyPopupText(copied)
 		}

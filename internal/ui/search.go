@@ -631,10 +631,18 @@ func (m *Model) handleProjectSearchKey(stroke, text string) tea.Cmd {
 		s.wholeWord = !s.wholeWord
 		return m.triggerProjectSearch()
 	case "up", "ctrl+p":
+		if s.focusField == 1 && len(s.globSugg) > 0 {
+			s.globSuggIdx = (s.globSuggIdx - 1 + len(s.globSugg)) % len(s.globSugg)
+			return nil
+		}
 		if s.sel > 0 {
 			s.sel--
 		}
 	case "down", "ctrl+n":
+		if s.focusField == 1 && len(s.globSugg) > 0 {
+			s.globSuggIdx = (s.globSuggIdx + 1) % len(s.globSugg)
+			return nil
+		}
 		if s.sel+1 < len(s.matches) {
 			s.sel++
 		}
@@ -779,7 +787,7 @@ func (s *projectSearch) lines(editorW, maxBody int) []string {
 				sb.WriteString(hintStyle.Render(sg))
 			}
 		}
-		sb.WriteString(hintStyle.Render("  (→/Ctrl+Space)"))
+		sb.WriteString(hintStyle.Render("  (Ctrl+N/P · →/Ctrl+Space)"))
 		out = append(out, pickBoxStyle.Render("│")+boxFill(sb.String(), inner)+pickBoxStyle.Render("│"))
 	}
 	if s.showReplace {

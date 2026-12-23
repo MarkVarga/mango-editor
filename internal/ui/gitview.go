@@ -498,12 +498,12 @@ func (m *Model) handleGitKey(stroke, text string) tea.Cmd {
 	}
 
 	switch {
-	case stroke == "up" || stroke == "k" || text == "k":
+	case stroke == "up" || stroke == "k" || text == "k" || stroke == "ctrl+p":
 		if gv.sel > 0 {
 			gv.sel--
 			m.clampGitSelection(rows, listH)
 		}
-	case stroke == "down" || stroke == "j" || text == "j":
+	case stroke == "down" || stroke == "j" || text == "j" || stroke == "ctrl+n":
 		if gv.sel+1 < len(rows) {
 			gv.sel++
 			m.clampGitSelection(rows, listH)
@@ -867,11 +867,11 @@ func (m *Model) handleGitBranchKey(stroke, text string) tea.Cmd {
 	switch {
 	case stroke == "esc" || stroke == "q" || text == "q":
 		m.gitView.branch = nil
-	case stroke == "up" || stroke == "k" || text == "k":
+	case stroke == "up" || stroke == "k" || text == "k" || stroke == "ctrl+p":
 		if bm.sel > 0 {
 			bm.sel--
 		}
-	case stroke == "down" || stroke == "j" || text == "j":
+	case stroke == "down" || stroke == "j" || text == "j" || stroke == "ctrl+n":
 		if bm.sel+1 < len(bm.branches) {
 			bm.sel++
 		}
@@ -899,9 +899,9 @@ func (m *Model) handleGitViewerKey(stroke, text string) tea.Cmd {
 	switch {
 	case stroke == "esc" || stroke == "q" || text == "q":
 		m.gitView.viewer = nil
-	case stroke == "up" || stroke == "k" || text == "k":
+	case stroke == "up" || stroke == "k" || text == "k" || stroke == "ctrl+p":
 		v.top = max(0, v.top-1)
-	case stroke == "down" || stroke == "j" || text == "j":
+	case stroke == "down" || stroke == "j" || text == "j" || stroke == "ctrl+n":
 		v.top = min(maxTop, v.top+1)
 	case stroke == "pgup" || stroke == "ctrl+u":
 		v.top = max(0, v.top-max(1, m.bodyHeight()/2))

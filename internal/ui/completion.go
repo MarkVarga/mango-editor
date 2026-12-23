@@ -590,9 +590,9 @@ func (m *Model) completionKey(stroke, text string) (handled bool, cmd tea.Cmd) {
 	}
 	n, rows := len(c.shown), c.boxRows(m.hoverRoom())
 	switch stroke {
-	case "up":
+	case "up", "ctrl+p":
 		c.sel = (c.sel + n - 1) % n
-	case "down":
+	case "down", "ctrl+n":
 		c.sel = (c.sel + 1) % n
 	case "pgup":
 		c.sel = max(0, c.sel-rows)

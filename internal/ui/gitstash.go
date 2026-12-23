@@ -56,11 +56,11 @@ func (m *Model) handleGitStashKey(stroke, text string) tea.Cmd {
 	case stroke == "esc" || stroke == "q" || text == "q":
 		gv.stash = nil
 		return nil
-	case stroke == "up" || stroke == "k" || text == "k":
+	case stroke == "up" || stroke == "k" || text == "k" || stroke == "ctrl+p":
 		if st.sel > 0 {
 			st.sel--
 		}
-	case stroke == "down" || stroke == "j" || text == "j":
+	case stroke == "down" || stroke == "j" || text == "j" || stroke == "ctrl+n":
 		if st.sel+1 < len(st.entries) {
 			st.sel++
 		}
