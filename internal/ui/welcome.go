@@ -239,39 +239,15 @@ func (m *Model) activateWelcomeItem(it welcomeItem) {
 	}
 }
 
-// renderWelcome draws the centered Welcome Screen dashboard with the TrueColor
-// Unicode half-block Mango logo.
+// renderWelcome draws the Welcome Screen dashboard with a compact TrueColor
+// Unicode half-block Mango logo in the upper third and the Recent Projects /
+// Files / Quick Start card centered in the middle.
 func (m Model) renderWelcome() string {
 	w := m.welcome
 	width := max(1, m.width)
 	height := max(1, m.height)
 
-	// Choose side-by-side when wide enough (gives the logo full terminal height
-	// for maximum detail!), or stacked on tall narrow terminals.
-	var logoLines []string
-	var logoW int
-	sideBySide := m.cfg.ShowWelcomeLogo && width >= 76 && height >= 16
-	stacked := m.cfg.ShowWelcomeLogo && !sideBySide && height >= 28 && width >= 34
-	if sideBySide {
-		maxLogoCols := min(56, max(24, width-56))
-		maxLogoRows := min(34, max(14, height-3))
-		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
-		if len(logoLines) == 0 {
-			sideBySide = false
-		}
-	} else if stacked {
-		maxLogoCols := min(56, width-4)
-		maxLogoRows := min(24, max(12, height-16))
-		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
-		if len(logoLines) == 0 {
-			stacked = false
-		}
-	}
-
 	cardW := min(72, max(20, width-4))
-	if sideBySide {
-		cardW = min(56, max(24, width-logoW-8))
-	}
 
 	var rows []string
 	ver := w.version
@@ -345,59 +321,64 @@ func (m Model) renderWelcome() string {
 		wkKeyStyle.Render("q") + " quit"
 	rows = append(rows, ansi.Truncate(hints, cardW, ""))
 
-	// Combine logo and content rows.
-	var combined []string
-	totalW := cardW
-	switch {
-	case sideBySide:
-		gapStr := editorBgStyle.Render("    ")
-		totalW = logoW + 4 + cardW
-		maxH := max(len(logoLines), len(rows))
-		logoOff := max(0, (maxH-len(logoLines))/2)
-		rowOff := max(0, (maxH-len(rows))/2)
-		emptyLogo := editorBgStyle.Render(strings.Repeat(" ", logoW))
-		emptyCard := editorBgStyle.Render(strings.Repeat(" ", cardW))
-		for i := 0; i < maxH; i++ {
-			left := emptyLogo
-			if li := i - logoOff; li >= 0 && li < len(logoLines) {
-				left = logoLines[li]
-			}
-			right := emptyCard
-			if ri := i - rowOff; ri >= 0 && ri < len(rows) {
-				right = padRightBg(rows[ri], cardW, editorBgStyle)
-			}
-			combined = append(combined, left+gapStr+right)
-		}
-	case stacked:
-		logoPad := editorBgStyle.Render(strings.Repeat(" ", max(0, (cardW-logoW)/2)))
-		for _, l := range logoLines {
-			combined = append(combined, padRightBg(logoPad+l, cardW, editorBgStyle))
-		}
-		combined = append(combined, editorBgStyle.Render(strings.Repeat(" ", cardW)))
-		for _, r := range rows {
-			combined = append(combined, padRightBg(r, cardW, editorBgStyle))
-		}
-	default:
-		for _, r := range rows {
-			combined = append(combined, padRightBg(r, cardW, editorBgStyle))
+	// Compact logo in the upper 1/3 when there is enough vertical space above
+	// the dashboard card.
+	var logoLines []string
+	var logoW int
+	if m.cfg.ShowWelcomeLogo && width >= 28 && height >= 20 {
+		maxLogoRows := min(9, max(6, height/3-1))
+		maxLogoCols := min(20, max(12, width-4))
+		// Only show the logo if logo + 1 gap + card fit cleanly (or at least
+		// logo + header/first section fit).
+		if height >= len(rows)+7 {
+			logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
 		}
 	}
 
-	// Center vertically and horizontally inside the terminal with full background fill.
+	// Render full-bleed background canvas.
 	blank := editorBgStyle.Render(strings.Repeat(" ", width))
 	screen := make([]string, height)
 	for i := range screen {
 		screen[i] = blank
 	}
-	startRow := max(0, (height-len(combined))/2)
-	leftPad := max(0, (width-totalW)/2)
-	padStr := editorBgStyle.Render(strings.Repeat(" ", leftPad))
-	for i, r := range combined {
-		y := startRow + i
-		if y >= 0 && y < height {
-			screen[y] = padRightBg(padStr+r, width, editorBgStyle)
+
+	cardLeft := max(0, (width-cardW)/2)
+	cardPad := editorBgStyle.Render(strings.Repeat(" ", cardLeft))
+
+	if len(logoLines) > 0 {
+		upperH := max(len(logoLines)+1, height/3)
+		logoStart := max(0, (upperH-len(logoLines))/2)
+		cardStart := max(logoStart+len(logoLines)+1, (height-len(rows))/2)
+		if cardStart+len(rows) > height {
+			// Tighter vertical screen: pack logo + 1 blank row + card centered together.
+			totalH := len(logoLines) + 1 + len(rows)
+			logoStart = max(0, (height-totalH)/2)
+			cardStart = logoStart + len(logoLines) + 1
+		}
+		logoLeft := max(0, (width-logoW)/2)
+		logoPad := editorBgStyle.Render(strings.Repeat(" ", logoLeft))
+		for i, l := range logoLines {
+			y := logoStart + i
+			if y >= 0 && y < height {
+				screen[y] = padRightBg(logoPad+l, width, editorBgStyle)
+			}
+		}
+		for i, r := range rows {
+			y := cardStart + i
+			if y >= 0 && y < height {
+				screen[y] = padRightBg(cardPad+padRightBg(r, cardW, editorBgStyle), width, editorBgStyle)
+			}
+		}
+	} else {
+		cardStart := max(0, (height-len(rows))/2)
+		for i, r := range rows {
+			y := cardStart + i
+			if y >= 0 && y < height {
+				screen[y] = padRightBg(cardPad+padRightBg(r, cardW, editorBgStyle), width, editorBgStyle)
+			}
 		}
 	}
+
 	if m.themePick != nil {
 		screen = m.overlayThemePicker(screen, width)
 	}
