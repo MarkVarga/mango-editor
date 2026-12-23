@@ -141,7 +141,7 @@ func TestGitStashModalOpenAndPush(t *testing.T) {
 	res := cmd()
 	m = update(t, m, res)
 	raw, _ := os.ReadFile(filepath.Join(dir, "a.txt"))
-	if string(raw) != "hello\n" {
+	if strings.ReplaceAll(string(raw), "\r\n", "\n") != "hello\n" {
 		t.Fatalf("expected a.txt restored after stash push, got %q", string(raw))
 	}
 }

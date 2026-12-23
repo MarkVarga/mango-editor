@@ -67,7 +67,7 @@ func TestBlameLineAndStashLifecycle(t *testing.T) {
 		t.Fatalf("StashList = %+v, err=%v", entries, err)
 	}
 	got, _ := os.ReadFile(f)
-	if string(got) != "line one\nline two\n" {
+	if strings.ReplaceAll(string(got), "\r\n", "\n") != "line one\nline two\n" {
 		t.Fatalf("file after stash = %q", string(got))
 	}
 
@@ -75,7 +75,7 @@ func TestBlameLineAndStashLifecycle(t *testing.T) {
 		t.Fatalf("StashApply: %v", err)
 	}
 	got, _ = os.ReadFile(f)
-	if string(got) != "line one\nchanged\n" {
+	if strings.ReplaceAll(string(got), "\r\n", "\n") != "line one\nchanged\n" {
 		t.Fatalf("file after apply = %q", string(got))
 	}
 
