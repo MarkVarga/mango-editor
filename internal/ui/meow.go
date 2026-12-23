@@ -402,6 +402,17 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		m.selectAllOccurrences()
 		m.meowSelKind = ""
 		return false, nil, true
+	// In NORMAL mode, never let non-operator editing keys (Ctrl+H, Backspace,
+	// Delete, Enter, Tab, etc.) mutate the buffer.
+	case "backspace":
+		m.meowHints = nil
+		m.clearSelection()
+		m.meowSelKind = ""
+		m.move("left")
+		m.scrollToCursor()
+		return false, nil, true
+	case "delete", "ctrl+backspace", "ctrl+h", "ctrl+delete", "enter", "ctrl+enter", "ctrl+j", "ctrl+shift+enter", "tab", "shift+tab":
+		return false, nil, true
 	}
 
 	// Pass through navigation arrows, Ctrl/Alt shortcuts (Ctrl+D, Ctrl+], Alt+Z, etc.),

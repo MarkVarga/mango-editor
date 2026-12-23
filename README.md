@@ -25,10 +25,10 @@
   <img src="docs/assets/demo.gif" alt="Mango Editor Interactive Demo — Multi-Server LSP &amp; Linter Picker, WYSIWYG Which-Key, Markdown Preview, Magit-Inspired Git Workspace, Embedded PTY Agents, and Live Dark/Light Themes" width="900" />
 </div>
 
-### What's New in `v0.12.0`
+### What's New in `v0.13.0`
 
 <div align="center">
-  <img src="docs/assets/v0.12.0-features.gif" alt="Mango Editor v0.12.0 Feature Demo — Expandable Hover, Cursor-First Popups, Ctrl+P Parameter Hints, File Tree Move with Tab Suggestions and Mark &amp; Place, Terminal Mouse Copy/Paste, and Clean Confirmation Modals" width="900" />
+  <img src="docs/assets/v0.13.0-features.gif" alt="Mango Editor v0.13.0 Feature Demo — Typographic Welcome Screen, Multicursor &amp; Inlay Hints, Opt-in Meow Mode with 1-9 Step Hints, Fuzzy Command Palette, Go to Symbol, Regex/Glob/Project Replace, Soft Word Wrap, Inline Git Blame, Clickable LSP Pill &amp; Git Stash" width="900" />
 </div>
 
 ---

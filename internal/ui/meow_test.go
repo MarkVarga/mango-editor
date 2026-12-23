@@ -140,3 +140,23 @@ func TestMeowBeaconMulticursorBatchEdit(t *testing.T) {
 		t.Fatal("expected extra cursors cleared after Esc in NORMAL")
 	}
 }
+
+func TestMeowNormalBlocksNonOperatorMutatingKeys(t *testing.T) {
+	src := "hello world\n"
+	m, dir := newTestModel(t, map[string]string{"a.txt": src})
+	m = openFile(t, m, dir, "a.txt")
+	m.toggleMeowMode()
+	m.cur = buffer.Pos{Line: 0, Col: 6}
+
+	for _, k := range []string{"ctrl+h", "ctrl+backspace", "delete", "ctrl+delete", "enter", "ctrl+j", "tab", "shift+tab"} {
+		m = press(t, m, k)
+		if m.buf.Text() != src {
+			t.Fatalf("key %q mutated buffer in Meow NORMAL mode: %q", k, m.buf.Text())
+		}
+	}
+	// Backspace moves left without deleting in NORMAL mode.
+	m = press(t, m, "backspace")
+	if m.buf.Text() != src || m.cur.Col != 5 {
+		t.Fatalf("backspace in NORMAL: text=%q cur=%+v", m.buf.Text(), m.cur)
+	}
+}
