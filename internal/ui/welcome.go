@@ -239,24 +239,21 @@ func (m *Model) activateWelcomeItem(it welcomeItem) {
 	}
 }
 
-// renderWelcome draws the Welcome Screen dashboard with a compact TrueColor
-// Unicode half-block Mango logo in the upper third and the Recent Projects /
-// Files / Quick Start card centered in the middle.
+// renderWelcome draws the Welcome Screen dashboard with a crisp typographic
+// MANGO wordmark in the upper area and the Recent Projects / Files / Quick
+// Start card centered below.
 func (m Model) renderWelcome() string {
 	w := m.welcome
 	width := max(1, m.width)
 	height := max(1, m.height)
 
 	cardW := min(72, max(20, width-4))
-
-	var rows []string
 	ver := w.version
 	if ver == "" {
 		ver = "dev"
 	}
-	rows = append(rows, ansi.Truncate(welcomeTitleStyle.Render("Mango Editor")+" "+welcomeSubStyle.Render("(mg "+ver+")"), cardW, "…"))
-	rows = append(rows, ansi.Truncate(welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"), cardW, "…"))
-	rows = append(rows, "")
+
+	var rows []string
 
 	renderSection := func(heading string, kind welcomeItemKind) {
 		hasAny := false
@@ -321,17 +318,30 @@ func (m Model) renderWelcome() string {
 		wkKeyStyle.Render("q") + " quit"
 	rows = append(rows, ansi.Truncate(hints, cardW, ""))
 
-	// Compact logo in the upper 1/3 when there is enough vertical space above
-	// the dashboard card.
-	var logoLines []string
-	var logoW int
-	if m.cfg.ShowWelcomeLogo && width >= 30 && height >= 22 {
-		availAbove := height - len(rows) - 2
-		maxLogoRows := min(14, max(6, min(height/3, availAbove)))
-		maxLogoCols := min(32, max(16, width-4))
-		if availAbove >= 6 {
-			logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
+	// Build the header block: crisp typographic MANGO banner when space allows,
+	// or a compact styled title on narrow/short terminals.
+	var header []string
+	showBanner := m.cfg.ShowWelcomeLogo && width >= mangoBannerWidth+4 && height >= len(rows)+11
+	if showBanner {
+		bannerLines, bannerW := renderWelcomeBanner()
+		for _, bl := range bannerLines {
+			padL := max(0, (cardW-bannerW)/2)
+			header = append(header, editorBgStyle.Render(strings.Repeat(" ", padL))+bl)
 		}
+		tagline := welcomeTitleStyle.Render("E D I T O R") + welcomeSubStyle.Render("   ·   mg "+ver)
+		tagPad := max(0, (cardW-ansi.StringWidth(tagline))/2)
+		header = append(header, editorBgStyle.Render(strings.Repeat(" ", tagPad))+tagline)
+
+		ruleW := min(cardW, mangoBannerWidth)
+		rulePad := max(0, (cardW-ruleW)/2)
+		header = append(header, editorBgStyle.Render(strings.Repeat(" ", rulePad))+welcomeSubStyle.Render(strings.Repeat("─", ruleW)))
+
+		sub := ansi.Truncate(welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"), cardW, "…")
+		subPad := max(0, (cardW-ansi.StringWidth(sub))/2)
+		header = append(header, editorBgStyle.Render(strings.Repeat(" ", subPad))+sub)
+	} else {
+		header = append(header, ansi.Truncate(welcomeTitleStyle.Render("Mango Editor")+" "+welcomeSubStyle.Render("(mg "+ver+")"), cardW, "…"))
+		header = append(header, ansi.Truncate(welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"), cardW, "…"))
 	}
 
 	// Render full-bleed background canvas.
@@ -344,22 +354,19 @@ func (m Model) renderWelcome() string {
 	cardLeft := max(0, (width-cardW)/2)
 	cardPad := editorBgStyle.Render(strings.Repeat(" ", cardLeft))
 
-	if len(logoLines) > 0 {
-		upperH := max(len(logoLines)+1, height/3)
-		logoStart := max(0, (upperH-len(logoLines))/2)
-		cardStart := max(logoStart+len(logoLines)+1, (height-len(rows))/2)
+	if showBanner {
+		upperH := max(len(header)+1, height/3)
+		headerStart := max(0, (upperH-len(header))/2)
+		cardStart := max(headerStart+len(header)+2, (height-len(rows))/2)
 		if cardStart+len(rows) > height {
-			// Tighter vertical screen: pack logo + 1 blank row + card centered together.
-			totalH := len(logoLines) + 1 + len(rows)
-			logoStart = max(0, (height-totalH)/2)
-			cardStart = logoStart + len(logoLines) + 1
+			totalH := len(header) + 1 + len(rows)
+			headerStart = max(0, (height-totalH)/2)
+			cardStart = headerStart + len(header) + 1
 		}
-		logoLeft := max(0, (width-logoW)/2)
-		logoPad := editorBgStyle.Render(strings.Repeat(" ", logoLeft))
-		for i, l := range logoLines {
-			y := logoStart + i
+		for i, h := range header {
+			y := headerStart + i
 			if y >= 0 && y < height {
-				screen[y] = padRightBg(logoPad+l, width, editorBgStyle)
+				screen[y] = padRightBg(cardPad+padRightBg(h, cardW, editorBgStyle), width, editorBgStyle)
 			}
 		}
 		for i, r := range rows {
@@ -369,9 +376,11 @@ func (m Model) renderWelcome() string {
 			}
 		}
 	} else {
-		cardStart := max(0, (height-len(rows))/2)
-		for i, r := range rows {
-			y := cardStart + i
+		all := append(append([]string(nil), header...), "")
+		all = append(all, rows...)
+		start := max(0, (height-len(all))/2)
+		for i, r := range all {
+			y := start + i
 			if y >= 0 && y < height {
 				screen[y] = padRightBg(cardPad+padRightBg(r, cardW, editorBgStyle), width, editorBgStyle)
 			}

@@ -48,7 +48,7 @@ func setupWelcomeTest(t *testing.T) (Model, string, string, string) {
 func TestWelcomeScreenRendersRecentsAndOpensProjectViaHotkey(t *testing.T) {
 	m, proj, _, _ := setupWelcomeTest(t)
 	v := viewText(m)
-	if !strings.Contains(v, "Mango Editor") || !strings.Contains(v, "v0.3.0") {
+	if (!strings.Contains(v, "Mango Editor") && !strings.Contains(v, "E D I T O R")) || !strings.Contains(v, "v0.3.0") {
 		t.Fatalf("missing header/version:\n%s", v)
 	}
 	if !strings.Contains(v, "Recent Projects") || !strings.Contains(v, "my-app") {
@@ -108,12 +108,12 @@ func TestOpenFileAtLine(t *testing.T) {
 	}
 }
 
-func TestWelcomeScreenHalfBlockLogoAndThemeToggle(t *testing.T) {
+func TestWelcomeScreenBannerAndThemeToggle(t *testing.T) {
 	m, _, _, _ := setupWelcomeTest(t)
-	raw := m.View().Content
-	// Half-block logo should render with Unicode half blocks and TrueColor escapes.
-	if !strings.Contains(raw, "▀") || !strings.Contains(raw, "\x1b[38;2;") {
-		t.Fatalf("expected TrueColor Unicode half-block logo on welcome screen")
+	v := viewText(m)
+	// Typographic MANGO banner should render with crisp Unicode block/bevel art.
+	if !strings.Contains(v, "███╗") || !strings.Contains(v, "E D I T O R") {
+		t.Fatalf("expected typographic MANGO banner on welcome screen:\n%s", v)
 	}
 
 	// Pressing 't' opens the Theme Selector directly on the Welcome Screen.
