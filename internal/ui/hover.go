@@ -91,7 +91,7 @@ func (h *hoverBox) layout(editorW, room int, fileExt string) (content []string, 
 // lines renders the box: borders, the visible content rows and, when not
 // everything fits, a footer in the bottom border. Nil when there is no room
 // for even one content row.
-func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
+func (h *hoverBox) lines(editorW, room int, fileExt string, meow bool) []string {
 	if room < 3 {
 		return nil
 	}
@@ -108,11 +108,15 @@ func (h *hoverBox) lines(editorW, room int, fileExt string) []string {
 	for _, l := range content {
 		inner = max(inner, ansi.StringWidth(l))
 	}
-	expandHint := "e expand"
+	expandKey := "e"
+	if meow && h.focused {
+		expandKey = "E"
+	}
+	expandHint := expandKey + " expand"
 	if h.expanding {
 		expandHint = "expanding…"
 	} else if h.expanded {
-		expandHint = "e collapse"
+		expandHint = expandKey + " collapse"
 	}
 	footer := ""
 	switch {
@@ -218,7 +222,7 @@ func (m Model) overlayHover(lines []string, w int) []string {
 	}
 	row := bar + m.cur.Line - m.top
 	col := m.gutterWidth() + visualCol(m.buf.Line(m.cur.Line), m.cur.Col) - m.lft
-	box := m.hover.lines(w, m.hoverRoom(), m.hoverExt())
+	box := m.hover.lines(w, m.hoverRoom(), m.hoverExt(), m.meowEnabled())
 	return overlayBox(lines, box, w, bar, row, col)
 }
 
@@ -251,8 +255,14 @@ func (m *Model) focusedHoverKey(stroke, text string) tea.Cmd {
 	if stroke == "enter" {
 		return nil
 	}
-	// 'e' toggles expand/collapse of hover type details.
-	if stroke == "e" || text == "e" {
+	// Toggle expand/collapse of hover type details: 'e' in normal mode, or
+	// 'E' (Shift+E) when Meow mode is active so lowercase 'e' stays free for
+	// Meow word/symbol navigation inside the focused popup.
+	isExpand := stroke == "e" || text == "e"
+	if m.meowEnabled() {
+		isExpand = stroke == "E" || stroke == "shift+e" || text == "E"
+	}
+	if isExpand {
 		if m.hover.expanded {
 			m.collapseHover()
 			return nil

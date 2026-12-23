@@ -347,7 +347,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		}
 		keepVisible()
 		return true, ""
-	case "w":
+	case "w", "e":
 		popupWordNext()
 		keepVisible()
 		return true, ""

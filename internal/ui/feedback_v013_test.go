@@ -221,12 +221,12 @@ func TestProjectSearchGlobSuggestionCycling(t *testing.T) {
 	if m.search.globSuggIdx != 0 {
 		t.Fatalf("after ctrl+p: globSuggIdx = %d, want 0", m.search.globSuggIdx)
 	}
-	m = press(t, m, "ctrl+n", "right")
-	if got := string(m.search.glob); got != m.search.globPool[0] && got != "file_b.go" {
-		t.Fatalf("after ctrl+n + right: glob = %q, want file_b.go", got)
+	m = press(t, m, "ctrl+n", "enter")
+	if m.search == nil {
+		t.Fatal("Enter on glob suggestion should accept it without closing project search")
 	}
 	if got := string(m.search.glob); got != "file_b.go" {
-		t.Fatalf("glob = %q, want file_b.go", got)
+		t.Fatalf("after ctrl+n + enter: glob = %q, want file_b.go", got)
 	}
 }
 
@@ -267,8 +267,11 @@ func TestMeowFocusedHoverNavigationAndCtrlNP(t *testing.T) {
 	if m.hover == nil || !m.hover.focused {
 		t.Fatalf("expected Space i in Meow mode to focus hover, got %+v", m.hover)
 	}
+	if !strings.Contains(viewText(m), "E expand") {
+		t.Fatalf("expected 'E expand' hint in Meow focused hover footer:\n%s", viewText(m))
+	}
 
-	// Navigate inside focused hover with w, b, ctrl+n, ctrl+p, x — buffer cursor must NOT move!
+	// Navigate inside focused hover with w, e, b, ctrl+n, ctrl+p, x — buffer cursor must NOT move!
 	origBufCur := m.cur
 	m = pressNoRun(m, "w")
 	if m.hover == nil || !m.hover.focused {
@@ -276,6 +279,15 @@ func TestMeowFocusedHoverNavigationAndCtrlNP(t *testing.T) {
 	}
 	if !m.hover.sel.selecting || m.hover.sel.cur.Col == 0 {
 		t.Fatalf("expected w to select first word inside hover: %+v", m.hover.sel)
+	}
+	firstWordEnd := m.hover.sel.cur
+	// In Meow focused hover, lowercase 'e' navigates to the next word (not colliding with expand, which uses 'E').
+	m = pressNoRun(m, "e")
+	if m.hover == nil || !m.hover.focused || m.hover.expanded || m.hover.expanding {
+		t.Fatalf("lowercase 'e' in Meow focused hover should navigate words, not expand: %+v", m.hover)
+	}
+	if m.hover.sel.cur == firstWordEnd {
+		t.Fatalf("expected 'e' in Meow focused hover to advance cursor past %+v", firstWordEnd)
 	}
 	if m.cur != origBufCur {
 		t.Fatalf("buffer cursor moved while hover was focused: got %+v, want %+v", m.cur, origBufCur)
