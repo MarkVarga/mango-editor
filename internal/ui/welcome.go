@@ -325,12 +325,11 @@ func (m Model) renderWelcome() string {
 	// the dashboard card.
 	var logoLines []string
 	var logoW int
-	if m.cfg.ShowWelcomeLogo && width >= 28 && height >= 20 {
-		maxLogoRows := min(9, max(6, height/3-1))
-		maxLogoCols := min(20, max(12, width-4))
-		// Only show the logo if logo + 1 gap + card fit cleanly (or at least
-		// logo + header/first section fit).
-		if height >= len(rows)+7 {
+	if m.cfg.ShowWelcomeLogo && width >= 30 && height >= 22 {
+		availAbove := height - len(rows) - 2
+		maxLogoRows := min(14, max(6, min(height/3, availAbove)))
+		maxLogoCols := min(32, max(16, width-4))
+		if availAbove >= 6 {
 			logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
 		}
 	}

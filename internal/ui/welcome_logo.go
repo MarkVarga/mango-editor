@@ -89,7 +89,7 @@ func sampleBox(src *image.NRGBA, x0, y0, x1, y1 int, bgR, bgG, bgB uint8) (r, g,
 }
 
 func quantizeChannel(v uint8) uint8 {
-	q := ((int(v) + 8) / 16) * 16
+	q := ((int(v) + 2) / 4) * 4
 	if q > 255 {
 		return 255
 	}
