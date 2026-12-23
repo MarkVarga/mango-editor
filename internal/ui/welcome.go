@@ -60,6 +60,7 @@ func NewWelcomeModel(cwd, version string) (Model, error) {
 
 	m := Model{
 		cfg:           cfg,
+		meowNormal:    cfg.ModalMode == "meow",
 		recordState:   true,
 		arkaw:         arkaw.New(arkaw.ParseMode(cfg.ArkawMode)),
 		clip:          systemClipboard{},
@@ -157,6 +158,10 @@ func (m *Model) enterWorkspace(root, filePath string, line int) error {
 	m.gitStatus = git.RepoStatus{}
 	m.gitDirty = true
 	m.status = ""
+	m.meowNormal = m.cfg.ModalMode == "meow"
+	m.meowPending = ""
+	m.meowSelKind = ""
+	m.meowHints = nil
 	if m.recordState {
 		_ = config.RecordProject(m.root)
 	}

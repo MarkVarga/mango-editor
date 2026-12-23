@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/config"
 )
 
 func TestMeowToggleAndBadges(t *testing.T) {
@@ -158,5 +161,47 @@ func TestMeowNormalBlocksNonOperatorMutatingKeys(t *testing.T) {
 	m = press(t, m, "backspace")
 	if m.buf.Text() != src || m.cur.Col != 5 {
 		t.Fatalf("backspace in NORMAL: text=%q cur=%+v", m.buf.Text(), m.cur)
+	}
+}
+
+func TestMeowWelcomeAndSwitchProjectStartInNormal(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("MANGO_CONFIG_DIR", cfgDir)
+
+	cfg := config.Default()
+	cfg.ModalMode = "meow"
+	if err := config.SaveTo(cfgDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	proj := t.TempDir()
+	f := filepath.Join(proj, "hello.txt")
+	if err := os.WriteFile(f, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RecordProjectIn(cfgDir, proj); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveSessionIn(cfgDir, proj, config.ProjectSession{
+		Tabs:   []config.SessionTab{{Path: f, Line: 0, Col: 0}},
+		Active: 0,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	wm, err := NewWelcomeModel(proj, "v0.13.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Open recent project 1 (restores session from isolated cfgDir) -> must start in Meow NORMAL mode!
+	m := press(t, wm, "1")
+	if m.welcome != nil || m.buf == nil {
+		t.Fatalf("expected project session opened from welcome screen")
+	}
+	if !m.meowEnabled() || !m.meowNormal {
+		t.Fatalf("expected Meow NORMAL mode on project open from welcome screen: enabled=%v normal=%v", m.meowEnabled(), m.meowNormal)
+	}
+	if !strings.Contains(viewText(m), "NORMAL") {
+		t.Fatalf("expected NORMAL badge in status bar:\n%s", viewText(m))
 	}
 }

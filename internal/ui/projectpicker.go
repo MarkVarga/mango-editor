@@ -198,6 +198,10 @@ func (m *Model) switchProject(targetDir string) tea.Cmd {
 	m.quitArmed = false
 	m.closeArmed = false
 	m.overwriteArmed = false
+	m.meowNormal = m.cfg.ModalMode == "meow"
+	m.meowPending = ""
+	m.meowSelKind = ""
+	m.meowHints = nil
 
 	m.root = tree.Root.Path
 	m.tree = tree
