@@ -131,3 +131,24 @@ func TestWelcomeScreenHalfBlockLogoAndThemeToggle(t *testing.T) {
 	// Restore default theme for subsequent tests.
 	m = press(t, m, "t", "up", "enter")
 }
+
+func TestWelcomeRowAlignment(t *testing.T) {
+	for _, sz := range [][2]int{{80, 24}, {90, 26}, {100, 30}, {120, 36}, {160, 40}} {
+		m, _, _, _ := setupWelcomeTest(t)
+		m = update(t, m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		raw := m.View().Content
+		lines := strings.Split(raw, "\n")
+		plainLines := strings.Split(viewText(m), "\n")
+		if len(lines) != sz[1] {
+			t.Errorf("%dx%d: got %d lines, want %d", sz[0], sz[1], len(lines), sz[1])
+		}
+		for i, plain := range plainLines {
+			if strings.Contains(plain, "[38;") || strings.Contains(plain, "[48;") || strings.Contains(plain, "[0m") || strings.Contains(plain, "[m") {
+				t.Errorf("%dx%d row %d leaked raw ANSI text: %q", sz[0], sz[1], i, plain)
+			}
+			if w := len([]rune(plain)); w != sz[0] {
+				t.Errorf("%dx%d row %d rune-width=%d want %d: %q", sz[0], sz[1], i, w, sz[0], plain)
+			}
+		}
+	}
+}

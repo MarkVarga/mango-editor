@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
@@ -258,8 +259,10 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 func padRightBg(s string, w int, bg lipgloss.Style) string {
 	n := lipgloss.Width(s)
 	if n > w {
-		s = truncate(s, w)
-	} else if n < w {
+		s = ansi.Truncate(s, w, "")
+		n = lipgloss.Width(s)
+	}
+	if n < w {
 		s += strings.Repeat(" ", w-n)
 	}
 	open, closeSeq, ok := strings.Cut(bg.Render("x"), "x")

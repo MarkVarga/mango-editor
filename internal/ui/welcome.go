@@ -253,7 +253,7 @@ func (m Model) renderWelcome() string {
 	sideBySide := m.cfg.ShowWelcomeLogo && width >= 76 && height >= 16
 	stacked := m.cfg.ShowWelcomeLogo && !sideBySide && height >= 28 && width >= 34
 	if sideBySide {
-		maxLogoCols := min(68, max(28, width-42))
+		maxLogoCols := min(56, max(24, width-56))
 		maxLogoRows := min(34, max(14, height-3))
 		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
 		if len(logoLines) == 0 {
@@ -278,8 +278,8 @@ func (m Model) renderWelcome() string {
 	if ver == "" {
 		ver = "dev"
 	}
-	rows = append(rows, welcomeTitleStyle.Render("Mango Editor")+" "+welcomeSubStyle.Render("(mg "+ver+")"))
-	rows = append(rows, welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"))
+	rows = append(rows, ansi.Truncate(welcomeTitleStyle.Render("Mango Editor")+" "+welcomeSubStyle.Render("(mg "+ver+")"), cardW, "…"))
+	rows = append(rows, ansi.Truncate(welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"), cardW, "…"))
 	rows = append(rows, "")
 
 	renderSection := func(heading string, kind welcomeItemKind) {

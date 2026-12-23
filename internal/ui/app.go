@@ -959,9 +959,13 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 func padRight(s string, w int) string {
 	n := lipgloss.Width(s)
 	if n > w {
-		return truncate(s, w)
+		s = ansi.Truncate(s, w, "")
+		n = lipgloss.Width(s)
 	}
-	return s + strings.Repeat(" ", w-n)
+	if n < w {
+		return s + strings.Repeat(" ", w-n)
+	}
+	return s
 }
 
 func truncate(s string, w int) string {
