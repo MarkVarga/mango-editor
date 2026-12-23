@@ -86,7 +86,7 @@
 
 ---
 
-## `v0.13.0` — Multicursor, Command Palette, Symbols, Regex/Project Replace, Word Wrap, Inlay Hints, `.editorconfig`, Git Blame/Stash & Opt-in Meow Mode
+## `v0.13.0` — Multicursor, Command Palette, Symbols, Regex/Project Replace, Word Wrap, Inlay Hints, `.editorconfig`, Git Blame/Stash & Opt-in Meow Mode *(released)*
 - [x] **Multicursor Editing (`Ctrl+D` / `Ctrl+Alt+↑↓` / `Alt+Click`)**: add next occurrence, select all occurrences (Command Palette / Meow `m`), add cursors vertically, `Alt+Click` cursor toggle, simultaneous reverse-order editing inside a single atomic undo group, N-to-N copy/paste, and status-bar cursor count.
 - [x] **Fuzzy Command Palette (`Ctrl+K Space`) & Go to Symbol (`Ctrl+K o` / `Ctrl+K l o`)**: search and invoke any editor, LSP, or view command dynamically; jump to file outline symbols (`textDocument/documentSymbol` with structural regex fallback) and workspace symbols (`workspace/symbol`).
 - [x] **Regex, Whole-Word, File-Glob Filter & Project-Wide Search & Replace**: `Alt+R` regex toggle (with inline error feedback) and `Alt+W` whole-word toggle in both in-file Find (`Ctrl+K f`/`h`) and Project Search (`Ctrl+K /`), comma-separated file-glob filters with `!` negation (`*.go, !*_test.go`), and project-wide Replace All (`Ctrl+H` → `Ctrl+R`/`Alt+Enter`) across open buffers (atomic undo) and disk files.
