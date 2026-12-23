@@ -256,6 +256,32 @@ func TestMeowFindCharMultiLineAndStepHints(t *testing.T) {
 	if m.cur != (buffer.Pos{Line: 2, Col: 7}) {
 		t.Fatalf("after f+( then 2: cur = %+v, want {2 7}", m.cur)
 	}
+
+	// Backward find via F (Shift+F) and via Meow's negative prefix '- f' / '- t':
+	// Start at end of line 2 ("gamma (three)"), press F + '(' -> hits '(' on line 2 (col 6),
+	// with backward hints 1 (line 1 col 5) and 2 (line 0 col 6).
+	m.cur = buffer.Pos{Line: 2, Col: len(m.buf.Line(2))}
+	m.clearSelection()
+	m = press(t, m, "F", "(")
+	if m.cur != (buffer.Pos{Line: 2, Col: 6}) {
+		t.Fatalf("after F+(: cur = %+v, want {2 6}", m.cur)
+	}
+	if len(m.meowHints) < 2 {
+		t.Fatalf("expected backward hints for F+(, got %+v", m.meowHints)
+	}
+	// Press '2' -> extends backward all the way to '(' on line 0 (col 6)!
+	m = press(t, m, "2")
+	if m.cur != (buffer.Pos{Line: 0, Col: 6}) {
+		t.Fatalf("after F+( then 2: cur = %+v, want {0 6}", m.cur)
+	}
+
+	// Negative prefix '- t' stops right after '(' (till backward).
+	m.cur = buffer.Pos{Line: 1, Col: len(m.buf.Line(1))}
+	m.clearSelection()
+	m = press(t, m, "-", "t", "(")
+	if m.cur != (buffer.Pos{Line: 1, Col: 6}) {
+		t.Fatalf("after - t (: cur = %+v, want {1 6}", m.cur)
+	}
 }
 
 func TestMeowFocusedHoverNavigationAndCtrlNP(t *testing.T) {

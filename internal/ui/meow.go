@@ -89,12 +89,35 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		return false, nil, false
 	}
 
-	// NORMAL / BEACON mode: handle pending two-key sequences first (f/t/,/.).
+	// NORMAL / BEACON mode: handle pending two-key sequences first (-/f/t/F/T/,/.).
 	if m.meowPending != "" {
 		pend := m.meowPending
 		m.meowPending = ""
 		m.status = ""
 		if stroke == "esc" {
+			return false, nil, true
+		}
+		if pend == "-" {
+			k := stroke
+			if len(text) == 1 && (stroke == text || stroke == "shift+"+string(unicode.ToLower(rune(text[0])))) {
+				k = text
+			}
+			switch k {
+			case "f":
+				m.meowPending = "F"
+				m.status = "find char back: …"
+			case "t":
+				m.meowPending = "T"
+				m.status = "till char back: …"
+			case "w", "e":
+				m.meowBackWord()
+				m.refreshMeowHints()
+				m.scrollToCursor()
+			case "b":
+				m.meowNextWord(false)
+				m.refreshMeowHints()
+				m.scrollToCursor()
+			}
 			return false, nil, true
 		}
 		ch := rune(0)
@@ -109,6 +132,10 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 				m.meowFindChar(ch, false)
 			case "t":
 				m.meowFindChar(ch, true)
+			case "F":
+				m.meowFindCharBack(ch, false)
+			case "T":
+				m.meowFindCharBack(ch, true)
 			case ",":
 				m.meowHints = nil
 				m.meowSelectThing(ch, true)
@@ -262,14 +289,20 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		m.refreshMeowHints()
 		m.scrollToCursor()
 		return false, nil, true
-	case "f", "t", ",", ".":
+	case "-", "f", "t", "F", "T", ",", ".":
 		m.meowHints = nil
 		m.meowPending = key
 		switch key {
+		case "-":
+			m.status = "reverse (-): f / t / w / b"
 		case "f":
 			m.status = "find char: …"
 		case "t":
 			m.status = "till char: …"
+		case "F":
+			m.status = "find char back: …"
+		case "T":
+			m.status = "till char back: …"
 		case ",":
 			m.status = "inner thing: () [] {} \"\" '' w l d"
 		case ".":
@@ -709,6 +742,35 @@ func (m *Model) meowFindChar(target rune, till bool) {
 	m.meowHints = nil
 }
 
+func (m *Model) meowFindCharBack(target rune, till bool) {
+	b := m.buf
+	minLine := max(0, m.top-5)
+	for ln := m.cur.Line; ln >= minLine; ln-- {
+		line := b.Line(ln)
+		end := len(line) - 1
+		if ln == m.cur.Line {
+			end = min(m.cur.Col-1, len(line)-1)
+		}
+		for i := end; i >= 0; i-- {
+			if line[i] == target {
+				m.anchor = m.cur
+				targetCol := i
+				if till {
+					targetCol = i + 1
+				}
+				m.cur = buffer.Pos{Line: ln, Col: targetCol}
+				m.selecting = m.cur != m.anchor
+				m.meowSelKind = "find-back"
+				m.meowFindRune = target
+				m.meowFindTill = till
+				m.refreshMeowHints()
+				return
+			}
+		}
+	}
+	m.meowHints = nil
+}
+
 // refreshMeowHints computes up to 9 inline numeric step indicators (1..9)
 // matching the active Meow selection motion (word, word-back, line, or find).
 func (m *Model) refreshMeowHints() {
@@ -831,6 +893,34 @@ func (m *Model) refreshMeowHints() {
 						col:    i + 1,
 						digit:  rune('1' + step),
 						target: buffer.Pos{Line: ln, Col: endCol},
+					})
+					step++
+				}
+			}
+		}
+	case "find-back":
+		minLine := max(0, m.top-5)
+		step := 0
+		for ln := m.cur.Line; ln >= minLine && step < 9; ln-- {
+			line := b.Line(ln)
+			searchEnd := len(line) - 1
+			if ln == m.cur.Line {
+				searchEnd = min(m.cur.Col-1, len(line)-1)
+				if m.meowFindTill {
+					searchEnd = min(m.cur.Col-2, len(line)-1)
+				}
+			}
+			for i := searchEnd; i >= 0 && step < 9; i-- {
+				if line[i] == m.meowFindRune {
+					targetCol := i
+					if m.meowFindTill {
+						targetCol = i + 1
+					}
+					m.meowHints = append(m.meowHints, meowStepHint{
+						line:   ln,
+						col:    i,
+						digit:  rune('1' + step),
+						target: buffer.Pos{Line: ln, Col: targetCol},
 					})
 					step++
 				}

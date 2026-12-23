@@ -813,7 +813,7 @@ func helpModalLines() []string {
 		{"i / a / o / O / c", "Insert / Append / Open line / Change"},
 		{"h j k l / H J K L", "Move / Extend selection"},
 		{"w / b / e / x", "Select word / back / extend / line"},
-		{"f / t <ch> / ; / g", "Find / Till char / Flip / Cancel sel"},
+		{"f/t / F/T / -f/-t", "Find/Till char forward / backward"},
 		{", / . <obj>", "Inner / Bounds of () [] {} \"\" '' w l d"},
 		{"d / y / p / u / U", "Delete / Copy / Paste / Undo / Redo"},
 		{"m / v / Esc", "Beacon (all occurrences) / SmartSel / Normal"},
