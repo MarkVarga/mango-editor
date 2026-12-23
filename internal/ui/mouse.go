@@ -24,6 +24,22 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	// Status bar click (bottom row): hit-test clickable LSP status pill.
+	if msg.Y == m.height-1 {
+		if msg.Button == tea.MouseLeft {
+			if sx, ex, ok := m.lspStatusPillBounds(); ok && msg.X >= sx && msg.X < ex {
+				m.lspPopOpen = !m.lspPopOpen
+				return m, nil
+			}
+		}
+		m.lspPopOpen = false
+		return m, nil
+	}
+	if m.lspPopOpen {
+		m.lspPopOpen = false
+		return m, nil
+	}
+
 	wsH := m.workspaceBarHeight()
 	if wsH > 0 && msg.Y == 0 {
 		if msg.Button == tea.MouseLeft {
@@ -44,7 +60,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	case wsAgents:
 		return m, m.handleAgentMouseClick(msg.X, bodyY, msg.Button)
 	default:
-		return m.handleEditorMouseClick(msg.X, bodyY, msg.Button)
+		return m.handleEditorMouseClick(msg.X, bodyY, msg.Button, msg.Mod)
 	}
 }
 
@@ -150,13 +166,14 @@ func (m *Model) handleWorkspaceBarClick(x int) tea.Cmd {
 	return nil
 }
 
-func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton) (tea.Model, tea.Cmd) {
+func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton, mod tea.KeyMod) (tea.Model, tea.Cmd) {
 	// Ignore clicks while a blocking modal is open.
 	if m.treeOp != nil || m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil || m.lintPick != nil || m.projectPick != nil || m.diagList != nil ||
 		m.search != nil || m.quick != nil || m.rename != nil || m.themePick != nil {
 		return m, nil
 	}
 	m.chordArmed = false
+	m.meowHints = nil
 	m.hover = nil
 	m.hunkPop = nil
 	m.comp = nil
@@ -260,6 +277,11 @@ func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton) (tea.Mo
 		absX += m.treeWidth() + 1
 	}
 	if pos, ok := m.editorPosAt(absX, bodyY); ok {
+		if mod.Contains(tea.ModAlt) {
+			m.toggleCursorAt(pos)
+			return m, nil
+		}
+		m.clearExtraCursors()
 		m.cur = pos
 		m.anchor = pos
 		m.selecting = false
@@ -331,6 +353,39 @@ func (m Model) editorPosAt(x, bodyY int) (buffer.Pos, bool) {
 	if ey < 0 {
 		ey = 0
 	}
+	textX := ex - m.gutterWidth()
+	if textX < 0 {
+		textX = 0
+	}
+	if m.cfg.WordWrap {
+		tw := m.textWidth()
+		row := 0
+		lineIdx := m.buf.LineCount() - 1
+		var hitChunks [][]cell
+		chunkIdx := 0
+		found := false
+		for ln := m.top; ln < m.buf.LineCount(); ln++ {
+			chunks := wrapCellChunks(m.lineWrappedCells(ln), tw)
+			if ey < row+len(chunks) {
+				lineIdx = ln
+				hitChunks = chunks
+				chunkIdx = ey - row
+				found = true
+				break
+			}
+			row += len(chunks)
+		}
+		line := m.buf.Line(lineIdx)
+		var targetVis int
+		if found {
+			targetVis = realVisualColAtChunkOffset(hitChunks, chunkIdx, textX)
+		} else {
+			targetVis = visualCol(line, len(line))
+		}
+		col := runeColAtVisual(line, targetVis)
+		m.hasDesiredCol = false
+		return buffer.Pos{Line: lineIdx, Col: col}, true
+	}
 	lineIdx := m.top + ey
 	if lineIdx < 0 {
 		lineIdx = 0
@@ -339,12 +394,22 @@ func (m Model) editorPosAt(x, bodyY int) (buffer.Pos, bool) {
 		lineIdx = m.buf.LineCount() - 1
 	}
 
-	textX := ex - m.gutterWidth()
-	if textX < 0 {
-		textX = 0
-	}
 	targetVis := m.lft + textX
 	line := m.buf.Line(lineIdx)
+	if m.cfg.InlayHints && m.tab != nil && len(m.tab.inlayHints[lineIdx]) > 0 {
+		cells := m.lineWrappedCells(lineIdx)
+		realVis := 0
+		limit := min(targetVis, len(cells))
+		for i := 0; i < limit; i++ {
+			if !cells[i].virtual {
+				realVis++
+			}
+		}
+		if targetVis > len(cells) {
+			realVis += targetVis - len(cells)
+		}
+		targetVis = realVis
+	}
 	col := runeColAtVisual(line, targetVis)
 	m.hasDesiredCol = false
 	return buffer.Pos{Line: lineIdx, Col: col}, true

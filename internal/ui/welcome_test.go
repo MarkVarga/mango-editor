@@ -48,7 +48,7 @@ func setupWelcomeTest(t *testing.T) (Model, string, string, string) {
 func TestWelcomeScreenRendersRecentsAndOpensProjectViaHotkey(t *testing.T) {
 	m, proj, _, _ := setupWelcomeTest(t)
 	v := viewText(m)
-	if !strings.Contains(v, "Mango Editor") || !strings.Contains(v, "v0.3.0") {
+	if (!strings.Contains(v, "Mango Editor") && !strings.Contains(v, "E D I T O R")) || !strings.Contains(v, "v0.3.0") {
 		t.Fatalf("missing header/version:\n%s", v)
 	}
 	if !strings.Contains(v, "Recent Projects") || !strings.Contains(v, "my-app") {
@@ -108,12 +108,12 @@ func TestOpenFileAtLine(t *testing.T) {
 	}
 }
 
-func TestWelcomeScreenHalfBlockLogoAndThemeToggle(t *testing.T) {
+func TestWelcomeScreenBannerAndThemeToggle(t *testing.T) {
 	m, _, _, _ := setupWelcomeTest(t)
-	raw := m.View().Content
-	// Half-block logo should render with Unicode half blocks and TrueColor escapes.
-	if !strings.Contains(raw, "▀") || !strings.Contains(raw, "\x1b[38;2;") {
-		t.Fatalf("expected TrueColor Unicode half-block logo on welcome screen")
+	v := viewText(m)
+	// Typographic MANGO banner should render with crisp Unicode block/bevel art.
+	if !strings.Contains(v, "███╗") || !strings.Contains(v, "E D I T O R") {
+		t.Fatalf("expected typographic MANGO banner on welcome screen:\n%s", v)
 	}
 
 	// Pressing 't' opens the Theme Selector directly on the Welcome Screen.
@@ -130,4 +130,25 @@ func TestWelcomeScreenHalfBlockLogoAndThemeToggle(t *testing.T) {
 	}
 	// Restore default theme for subsequent tests.
 	m = press(t, m, "t", "up", "enter")
+}
+
+func TestWelcomeRowAlignment(t *testing.T) {
+	for _, sz := range [][2]int{{80, 24}, {90, 26}, {100, 30}, {120, 36}, {160, 40}} {
+		m, _, _, _ := setupWelcomeTest(t)
+		m = update(t, m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		raw := m.View().Content
+		lines := strings.Split(raw, "\n")
+		plainLines := strings.Split(viewText(m), "\n")
+		if len(lines) != sz[1] {
+			t.Errorf("%dx%d: got %d lines, want %d", sz[0], sz[1], len(lines), sz[1])
+		}
+		for i, plain := range plainLines {
+			if strings.Contains(plain, "[38;") || strings.Contains(plain, "[48;") || strings.Contains(plain, "[0m") || strings.Contains(plain, "[m") {
+				t.Errorf("%dx%d row %d leaked raw ANSI text: %q", sz[0], sz[1], i, plain)
+			}
+			if w := len([]rune(plain)); w != sz[0] {
+				t.Errorf("%dx%d row %d rune-width=%d want %d: %q", sz[0], sz[1], i, w, sz[0], plain)
+			}
+		}
+	}
 }

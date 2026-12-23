@@ -32,37 +32,62 @@ func (m Model) renderStatus() string {
 		badge = statusBadgeStyle.Render(" mg ")
 		badgeW = 4
 	}
+	meowPart := ""
+	if mb := m.meowStatusBadge(); mb != "" && m.width >= 32 {
+		meowPart = mb
+		badgeW += lipgloss.Width(mb)
+	}
 	branchPart := ""
-	if b := m.gitBranchLabel(); b != "" && m.width >= 36 {
+	if b := m.gitBranchLabel(); b != "" && m.width >= 40 {
 		bw := lipgloss.Width(b)
-		if bw <= max(0, m.width-badgeW-16) {
+		if bw <= max(0, m.width-badgeW-24) {
 			branchPart = statusGitStyle.Render(b)
 			badgeW += bw
 		}
 	}
-	left := " " + m.relPath(m.root)
-	if m.buf != nil {
-		left = " " + m.relPath(m.buf.Path)
-		if m.buf.Dirty {
-			left += " [+]"
-		}
-		left += fmt.Sprintf("  Ln %d, Col %d", m.cur.Line+1, m.cur.Col+1)
-	}
-	if m.status != "" && !confirmPopup {
-		left += "  │ " + m.status
-	}
+
 	avail := max(0, m.width-badgeW)
-	right := m.serverStatus(max(0, avail-1))
-	if right != "" {
-		right += " "
+	pillText, pillStyle, hasPill := m.lspStatusPill(max(0, avail-1))
+	rightStyled := ""
+	rw := 0
+	if hasPill && avail >= 4 {
+		rw = min(lipgloss.Width(pillText), avail)
+		rightStyled = pillStyle.Render(truncate(pillText, rw))
 	}
-	rw := min(lipgloss.Width(right), avail)
-	rightStyled := statusStyle.Render(truncate(right, rw))
-	if strings.Contains(right, "ready") &&
-		!strings.Contains(right, "stopping") &&
-		!strings.Contains(right, "stopped") &&
-		!strings.Contains(right, "starting") {
-		rightStyled = statusLspReadyStyle.Render(truncate(right, rw))
+
+	leftBudget := max(0, avail-rw)
+	filePart := " " + m.relPath(m.root)
+	if m.buf != nil {
+		filePart = " " + m.relPath(m.buf.Path)
+		if m.buf.Dirty {
+			filePart += " [+]"
+		}
+		filePart += fmt.Sprintf("  Ln %d, Col %d", m.cur.Line+1, m.cur.Col+1)
+		if m.hasMultiCursor() {
+			filePart += fmt.Sprintf(" (%d cursors)", 1+len(m.tab.extraCursors))
+		}
 	}
-	return badge + branchPart + statusStyle.Render(truncate(left, max(0, avail-rw))) + rightStyled
+	left := filePart
+	if m.status != "" && !confirmPopup {
+		statusPart := " │ " + m.status
+		if lipgloss.Width(filePart)+lipgloss.Width(statusPart)+1 > leftBudget && leftBudget > 16 {
+			// Give transient status messages priority on narrow screens instead of truncating them into the LSP pill.
+			shortFile := ""
+			if m.buf != nil {
+				shortFile = fmt.Sprintf(" Ln %d, Col %d", m.cur.Line+1, m.cur.Col+1)
+			}
+			if lipgloss.Width(shortFile)+lipgloss.Width(statusPart)+1 <= leftBudget {
+				left = shortFile + statusPart
+			} else {
+				left = " " + m.status
+			}
+		} else {
+			left = filePart + statusPart
+		}
+	}
+	// Guarantee at least 1 cell of breathing room before the right-aligned LSP pill.
+	if rw > 0 && leftBudget > 1 && lipgloss.Width(left) >= leftBudget {
+		left = strings.TrimRight(truncate(left, leftBudget-1), " ") + " "
+	}
+	return badge + meowPart + branchPart + statusStyle.Render(truncate(left, leftBudget)) + rightStyled
 }

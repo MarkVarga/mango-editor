@@ -58,6 +58,8 @@ type Model struct {
 	gitStatus git.RepoStatus  // latest async branch + file/dir status snapshot
 	gitSeq    int             // monotonic counter to drop stale gitStatusMsg
 	gitDirty  bool            // trigger an async git status refresh in Update()
+	blame     blameState      // latest async inline git blame for cursor line
+	blameSeq  int             // monotonic counter to drop stale blameMsg
 	workspace workspaceKind   // active full-bleed top-level workspace tab (Editor / Git / Agents)
 	gitView   *gitWorkspace   // Magit-inspired Git workspace state
 	agentView *agentWorkspace // Agents & Terminals embedded PTY workspace state
@@ -110,6 +112,9 @@ type Model struct {
 	fmtPick         *formatPickerModal // Ctrl+K l f select formatter for filetype modal
 	lintPick        *linterPickerModal // Ctrl+K l l select linter for filetype modal
 	projectPick     *projectPicker     // Ctrl+K P in-app project switcher modal
+	symPick         *symbolPicker      // Ctrl+K o / Ctrl+K l o symbol outline & workspace symbols
+	symSeq          int                // monotonic counter to drop stale symbol replies
+	cmdPal          *cmdPalette        // Ctrl+K Space fuzzy command palette
 	jump            *jumpSession       // Ctrl+K j Jump/Select word mode
 	smartSel        *smartSelectState  // Ctrl+K S Smart Expand/Shrink Selection transient state
 	smartSelSeq     int                // monotonic counter to drop stale selectionRange replies
@@ -130,6 +135,14 @@ type Model struct {
 	overwriteArmed bool // Ctrl+S on a file modified on disk asked what to do
 	mouseDragging  bool // left mouse button held down in editor for drag selection
 
+	lspPopOpen   bool // bottom-right clickable/toggleable LSP status popover
+	meowNormal   bool // Meow modal editing: true = NORMAL/BEACON, false = INSERT
+	meowPending  string
+	meowSelKind  string // active Meow selection unit ("word", "word-back", "line", "find")
+	meowFindRune rune   // last f/t target rune for numeric expand hints
+	meowFindTill bool
+	meowHints    []meowStepHint // live 1..9 inline step indicators in Meow NORMAL mode
+
 	width, height int
 }
 
@@ -148,7 +161,7 @@ func NewModel(root string) (Model, error) {
 	if !cfg.ShowFileTree {
 		initFocus = focusEditor
 	}
-	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, recordState: true, lsp: newLSPManager(tree.Root.Path), arkaw: arkaw.New(arkaw.ParseMode(cfg.ArkawMode)), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, meowNormal: cfg.ModalMode == "meow", recordState: true, lsp: newLSPManager(tree.Root.Path), arkaw: arkaw.New(arkaw.ParseMode(cfg.ArkawMode)), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -176,6 +189,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if gcmd := m.syncGit(); gcmd != nil {
 		cmd = tea.Batch(cmd, gcmd)
+	}
+	if bcmd := m.syncBlame(); bcmd != nil {
+		cmd = tea.Batch(cmd, bcmd)
+	}
+	if icmd := m.syncInlayHints(); icmd != nil {
+		cmd = tea.Batch(cmd, icmd)
 	}
 	return m, cmd
 }
@@ -279,6 +298,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case gitCommitShowMsg:
 		m.applyGitCommitShow(msg)
 		return m, nil
+	case gitStashesMsg:
+		m.applyGitStashes(msg)
+		return m, nil
+	case blameMsg:
+		m.applyBlame(msg)
+		return m, nil
+	case inlayHintsMsg:
+		m.applyInlayHints(msg)
+		return m, nil
 	case definitionMsg:
 		m.applyDefinition(msg)
 		return m, nil
@@ -321,6 +349,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case projectSearchMsg:
 		m.applyProjectSearch(msg)
+		return m, nil
+	case symbolsMsg:
+		m.applySymbols(msg)
 		return m, nil
 	case applyEditMsg:
 		if m.lsp == nil || m.lsp.clients[msg.name] != msg.client {
@@ -374,6 +405,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.gitView.commit.input.insert(msg.Content)
 				case m.gitView.branch != nil && m.gitView.branch.creating && m.gitView.branch.createIn != nil:
 					m.gitView.branch.createIn.insert(msg.Content)
+				case m.gitView.stash != nil && m.gitView.stash.pushing && m.gitView.stash.pushIn != nil:
+					m.gitView.stash.pushIn.insert(msg.Content)
 				}
 			}
 			return m, nil
@@ -396,6 +429,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.quick != nil {
 			m.quick.insert(msg.Content)
 			return m, nil
+		}
+		if m.cmdPal != nil {
+			m.handleCommandPaletteKey("", msg.Content)
+			return m, nil
+		}
+		if m.symPick != nil {
+			return m, m.handleSymbolPickerKey("", msg.Content)
 		}
 		if m.find != nil {
 			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
@@ -493,6 +533,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.quick.insert(msg.Content)
 			return m, nil
 		}
+		if m.cmdPal != nil {
+			m.handleCommandPaletteKey("", msg.Content)
+			return m, nil
+		}
+		if m.symPick != nil {
+			return m, m.handleSymbolPickerKey("", msg.Content)
+		}
 		if m.find != nil {
 			if m.find.insert(msg.Content) && !(m.find.showReplace && m.find.focusReplace) {
 				m.refreshFind(true)
@@ -537,6 +584,12 @@ func (m *Model) paste(text string) tea.Cmd {
 	if m.focus != focusEditor || m.buf == nil {
 		return nil
 	}
+	if m.hasMultiCursor() {
+		if m.pasteMulti(text) {
+			return scheduleHighlight(m.buf, m.buf.Version)
+		}
+		return nil
+	}
 	oldLines, oldEndLen := 0, 0
 	if m.snip != nil && m.snip.tab == m.tab {
 		oldLines = m.buf.LineCount()
@@ -575,7 +628,7 @@ func (m *Model) OpenFile(path string) error {
 		}
 		return err
 	}
-	t := &tab{buf: b, bufKey: lsp.Canonical(path)}
+	t := &tab{buf: b, ec: config.ResolveEditorConfig(path), bufKey: lsp.Canonical(path)}
 	t.rehighlight()
 	at := m.active + 1
 	m.tabs = append(m.tabs[:at], append([]*tab{t}, m.tabs[at:]...)...)
@@ -622,6 +675,29 @@ func (m *Model) saveForce() {
 		return
 	}
 	m.overwriteArmed = false
+	if m.tab != nil {
+		ec := m.tab.ec
+		if ec.EndOfLine == "crlf" {
+			m.buf.SetCRLF(true)
+		} else if ec.EndOfLine == "lf" {
+			m.buf.SetCRLF(false)
+		}
+		trim := m.cfg.TrimTrailingWhitespace
+		if ec.TrimTrailingWhitespace != nil {
+			trim = *ec.TrimTrailingWhitespace
+		}
+		if trim && m.buf.TrimTrailingWhitespace() {
+			m.cur = m.buf.Clamp(m.cur)
+			if m.selecting {
+				m.anchor = m.buf.Clamp(m.anchor)
+			}
+		}
+		if ec.InsertFinalNewline != nil && *ec.InsertFinalNewline {
+			if m.buf.EnsureFinalNewline() {
+				m.cur = m.buf.Clamp(m.cur)
+			}
+		}
+	}
 	if err := m.buf.Save(); err != nil {
 		m.status = "save failed: " + err.Error()
 		return
@@ -781,9 +857,12 @@ func (m Model) render() string {
 	editorLines = m.overlayLinterPicker(editorLines, totalW)
 	editorLines = m.overlayInstallPrompt(editorLines, totalW)
 	editorLines = m.overlayProjectPicker(editorLines, totalW)
+	editorLines = m.overlaySymbolPicker(editorLines, totalW)
+	editorLines = m.overlayCommandPalette(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)
 	editorLines = m.overlayWhichKey(editorLines, totalW)
+	editorLines = m.overlayLSPStatus(editorLines, totalW)
 	editorLines = m.overlayConfirmPrompt(editorLines, totalW)
 	editorLines = m.overlayHelp(editorLines, totalW)
 	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
@@ -880,9 +959,13 @@ func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
 func padRight(s string, w int) string {
 	n := lipgloss.Width(s)
 	if n > w {
-		return truncate(s, w)
+		s = ansi.Truncate(s, w, "")
+		n = lipgloss.Width(s)
 	}
-	return s + strings.Repeat(" ", w-n)
+	if n < w {
+		return s + strings.Repeat(" ", w-n)
+	}
+	return s
 }
 
 func truncate(s string, w int) string {

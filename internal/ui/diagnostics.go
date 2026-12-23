@@ -362,7 +362,7 @@ func (m *Model) handleDiagTransientKey(stroke, text string) (bool, tea.Cmd) {
 			}
 			return true, nil
 		}
-		if handled, copied := m.diagPop.sel.handleKey(stroke, text, plain, &m.diagPop.top, rows); handled {
+		if handled, copied := m.diagPop.sel.handleKey(stroke, text, plain, &m.diagPop.top, rows, m.meowEnabled()); handled {
 			if copied != "" {
 				return true, m.copyPopupText(copied)
 			}
@@ -388,7 +388,7 @@ func (m *Model) handleDiagTransientKey(stroke, text string) (bool, tea.Cmd) {
 	case stroke == "esc" || stroke == "q" || text == "q":
 		m.exitDiagTransient()
 		return true, nil
-	case stroke == "up" || stroke == "down" || stroke == "pgup" || stroke == "pgdown":
+	case stroke == "up" || stroke == "down" || stroke == "pgup" || stroke == "pgdown" || stroke == "ctrl+p" || stroke == "ctrl+n":
 		if m.diagPop != nil {
 			m.scrollDiagPopup(stroke)
 			return true, nil
@@ -406,9 +406,9 @@ func (m *Model) scrollDiagPopup(stroke string) {
 	content := m.diagPop.contentLines(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
 	rows := max(1, min(diagPopupMaxRows, len(content)))
 	switch stroke {
-	case "up":
+	case "up", "ctrl+p":
 		m.diagPop.top--
-	case "down":
+	case "down", "ctrl+n":
 		m.diagPop.top++
 	case "pgup":
 		m.diagPop.top -= rows

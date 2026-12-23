@@ -48,6 +48,7 @@ type Client struct {
 	codeActionProv     codeActionProvider    // the codeActionProvider capability, parsed at initialize
 	formatProv         bool                  // server advertises documentFormattingProvider
 	selectionRangeProv bool                  // server advertises selectionRangeProvider
+	inlayHintProv      bool                  // server advertises inlayHintProvider
 	pullDiag           bool                  // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
 	rootURI            string
 	rootName           string
@@ -226,6 +227,8 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 				"hover":           map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"formatting":      map[string]any{},
 				"selectionRange":  map[string]any{},
+				"documentSymbol":  map[string]any{"hierarchicalDocumentSymbolSupport": true},
+				"inlayHint":       map[string]any{},
 				"synchronization": map[string]any{"didSave": true},
 				"completion": map[string]any{
 					"contextSupport": true,
@@ -240,6 +243,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 			"workspace": map[string]any{
 				"applyEdit":        true,
 				"configuration":    true,
+				"symbol":           map[string]any{},
 				"workspaceFolders": true,
 			},
 		},
@@ -254,6 +258,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	c.codeActionProv = parseCodeActionProvider(initResult)
 	c.formatProv = parseDocumentFormattingProvider(initResult)
 	c.selectionRangeProv = parseSelectionRangeProvider(initResult)
+	c.inlayHintProv = parseInlayHintProvider(initResult)
 	c.pullDiag = parseDiagnosticProvider(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.

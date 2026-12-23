@@ -8,6 +8,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,7 +21,7 @@ import (
 )
 
 // version is overridden at release build time via -ldflags "-X main.version=vX.Y.Z".
-var version = "v0.12.0"
+var version = "v0.13.0"
 
 const usageText = `Mango Editor (mg) — terminal code editor
 
@@ -100,6 +101,7 @@ func main() {
 			m, err = ui.NewModel(target)
 			if err == nil {
 				_ = config.RecordProject(target)
+				m.RestoreWorkspaceSession()
 			}
 		} else {
 			absFile, absErr := filepath.Abs(target)
@@ -124,12 +126,114 @@ func main() {
 		os.Exit(1)
 	}
 	defer m.Close()
-	final, err := tea.NewProgram(m).Run()
+	final, err := tea.NewProgram(m, tea.WithOutput(&csiSafeWriter{File: os.Stdout})).Run()
 	if fm, ok := final.(ui.Model); ok {
 		fm.Close()
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
+	}
+}
+
+const csiSafeChunkBytes = 3072
+
+// csiSafeWriter embeds *os.File (preserving term.File / Fd() TTY detection) and
+// chunks large terminal frames below the 4 KiB PTY / WSL ConPTY pipe buffer on
+// safe boundaries so an ANSI escape sequence (e.g. \x1b[48;2;25;22;29m) or
+// multi-byte UTF-8 rune is never split across a 4096-byte kernel pipe boundary.
+type csiSafeWriter struct {
+	*os.File
+}
+
+func (w *csiSafeWriter) Write(p []byte) (int, error) {
+	return writeCSISafe(w.File, p, csiSafeChunkBytes)
+}
+
+func writeCSISafe(dst io.Writer, p []byte, maxChunk int) (int, error) {
+	if len(p) <= maxChunk || maxChunk < 64 {
+		return dst.Write(p)
+	}
+	total := 0
+	for len(p) > 0 {
+		if len(p) <= maxChunk {
+			n, err := dst.Write(p)
+			total += n
+			return total, err
+		}
+		cut := safeCSISplitIndex(p, maxChunk)
+		n, err := dst.Write(p[:cut])
+		total += n
+		if err != nil {
+			return total, err
+		}
+		p = p[cut:]
+	}
+	return total, nil
+}
+
+// safeCSISplitIndex picks the largest index <= limit in p that does not split
+// an ANSI escape sequence or a multi-byte UTF-8 rune.
+func safeCSISplitIndex(p []byte, limit int) int {
+	if limit >= len(p) {
+		return len(p)
+	}
+	// Back up off any UTF-8 continuation bytes.
+	cut := limit
+	for cut > 0 && (p[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	// Scan backward up to 64 bytes for an ESC that begins an incomplete sequence.
+	scanStart := max(0, cut-64)
+	for i := cut - 1; i >= scanStart; i-- {
+		if p[i] != 0x1b {
+			continue
+		}
+		if !ansiSeqComplete(p[i:cut]) {
+			if i > 0 {
+				return i
+			}
+			// Single escape sequence starts at 0 and exceeds limit; extend to its end.
+			for j := cut; j < len(p); j++ {
+				if ansiSeqComplete(p[i : j+1]) {
+					return j + 1
+				}
+			}
+			return len(p)
+		}
+		break
+	}
+	if cut == 0 {
+		return limit
+	}
+	return cut
+}
+
+// ansiSeqComplete reports whether seq (starting with 0x1b) ends with a valid
+// escape sequence terminator.
+func ansiSeqComplete(seq []byte) bool {
+	if len(seq) < 2 || seq[0] != 0x1b {
+		return true
+	}
+	switch seq[1] {
+	case '[': // CSI: ESC [ params... final(0x40..0x7E)
+		for i := 2; i < len(seq); i++ {
+			if seq[i] >= 0x40 && seq[i] <= 0x7E {
+				return true
+			}
+		}
+		return false
+	case ']', 'P', '^', '_': // OSC / DCS / PM / APC: terminated by BEL or ST (ESC \)
+		for i := 2; i < len(seq); i++ {
+			if seq[i] == 0x07 {
+				return true
+			}
+			if seq[i] == '\\' && seq[i-1] == 0x1b {
+				return true
+			}
+		}
+		return false
+	default:
+		return len(seq) >= 2
 	}
 }

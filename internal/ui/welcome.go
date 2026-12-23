@@ -164,6 +164,8 @@ func (m *Model) enterWorkspace(root, filePath string, line int) error {
 		if err := m.OpenFileAtLine(filePath, line); err != nil {
 			return err
 		}
+	} else {
+		m.RestoreWorkspaceSession()
 	}
 	return nil
 }
@@ -237,48 +239,21 @@ func (m *Model) activateWelcomeItem(it welcomeItem) {
 	}
 }
 
-// renderWelcome draws the centered Welcome Screen dashboard with the TrueColor
-// Unicode half-block Mango logo.
+// renderWelcome draws the Welcome Screen dashboard with a crisp typographic
+// MANGO wordmark in the upper area and the Recent Projects / Files / Quick
+// Start card centered below.
 func (m Model) renderWelcome() string {
 	w := m.welcome
 	width := max(1, m.width)
 	height := max(1, m.height)
 
-	// Choose side-by-side when wide enough (gives the logo full terminal height
-	// for maximum detail!), or stacked on tall narrow terminals.
-	var logoLines []string
-	var logoW int
-	sideBySide := m.cfg.ShowWelcomeLogo && width >= 76 && height >= 16
-	stacked := m.cfg.ShowWelcomeLogo && !sideBySide && height >= 28 && width >= 34
-	if sideBySide {
-		maxLogoCols := min(68, max(28, width-42))
-		maxLogoRows := min(34, max(14, height-3))
-		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
-		if len(logoLines) == 0 {
-			sideBySide = false
-		}
-	} else if stacked {
-		maxLogoCols := min(56, width-4)
-		maxLogoRows := min(24, max(12, height-16))
-		logoLines, logoW = renderHalfBlockLogo(activeTheme.Background, maxLogoCols, maxLogoRows)
-		if len(logoLines) == 0 {
-			stacked = false
-		}
-	}
-
 	cardW := min(72, max(20, width-4))
-	if sideBySide {
-		cardW = min(56, max(24, width-logoW-8))
-	}
-
-	var rows []string
 	ver := w.version
 	if ver == "" {
 		ver = "dev"
 	}
-	rows = append(rows, welcomeTitleStyle.Render("Mango Editor")+" "+welcomeSubStyle.Render("(mg "+ver+")"))
-	rows = append(rows, welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"))
-	rows = append(rows, "")
+
+	var rows []string
 
 	renderSection := func(heading string, kind welcomeItemKind) {
 		hasAny := false
@@ -343,59 +318,75 @@ func (m Model) renderWelcome() string {
 		wkKeyStyle.Render("q") + " quit"
 	rows = append(rows, ansi.Truncate(hints, cardW, ""))
 
-	// Combine logo and content rows.
-	var combined []string
-	totalW := cardW
-	switch {
-	case sideBySide:
-		gapStr := editorBgStyle.Render("    ")
-		totalW = logoW + 4 + cardW
-		maxH := max(len(logoLines), len(rows))
-		logoOff := max(0, (maxH-len(logoLines))/2)
-		rowOff := max(0, (maxH-len(rows))/2)
-		emptyLogo := editorBgStyle.Render(strings.Repeat(" ", logoW))
-		emptyCard := editorBgStyle.Render(strings.Repeat(" ", cardW))
-		for i := 0; i < maxH; i++ {
-			left := emptyLogo
-			if li := i - logoOff; li >= 0 && li < len(logoLines) {
-				left = logoLines[li]
-			}
-			right := emptyCard
-			if ri := i - rowOff; ri >= 0 && ri < len(rows) {
-				right = padRightBg(rows[ri], cardW, editorBgStyle)
-			}
-			combined = append(combined, left+gapStr+right)
+	// Build the header block: crisp typographic MANGO banner when space allows,
+	// or a compact styled title on narrow/short terminals.
+	var header []string
+	showBanner := m.cfg.ShowWelcomeLogo && width >= mangoBannerWidth+4 && height >= len(rows)+11
+	if showBanner {
+		bannerLines, bannerW := renderWelcomeBanner()
+		for _, bl := range bannerLines {
+			padL := max(0, (cardW-bannerW)/2)
+			header = append(header, editorBgStyle.Render(strings.Repeat(" ", padL))+bl)
 		}
-	case stacked:
-		logoPad := editorBgStyle.Render(strings.Repeat(" ", max(0, (cardW-logoW)/2)))
-		for _, l := range logoLines {
-			combined = append(combined, padRightBg(logoPad+l, cardW, editorBgStyle))
-		}
-		combined = append(combined, editorBgStyle.Render(strings.Repeat(" ", cardW)))
-		for _, r := range rows {
-			combined = append(combined, padRightBg(r, cardW, editorBgStyle))
-		}
-	default:
-		for _, r := range rows {
-			combined = append(combined, padRightBg(r, cardW, editorBgStyle))
-		}
+		tagline := welcomeTitleStyle.Render("E D I T O R") + welcomeSubStyle.Render("   ·   mg "+ver)
+		tagPad := max(0, (cardW-ansi.StringWidth(tagline))/2)
+		header = append(header, editorBgStyle.Render(strings.Repeat(" ", tagPad))+tagline)
+
+		ruleW := min(cardW, mangoBannerWidth)
+		rulePad := max(0, (cardW-ruleW)/2)
+		header = append(header, editorBgStyle.Render(strings.Repeat(" ", rulePad))+welcomeSubStyle.Render(strings.Repeat("─", ruleW)))
+
+		sub := ansi.Truncate(welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"), cardW, "…")
+		subPad := max(0, (cardW-ansi.StringWidth(sub))/2)
+		header = append(header, editorBgStyle.Render(strings.Repeat(" ", subPad))+sub)
+	} else {
+		header = append(header, ansi.Truncate(welcomeTitleStyle.Render("Mango Editor")+" "+welcomeSubStyle.Render("(mg "+ver+")"), cardW, "…"))
+		header = append(header, ansi.Truncate(welcomeSubStyle.Render("Fast terminal code editor · Ctrl+K for commands"), cardW, "…"))
 	}
 
-	// Center vertically and horizontally inside the terminal with full background fill.
+	// Render full-bleed background canvas.
 	blank := editorBgStyle.Render(strings.Repeat(" ", width))
 	screen := make([]string, height)
 	for i := range screen {
 		screen[i] = blank
 	}
-	startRow := max(0, (height-len(combined))/2)
-	leftPad := max(0, (width-totalW)/2)
-	padStr := editorBgStyle.Render(strings.Repeat(" ", leftPad))
-	for i, r := range combined {
-		y := startRow + i
-		if y >= 0 && y < height {
-			screen[y] = padRightBg(padStr+r, width, editorBgStyle)
+
+	cardLeft := max(0, (width-cardW)/2)
+	cardPad := editorBgStyle.Render(strings.Repeat(" ", cardLeft))
+
+	if showBanner {
+		upperH := max(len(header)+1, height/3)
+		headerStart := max(0, (upperH-len(header))/2)
+		cardStart := max(headerStart+len(header)+2, (height-len(rows))/2)
+		if cardStart+len(rows) > height {
+			totalH := len(header) + 1 + len(rows)
+			headerStart = max(0, (height-totalH)/2)
+			cardStart = headerStart + len(header) + 1
+		}
+		for i, h := range header {
+			y := headerStart + i
+			if y >= 0 && y < height {
+				screen[y] = padRightBg(cardPad+padRightBg(h, cardW, editorBgStyle), width, editorBgStyle)
+			}
+		}
+		for i, r := range rows {
+			y := cardStart + i
+			if y >= 0 && y < height {
+				screen[y] = padRightBg(cardPad+padRightBg(r, cardW, editorBgStyle), width, editorBgStyle)
+			}
+		}
+	} else {
+		all := append(append([]string(nil), header...), "")
+		all = append(all, rows...)
+		start := max(0, (height-len(all))/2)
+		for i, r := range all {
+			y := start + i
+			if y >= 0 && y < height {
+				screen[y] = padRightBg(cardPad+padRightBg(r, cardW, editorBgStyle), width, editorBgStyle)
+			}
 		}
 	}
+
 	if m.themePick != nil {
 		screen = m.overlayThemePicker(screen, width)
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	serverStartTimeout = 15 * time.Second
+	serverStartTimeout = 45 * time.Second
 	pullDiagTimeout    = 10 * time.Second
 	shutdownBudget     = 2 * time.Second
 )

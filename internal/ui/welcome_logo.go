@@ -1,166 +1,91 @@
 package ui
 
 import (
-	"bytes"
-	_ "embed"
-	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"strconv"
 	"strings"
-	"sync"
+
+	"charm.land/lipgloss/v2"
 )
 
-//go:embed assets/logo.png
-var logoPNG []byte
-
-var (
-	logoOnce      sync.Once
-	logoImg       *image.NRGBA
-	logoCacheMu   sync.Mutex
-	logoCacheKey  string
-	logoCacheRows []string
-	logoCacheW    int
-)
-
-func loadLogoImage() *image.NRGBA {
-	logoOnce.Do(func() {
-		img, err := png.Decode(bytes.NewReader(logoPNG))
-		if err != nil {
-			return
-		}
-		b := img.Bounds()
-		nrgba := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-		for y := 0; y < b.Dy(); y++ {
-			for x := 0; x < b.Dx(); x++ {
-				nrgba.Set(x, y, img.At(b.Min.X+x, b.Min.Y+y))
-			}
-		}
-		logoImg = nrgba
-	})
-	return logoImg
-}
-
-func parseHexRGB(hex string) (r, g, b uint8) {
+func isLightHex(hex string) bool {
 	hex = strings.TrimPrefix(strings.TrimSpace(hex), "#")
 	if len(hex) != 6 {
-		return 25, 22, 29 // fallback #19161D
+		return false
 	}
-	rv, _ := strconv.ParseUint(hex[0:2], 16, 8)
-	gv, _ := strconv.ParseUint(hex[2:4], 16, 8)
-	bv, _ := strconv.ParseUint(hex[4:6], 16, 8)
-	return uint8(rv), uint8(gv), uint8(bv)
+	r, err1 := strconv.ParseUint(hex[0:2], 16, 8)
+	g, err2 := strconv.ParseUint(hex[2:4], 16, 8)
+	b, err3 := strconv.ParseUint(hex[4:6], 16, 8)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return false
+	}
+	return (299*r+587*g+114*b)/1000 > 128
 }
 
-// sampleBox averages src pixels over [x0,x1) x [y0,y1) and composites smooth
-// alpha edges onto (bgR, bgG, bgB).
-func sampleBox(src *image.NRGBA, x0, y0, x1, y1 int, bgR, bgG, bgB uint8) (r, g, b uint8, opaque bool) {
-	if x1 <= x0 {
-		x1 = x0 + 1
-	}
-	if y1 <= y0 {
-		y1 = y0 + 1
-	}
-	var sr, sg, sb, sa, count int64
-	for y := y0; y < y1; y++ {
-		for x := x0; x < x1; x++ {
-			c := src.NRGBAAt(x, y)
-			count++
-			if c.A > 0 {
-				a := int64(c.A)
-				sr += int64(c.R) * a
-				sg += int64(c.G) * a
-				sb += int64(c.B) * a
-				sa += a
-			}
-		}
-	}
-	if count == 0 || sa < count*32 {
-		return bgR, bgG, bgB, false
-	}
-	// Premultiplied alpha composite over bgHex for smooth anti-aliased edges.
-	total := count * 255
-	invA := total - sa
-	cr := (sr + int64(bgR)*invA) / total
-	cg := (sg + int64(bgG)*invA) / total
-	cb := (sb + int64(bgB)*invA) / total
-	return uint8(min(255, cr)), uint8(min(255, cg)), uint8(min(255, cb)), true
+var mangoBannerArt = []string{
+	`███╗   ███╗ █████╗ ███╗   ██╗ ██████╗  ██████╗ `,
+	`████╗ ████║██╔══██╗████╗  ██║██╔════╝ ██╔═══██╗`,
+	`██╔████╔██║███████║██╔██╗ ██║██║  ███╗██║   ██║`,
+	`██║╚██╔╝██║██╔══██║██║╚██╗██║██║   ██║██║   ██║`,
+	`██║ ╚═╝ ██║██║  ██║██║ ╚████║╚██████╔╝╚██████╔╝`,
+	`╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝  ╚═════╝ `,
 }
 
-// renderHalfBlockLogo dynamically scales the embedded 128x122 Mango logo to
-// fit within maxCols x maxRows terminal cells using TrueColor Unicode half
-// blocks (▀ / ▄), blending transparent edges seamlessly into bgHex.
-func renderHalfBlockLogo(bgHex string, maxCols, maxRows int) ([]string, int) {
-	img := loadLogoImage()
-	if img == nil || maxCols < 12 || maxRows < 6 {
-		return nil, 0
-	}
-	srcW := img.Bounds().Dx()
-	srcH := img.Bounds().Dy()
+// mangoBannerDarkGradient and mangoBannerLightGradient give the MANGO wordmark
+// a warm sunlit-mango-to-coral vertical tint that stays crisp on both themes.
+var (
+	mangoBannerDarkGradient  = []string{"#F6C177", "#F4B266", "#F2A65A", "#EC9357", "#E6845B", "#E07A5F"}
+	mangoBannerLightGradient = []string{"#C87A19", "#C06B19", "#B85D19", "#AF511B", "#A5471E", "#9B3E22"}
+)
 
-	// Each terminal cell is 1 pixel wide x 2 pixels tall.
-	// Pick the largest pixel dimensions (dstW, dstH) fitting maxCols x (maxRows*2).
-	dstW := min(maxCols, srcW)
-	dstH := int(float64(dstW)*float64(srcH)/float64(srcW) + 0.5)
-	if dstH > maxRows*2 {
-		dstH = maxRows * 2
-		dstW = int(float64(dstH)*float64(srcW)/float64(srcH) + 0.5)
-	}
-	if dstH%2 != 0 {
-		dstH--
-	}
-	if dstW < 12 || dstH < 12 {
-		return nil, 0
+const mangoBannerWidth = 47
+
+// renderWelcomeBanner renders the typographic MANGO wordmark with a subtle
+// vertical gradient on the solid blocks (█) and muted 3D shadow bevels
+// (╔╗║═╚╝) so it stays razor-sharp in every terminal emulator and font.
+func renderWelcomeBanner() ([]string, int) {
+	bg := lipgloss.Color(activeTheme.Background)
+	bevelStyle := lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color(activeTheme.Subtle))
+	grad := mangoBannerDarkGradient
+	if isLightHex(activeTheme.Background) {
+		grad = mangoBannerLightGradient
 	}
 
-	key := fmt.Sprintf("%s:%dx%d", bgHex, dstW, dstH)
-	logoCacheMu.Lock()
-	if logoCacheKey == key {
-		rows, w := logoCacheRows, logoCacheW
-		logoCacheMu.Unlock()
-		return rows, w
-	}
-	logoCacheMu.Unlock()
-
-	bgR, bgG, bgB := parseHexRGB(bgHex)
-	bgEsc := fmt.Sprintf("\x1b[48;2;%d;%d;%dm", bgR, bgG, bgB)
-
-	rows := make([]string, 0, dstH/2)
-	for dy := 0; dy < dstH; dy += 2 {
-		ty0 := dy * srcH / dstH
-		ty1 := (dy + 1) * srcH / dstH
-		by0 := (dy + 1) * srcH / dstH
-		by1 := (dy + 2) * srcH / dstH
+	out := make([]string, 0, len(mangoBannerArt))
+	for i, row := range mangoBannerArt {
+		col := grad[min(i, len(grad)-1)]
+		blockStyle := lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color(col)).Bold(true)
 		var sb strings.Builder
-		for dx := 0; dx < dstW; dx++ {
-			x0 := dx * srcW / dstW
-			x1 := (dx + 1) * srcW / dstW
-			tr, tg, tb, topOn := sampleBox(img, x0, ty0, x1, ty1, bgR, bgG, bgB)
-			br, bg_, bb, botOn := sampleBox(img, x0, by0, x1, by1, bgR, bgG, bgB)
-			switch {
-			case !topOn && !botOn:
-				sb.WriteString(bgEsc)
-				sb.WriteByte(' ')
-			case topOn && !botOn:
-				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm%s▀", tr, tg, tb, bgEsc)
-			case !topOn && botOn:
-				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm%s▄", br, bg_, bb, bgEsc)
-			default:
-				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm▀", tr, tg, tb, br, bg_, bb)
+		var run strings.Builder
+		mode := 0 // 0=space, 1=block, 2=bevel
+		flush := func() {
+			if run.Len() == 0 {
+				return
 			}
+			switch mode {
+			case 1:
+				sb.WriteString(blockStyle.Render(run.String()))
+			case 2:
+				sb.WriteString(bevelStyle.Render(run.String()))
+			default:
+				sb.WriteString(editorBgStyle.Render(run.String()))
+			}
+			run.Reset()
 		}
-		sb.WriteString("\x1b[0m")
-		rows = append(rows, sb.String())
+		for _, r := range row {
+			next := 2
+			if r == ' ' {
+				next = 0
+			} else if r == '█' {
+				next = 1
+			}
+			if next != mode {
+				flush()
+				mode = next
+			}
+			run.WriteRune(r)
+		}
+		flush()
+		out = append(out, sb.String())
 	}
-
-	logoCacheMu.Lock()
-	logoCacheKey = key
-	logoCacheRows = rows
-	logoCacheW = dstW
-	logoCacheMu.Unlock()
-	return rows, dstW
+	return out, mangoBannerWidth
 }
-
-// Keep color.NRGBA import satisfied if needed; unused otherwise.
-var _ color.NRGBA

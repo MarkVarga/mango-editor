@@ -37,6 +37,10 @@ var leaderCommands = []leaderCmd{
 	{key: "p", group: "Files & Search", label: "Quick Open file", run: func(m *Model) tea.Cmd {
 		return m.openQuickOpen()
 	}},
+	{key: "space", group: "Files & Search", label: "Command Palette", run: func(m *Model) tea.Cmd {
+		openCommandPaletteFn(m)
+		return nil
+	}},
 	{key: "/", group: "Files & Search", label: "Search in project", run: func(m *Model) tea.Cmd {
 		return m.openProjectSearch()
 	}},
@@ -96,6 +100,9 @@ var leaderCommands = []leaderCmd{
 	{key: "d", group: "Code / LSP", label: "Go to Definition", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
 		return m.gotoDefinition()
+	}},
+	{key: "o", group: "Code / LSP", label: "Go to Symbol (file)", needsFile: true, run: func(m *Model) tea.Cmd {
+		return m.openFileSymbols()
 	}},
 	{key: "r", group: "Code / LSP", label: "Find References", needsFile: true, run: func(m *Model) tea.Cmd {
 		m.focus = focusEditor
@@ -178,6 +185,16 @@ var leaderSubmenus = map[string]leaderSubmenu{
 				m.openDiagPalette()
 				return nil
 			}},
+			{key: "o", label: "Workspace symbols", run: func(m *Model) tea.Cmd {
+				return m.openWorkspaceSymbols()
+			}},
+			{key: "i", label: "Toggle inlay hints", run: func(m *Model) tea.Cmd {
+				return m.toggleInlayHints()
+			}},
+			{key: "?", label: "LSP status & details", needsFile: true, run: func(m *Model) tea.Cmd {
+				m.lspPopOpen = !m.lspPopOpen
+				return nil
+			}},
 			{key: "s", label: "Signature Help", needsFile: true, run: func(m *Model) tea.Cmd {
 				m.focus = focusEditor
 				return m.requestSignatureHelp(true, lsp.SignatureHelpContext{
@@ -223,6 +240,17 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			}},
 			{key: "h", label: "Git hunk diff / revert", needsFile: true, run: func(m *Model) tea.Cmd {
 				m.openHunkDiff()
+				return nil
+			}},
+			{key: "g", label: "Toggle inline Git blame", run: func(m *Model) tea.Cmd {
+				return m.toggleGitBlame()
+			}},
+			{key: "z", label: "Toggle word wrap (Alt+Z)", run: func(m *Model) tea.Cmd {
+				m.toggleWordWrap()
+				return nil
+			}},
+			{key: "k", label: "Toggle Meow modal mode", run: func(m *Model) tea.Cmd {
+				m.toggleMeowMode()
 				return nil
 			}},
 			{key: "w", label: "ARKAW keep-awake mode", run: func(m *Model) tea.Cmd {
@@ -730,8 +758,7 @@ func helpModalLines() []string {
 	body = append(body, " "+wkGroupStyle.Render("Direct Shortcuts"))
 	direct := [][2]string{
 		{"Alt+1 / 2 / 3", "Switch workspace (Editor / Git / Agents)"},
-		{"Ctrl+S", "Save file"},
-		{"Ctrl+Q", "Quit"},
+		{"Ctrl+S / Ctrl+Q", "Save file / Quit"},
 		{"Ctrl+Z / Ctrl+Y", "Undo / Redo (or Ctrl+Shift+Z)"},
 		{"Ctrl+C / X / V / A", "Copy / Cut (or line) / Paste / Select all"},
 		{"Alt+Shift+→", "Smart Expand/Shrink Selection"},
@@ -763,6 +790,37 @@ func helpModalLines() []string {
 	for _, tc := range treeCmds {
 		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", tc[0]))
 		body = append(body, " "+k+" "+tc[1])
+	}
+	body = append(body, "")
+	body = append(body, " "+wkGroupStyle.Render("Multicursor & Editing"))
+	multiCmds := [][2]string{
+		{"Ctrl+D", "Add next occurrence (Multicursor)"},
+		{"Ctrl+U", "Undo last cursor / deselect occurrence"},
+		{"Ctrl+Alt+↑ / ↓", "Add cursor above / below"},
+		{"Alt+Click", "Toggle cursor at click position"},
+		{"Alt+Shift+↓", "Duplicate line or selection"},
+		{"Ctrl+]", "Jump to matching bracket"},
+		{"Alt+Z", "Toggle soft word wrap"},
+	}
+	for _, mc := range multiCmds {
+		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", mc[0]))
+		body = append(body, " "+k+" "+mc[1])
+	}
+	body = append(body, "")
+	body = append(body, " "+wkGroupStyle.Render("Meow Modal Mode (opt-in: Ctrl+K v k)"))
+	meowCmds := [][2]string{
+		{"Space", "Open Ctrl+K Which-Key leader menu"},
+		{"i / a / o / O / c", "Insert / Append / Open line / Change"},
+		{"h j k l / H J K L", "Move / Extend selection"},
+		{"w / b / e / x", "Select word / back / extend / line"},
+		{"f/t / F/T / -f/-t", "Find/Till char forward / backward"},
+		{", / . <obj>", "Inner / Bounds of () [] {} \"\" '' w l d"},
+		{"d / y / p / u / U", "Delete / Copy / Paste / Undo / Redo"},
+		{"m / v / Esc", "Beacon (all occurrences) / SmartSel / Normal"},
+	}
+	for _, mc := range meowCmds {
+		k := wkKeyStyle.Render(fmt.Sprintf("%-18s", mc[0]))
+		body = append(body, " "+k+" "+mc[1])
 	}
 	body = append(body, "")
 	body = append(body, " "+wkGroupStyle.Render("Leader Commands (Ctrl+K …)"))

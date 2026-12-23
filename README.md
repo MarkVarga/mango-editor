@@ -53,14 +53,14 @@
 - **3-Tab Zero-Clutter Workspace (`1 Editor` · `2 Git` · `3 Agents`)**:
   - **Agents & Terminals (`Alt+3`)**: Pure-Go (`CGO_ENABLED=0`) cross-platform embedded PTY + VT100/ANSI terminals (`xpty` + `vt`), left terminal pane + right session sidebar, mouse drag-selection & copy/paste (`Ctrl+C`/`Ctrl+Shift+C`/right-click copy, `Ctrl+Shift+V`/right-click/bracketed paste, native WSL `clip.exe`/`powershell.exe` & Wayland clipboard support), auto-detected launcher presets (**Claude Code**, **Codex**, **OpenCode**, **Antigravity (`agy`)**, **Aider**, **Shell**, and custom commands), `Ctrl+K b` Terminal Focus / Sidebar toggle, and live **Running / Waiting for input** indicators (`◉ wait!` in the sidebar and `K!` on the `3 Agents` tab).
   - **ARKAW Mode (Agents Running Keep AWake)**: Pure-Go OS-native sleep & display inhibitors (`SetThreadExecutionState` on Windows, `caffeinate -di -w` on macOS, `systemd-inhibit` on Linux, `termux-wake-lock` on Termux) that automatically keep your machine awake while agents are running, auto-release after idle/exit, and show an `⚡ ARKAW` badge in the top bar (`Ctrl+K v w` to cycle `auto`/`on`/`off`).
-  - **Magit-Inspired Git Workspace & Inline Hunk Diffs (`Alt+2`)**: Pure-Go `git` CLI integration, status bar branch + `↑↓` counts, file tree status badges (`M`/`A`/`D`/`?` + dirty folder dots), live editor gutter diff signs (`│`/`▾`), in-editor anchored Git hunk diff & atomic hunk revert (`Ctrl+K v h`), collapsible Untracked / Unstaged / Staged / Recent Commits sections, `Tab`-expandable inline diffs, file/hunk/single-line & `v` multi-line stage/unstage/discard, Commit/Amend & Branch modals, async Push/Pull, and Commit Diff Viewer.
-- **WYSIWYG `Ctrl+K` Which-Key & Markdown Preview**: Decluttered root `Ctrl+K` popup with daily drivers plus two discoverable sub-menus — **`+LSP & Tools` (`Ctrl+K l`)** and **`+View & Splits` (`Ctrl+K v`)** — alongside per-tab **Markdown Preview (`Ctrl+K v m`)** with syntax-highlighted code blocks, task checkboxes, and live split-pane preview.
-- **Cross-Workspace Mouse Support**: Click workspace tabs, file tree entries, editor tabs (middle-click to close), click & drag-select text across both Editor and Terminal panes, right-click copy/paste in Terminal, and scroll wheel across Editor / Git / Terminal scrollback (`mouseEnabled` in `config.json`).
-- **Multi-Server LSP Intelligence, Linter/Formatter Pickers & Built-in Snippets**: Run multiple language servers per file (e.g. `typescript-language-server` + `vscode-eslint-language-server` with LSP 3.17 pull diagnostics), automatic Mason server installation & interactive **Configure/Install LSP (`Ctrl+K l c`)**, **Select Formatter (`Ctrl+K l f`)**, **Select Linter (`Ctrl+K l l`)**, and **Restart LSPs (`Ctrl+K l r`)** modals, completion + built-in Go & TS/TSX/React snippets + optional VS Code JSON snippet loading (`~/.config/mango/snippets/` & `.mango/snippets/`) with tabstops, expandable hover (`Ctrl+K i`, press `e` directly or while focused to expand/collapse type & interface internals, `Enter` to enter cursor mode, `v`/`Shift+arrows` to select & copy), go-to-definition (`Ctrl+K d`) + history (`Alt+←/→`), find references (`Ctrl+K r`), multi-file rename (`Ctrl+K n`), code actions (`Ctrl+K a` + `workspace/applyEdit`), on-demand parameter hints / signature help (`Ctrl+P` / `Ctrl+K l s`), and document formatting (`Ctrl+K =` + optional format-on-save).
+  - **Magit-Inspired Git Workspace, Stash & Inline Blame (`Alt+2`)**: Pure-Go `git` CLI integration, status bar branch + `↑↓` counts, file tree status badges (`M`/`A`/`D`/`?` + dirty folder dots), live editor gutter diff signs (`│`/`▾`), in-editor anchored Git hunk diff & atomic hunk revert (`Ctrl+K v h`), inline cursor-line Git blame (`Ctrl+K v g`), Git Stash modal (`z` in `Alt+2`: push/pop/apply/drop), collapsible Untracked / Unstaged / Staged / Recent Commits sections, `Tab`-expandable inline diffs, file/hunk/single-line & `v` multi-line stage/unstage/discard, Commit/Amend & Branch modals, async Push/Pull, and Commit Diff Viewer.
+- **WYSIWYG `Ctrl+K` Which-Key, Command Palette & Markdown Preview**: Decluttered root `Ctrl+K` popup with daily drivers, fuzzy **Command Palette (`Ctrl+K Space`)**, and two discoverable sub-menus — **`+LSP & Tools` (`Ctrl+K l`)** and **`+View & Splits` (`Ctrl+K v`)** — alongside per-tab **Markdown Preview (`Ctrl+K v m`)** with syntax-highlighted code blocks, task checkboxes, and live split-pane preview.
+- **Cross-Workspace Mouse Support**: Click workspace tabs, file tree entries, editor tabs (middle-click to close), `Alt+Click` to place multiple cursors, click & drag-select text across both Editor and Terminal panes, right-click copy/paste in Terminal, and scroll wheel across Editor / Git / Terminal scrollback (`mouseEnabled` in `config.json`).
+- **Multi-Server LSP Intelligence, Inlay Hints, Symbol Outline & Built-in Snippets**: Run multiple language servers per file (e.g. `typescript-language-server` + `vscode-eslint-language-server` with LSP 3.17 pull diagnostics), inline **LSP Inlay Hints** (`Ctrl+K l i`), **Go to Symbol** in file (`Ctrl+K o`, with structural fallback) & workspace (`Ctrl+K l o`), automatic Mason server installation & interactive **Configure/Install LSP (`Ctrl+K l c`)**, **Select Formatter (`Ctrl+K l f`)**, **Select Linter (`Ctrl+K l l`)**, and **Restart LSPs (`Ctrl+K l r`)** modals, completion + built-in Go & TS/TSX/React snippets + optional VS Code JSON snippet loading (`~/.config/mango/snippets/` & `.mango/snippets/`) with tabstops, expandable hover (`Ctrl+K i`, press `e` directly or while focused to expand/collapse type & interface internals, `Enter` to enter cursor mode, `v`/`Shift+arrows` to select & copy), go-to-definition (`Ctrl+K d`) + history (`Alt+←/→`), find references (`Ctrl+K r`), multi-file rename (`Ctrl+K n`), code actions (`Ctrl+K a` + `workspace/applyEdit`), on-demand parameter hints / signature help (`Ctrl+P` / `Ctrl+K l s`), and document formatting (`Ctrl+K =` + optional format-on-save).
 - **Diagnostics Workflow**: Spacemacs-style File Errors transient mode (`Ctrl+K e` → `n`/`p`, `Enter` to focus popup cursor, `v`/`Shift+arrows` to select & copy) and a Project Diagnostics palette (`Ctrl+K l e`) with live ±2-line code previews.
 - **Smart Expand / Shrink Selection (`Ctrl+K l S` / `Alt+Shift+Right`)**: Syntax-tree selection expansion and shrinking in a transient `SELECT` mode (`→`/`+` expand, `←`/`-` shrink, `Enter` keep, `Esc` restore, `Ctrl+C`/`Ctrl+X` pass-through) backed by LSP `textDocument/selectionRange` with a zero-latency pure-Go structural fallback.
-- **Editing & Safety**: Custom UTF-8/CRLF text buffer with smart undo/redo & atomic multi-edit groups, `Alt+Up`/`Alt+Down` line moving, `Ctrl+Enter`/`Ctrl+Shift+Enter` line insertion, sticky visual column on vertical movement across tabs & wide runes, auto-closing pairs (`()`, `{}`, `[]`, `""`, `''` with smart skip-over & pair-backspace), matching bracket highlight, auto-indent & pair splitting, multi-line `Tab`/`Shift+Tab`, toggle line comments (`Ctrl+K c`), `Ctrl+X` delete line / cut selection, crash-safe atomic saves (temp file + `Sync` + `Rename`), unsaved-changes confirmation popup, and external file change detection with overwrite protection.
-- **Navigation & Workspace**: Welcome Screen dashboard with TrueColor Unicode half-block logo and MRU Recent Projects/Files, In-app Project Switcher (`Ctrl+K P`, guards dirty tabs & restarts LSPs), Filterable Open Tabs switcher (`Ctrl+K Tab`, fuzzy filter + `1`–`9`), Quick Open (`Ctrl+K p`, supports `:line`), Project-wide Search (`Ctrl+K /`) with live preview, In-file Find & Replace (`Ctrl+K f` / `Ctrl+K h`), and File Tree operations (`a` new file, `A` new folder, `r`/`F2` rename, `m` move with `Tab` path suggestions, `Space` mark & `p`/`P` place, `d`/`Del` delete).
+- **Multicursor, Soft Word Wrap, `.editorconfig` & Opt-in Meow Modal Mode**: True **Multicursor editing** (`Ctrl+D` add next occurrence, `Ctrl+Alt+↑/↓` vertical cursors, `Alt+Click`, Select All Occurrences, N-to-N copy/paste, atomic undo), **Soft Word Wrap** (`Alt+Z` / `Ctrl+K v z`), **`.editorconfig`** auto-resolution + Spaces/Tabs auto-detection + `trimTrailingWhitespace` on save, **Opt-in Meow Mode** (`"modalMode": "meow"` or `Ctrl+K v k` with selection-first motions, `,`/`.` text objects, `Space` leader bridge, and `m` Beacon multicursor batch editing), duplicate line/selection (`Alt+Shift+↓`), jump to matching bracket (`Ctrl+]`), `Alt+Up`/`Alt+Down` line moving, `Ctrl+Enter`/`Ctrl+Shift+Enter` line insertion, auto-closing pairs, matching bracket highlight, toggle line comments (`Ctrl+K c`), crash-safe atomic saves, unsaved-changes confirmation popup, and external file change detection.
+- **Navigation, Search & Session Restore**: Automatic per-workspace **Session Restore** (reopens tabs and cursor positions on launch), Welcome Screen dashboard with TrueColor Unicode half-block logo and MRU Recent Projects/Files, In-app Project Switcher (`Ctrl+K P`), Filterable Open Tabs switcher (`Ctrl+K Tab`), Quick Open (`Ctrl+K p`, supports `:line`), **Regex (`Alt+R`), Whole-Word (`Alt+W`), File-Glob Filter & Project-Wide Search & Replace** (`Ctrl+K /` with `Ctrl+H` replace mode), In-file Find & Replace (`Ctrl+K f` / `Ctrl+K h`), and File Tree operations (`a` new file, `A` new folder, `r`/`F2` rename, `m` move with `Tab` path suggestions, `Space` mark & `p`/`P` place, `d`/`Del` delete).
 - **Handcrafted Themes (`Ctrl+K t`)**: Instant live-preview switching between **Mango Midnight Dusk (Dark)** (`#19161D`) and **Mango Sunlit Parchment (Light)** (`#F5F2EA`), persisted in `config.json`.
 
 ---
@@ -119,9 +119,11 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | :--- | :--- |
 | **`Alt+1` / `Alt+2` / `Alt+3`** | Switch top-level workspace (**1 Editor** · **2 Git** · **3 Agents**) |
 | **`Ctrl+K P`** | Switch Project (MRU fuzzy picker with dirty-tab guard) |
+| **`Ctrl+K Space`** | Fuzzy Command Palette (search & run any editor/LSP/view action) |
 | **`Ctrl+K p`** | Quick Open file (supports `file:line` & `:line`) |
-| **`Ctrl+K /`** | Project-wide Search with live context preview |
-| **`Ctrl+K f` / `h`** | Find / Find & Replace in file |
+| **`Ctrl+K /`** | Project-wide Search & Replace (`Alt+R` regex, `Alt+W` whole-word, `Tab` file glob, `Ctrl+H` replace) |
+| **`Ctrl+K f` / `h`** | Find / Find & Replace in file (`Alt+R` regex, `Alt+W` whole-word) |
+| **`Ctrl+K o` / `l o`** | Go to Symbol in file / Workspace Symbols |
 | **`Ctrl+K g`** | Go to Line |
 | **`Ctrl+K j`** | Jump Mode (2-letter word labels: `j` jump / `s` select inclusive) |
 | **`Ctrl+K b`** | Focus file tree |
@@ -133,11 +135,15 @@ All IDE commands live under the discoverable **`Ctrl+K`** Which-Key leader menu 
 | **`Ctrl+K c` / `=`** | Toggle Line Comment / Format Document |
 | **`Ctrl+K e`** | File Errors transient (`n`/`p`, `Enter` focus cursor, `v`/Shift select & copy) |
 | **`Ctrl+K l r` / `c` / `f` / `l`** | Restart LSPs / Configure & Install LSP / Select Formatter / Select Linter (`Ctrl+A` related-extension scope) |
-| **`Ctrl+K l e` / `s` / `S`** | Project Diagnostics / Signature Help / Smart Expand/Shrink Selection (`←`/`→`) |
+| **`Ctrl+K l e` / `i` / `s` / `S`** | Project Diagnostics / Toggle Inlay Hints / Signature Help / Smart Expand/Shrink Selection |
 | **`Ctrl+K v v` / `-` / `x`** | Split vertical / horizontal / Close split pane |
 | **`Ctrl+K ←/→/↑/↓`** | Switch split pane |
-| **`Ctrl+K v b` / `m` / `h` / `w`** | Show-Hide file tree / Markdown Preview / Git Hunk Diff & Revert / Cycle ARKAW |
+| **`Ctrl+K v b` / `m` / `h` / `g`** | Show-Hide file tree / Markdown Preview / Git Hunk Diff / Inline Git Blame |
+| **`Ctrl+K v z` / `k` / `w`** | Toggle Word Wrap (`Alt+Z`) / Toggle Meow Mode / Cycle ARKAW |
 | **`Ctrl+K t`** | Theme Selector (live preview) |
+| **`Ctrl+D` / `Ctrl+U` / `Ctrl+Alt+↑↓` / `Alt+Click`** | Multicursor: Add next occurrence / Undo last cursor / vertical / click |
+| **`Alt+Shift+↓` / `Ctrl+]`** | Duplicate Line or Selection / Jump to Matching Bracket |
+| **`Alt+Z`** | Toggle Soft Word Wrap |
 | **`Ctrl+S` / `Ctrl+Q`** | Save / Quit |
 | **`Ctrl+Z` / `Ctrl+Y`** | Undo / Redo |
 | **`Ctrl+X`** | Cut selection (or delete line when nothing selected) |
@@ -157,6 +163,13 @@ Stored at `os.UserConfigDir()/mango/config.json` (inspect with `mg --config-path
 {
   "theme": "mango-midnight-dusk",
   "tabWidth": 4,
+  "insertSpaces": null,
+  "trimTrailingWhitespace": false,
+  "wordWrap": false,
+  "inlayHints": true,
+  "gitBlame": false,
+  "modalMode": "",
+  "restoreSession": true,
   "formatOnSave": false,
   "showFileTree": true,
   "fileTreeWidth": 30,

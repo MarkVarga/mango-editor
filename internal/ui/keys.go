@@ -56,7 +56,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.handleAgentKey(k)
 	}
 	if m.workspace == wsGit {
-		gitModalOpen := m.gitView != nil && (m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.viewer != nil || m.gitView.discard != nil)
+		gitModalOpen := m.gitView != nil && (m.gitView.commit != nil || m.gitView.branch != nil || m.gitView.stash != nil || m.gitView.viewer != nil || m.gitView.discard != nil)
 		if !gitModalOpen {
 			switch stroke {
 			case "alt+1":
@@ -92,6 +92,12 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.projectPick != nil { // Project switcher modal: takes every key
 		return m, m.handleProjectPickerKey(stroke, k.Text)
+	}
+	if m.cmdPal != nil { // Command Palette modal: takes every key
+		return m, m.handleCommandPaletteKey(stroke, k.Text)
+	}
+	if m.symPick != nil { // Symbol picker modal: takes every key
+		return m, m.handleSymbolPickerKey(stroke, k.Text)
 	}
 	if m.jump != nil { // Jump Mode (Ctrl+K j): takes every key
 		m.handleJumpKey(stroke, k.Text)
@@ -146,12 +152,16 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.lspPopOpen && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" {
+		return m, m.handleLSPStatusKey(stroke, k.Text)
+	}
 	if m.hover != nil && m.hover.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" { // modal, like the pick list
 		return m, m.focusedHoverKey(stroke, k.Text)
 	}
-	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K keeps it, Enter focuses, e expands/collapses, Esc closes only, any other key closes and then acts
+	if m.hover != nil && !m.chordArmed { // unfocused: Ctrl+K (or Meow Space) keeps it, Enter focuses, e expands/collapses, Esc closes only, any other key closes and then acts
 		switch {
 		case stroke == "ctrl+k":
+		case m.meowEnabled() && m.meowNormal && (stroke == "space" || k.Text == " "):
 		case stroke == "enter":
 			m.focusHover()
 			return m, nil
@@ -329,9 +339,9 @@ func (m *Model) treeKey(stroke, text string) tea.Cmd {
 	case "d", "delete":
 		m.openTreeDelete()
 		return nil
-	case "up":
+	case "up", "ctrl+p":
 		m.treeSel = max(0, m.treeSel-1)
-	case "down":
+	case "down", "ctrl+n":
 		m.treeSel = min(len(nodes)-1, m.treeSel+1)
 	case "pgup":
 		m.treeSel = max(0, m.treeSel-m.bodyHeight())
@@ -385,6 +395,22 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 			return nil
 		}
 	}
+	if m.meowEnabled() {
+		if edited, cmd, handled := m.handleMeowKey(stroke, text); handled {
+			if edited {
+				return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
+			}
+			return cmd
+		}
+	}
+	if m.hasMultiCursor() {
+		if edited, cmd, handled := m.multiCursorKey(stroke, text); handled {
+			if edited {
+				return tea.Batch(cmd, scheduleHighlight(m.buf, m.buf.Version))
+			}
+			return cmd
+		}
+	}
 	b := m.buf
 	oldLines, oldEndLen := 0, 0
 	if m.snip != nil && m.snip.tab == m.tab {
@@ -434,6 +460,20 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 		if !m.cycleSignature(1) {
 			edited = m.moveLines(1)
 		}
+	case "alt+shift+down":
+		edited = m.duplicateLineOrSelection()
+	case "alt+z":
+		m.toggleWordWrap()
+	case "ctrl+]":
+		m.jumpToMatchingBracket()
+	case "ctrl+d":
+		m.addNextOccurrence()
+	case "ctrl+u":
+		m.undoCursorOp()
+	case "ctrl+alt+up":
+		m.addCursorVertical(-1)
+	case "ctrl+alt+down":
+		m.addCursorVertical(1)
 	case "ctrl+a":
 		last := b.LineCount() - 1
 		m.anchor, m.selecting = buffer.Pos{}, true
@@ -500,7 +540,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 			first, last := m.selectedLineRange()
 			edited = m.indentLines(first, last)
 		} else {
-			edited = replace(func() bool { m.cur = b.Insert(m.cur, '\t'); return true })
+			edited = replace(func() bool { return m.insertTab() })
 		}
 	case "shift+tab":
 		first, last := m.selectedLineRange()

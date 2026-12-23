@@ -110,9 +110,10 @@
     {
       group: "Files & Search",
       items: [
+        ["Ctrl+K Space", "Fuzzy Command Palette (all commands)"],
         ["Ctrl+K p", "Quick Open file (supports :line)"],
-        ["Ctrl+K /", "Search in project with live preview"],
-        ["Ctrl+K f / h", "Find / Find & Replace in file"],
+        ["Ctrl+K /", "Project Search & Replace (Alt+R regex, Alt+W word, Tab glob, Ctrl+H replace)"],
+        ["Ctrl+K f / h", "Find / Find & Replace in file (Alt+R regex, Alt+W whole-word)"],
         ["Ctrl+K g", "Go to Line"],
         ["Ctrl+K j", "Jump / Select word (2-letter labels)"],
         ["Ctrl+K b", "Focus file tree"],
@@ -124,10 +125,12 @@
       group: "Code & +LSP Tools (Ctrl+K l)",
       items: [
         ["Ctrl+K d / r", "Go to Definition / Find References"],
+        ["Ctrl+K o / l o", "Go to Symbol (file outline / workspace)"],
         ["Ctrl+K i", "Hover info (Enter focus, e expand types, v select)"],
         ["Ctrl+K n / a", "Rename Symbol / Code Actions"],
         ["Ctrl+K c / =", "Toggle line comment / Format Document"],
         ["Ctrl+K e", "File Errors popup (n/p, Enter cursor, v select)"],
+        ["Ctrl+K l i / ?", "Toggle LSP Inlay Hints / LSP Status Popover"],
         ["Ctrl+K l r / c", "Restart LSPs / Configure & Install LSP"],
         ["Ctrl+K l f / l", "Select Formatter / Select Linter (Ctrl+A scope)"],
         ["Ctrl+K l e / s / S", "Project Diagnostics / Signature Help / Smart Select"]
@@ -140,7 +143,8 @@
         ["Ctrl+K v v / -", "Split vertical / horizontal"],
         ["Ctrl+K ←/→/↑/↓", "Switch split pane directionally"],
         ["Ctrl+K v x / b", "Close split pane / Show-Hide file tree"],
-        ["Ctrl+K v m / h", "Markdown Preview / Git Hunk Diff & Revert"],
+        ["Ctrl+K v m / h / g", "Markdown Preview / Git Hunk Diff / Inline Git Blame"],
+        ["Ctrl+K v z / k", "Toggle Soft Word Wrap (Alt+Z) / Toggle Meow Modal Mode"],
         ["Ctrl+K v w", "Cycle ARKAW keep-awake (auto/on/off)"],
         ["Ctrl+K t / ?", "Select theme / Scrollable cheatsheet"]
       ]
@@ -154,6 +158,7 @@
         ["v", "Visual multi-line diff selection"],
         ["x", "Discard change (confirm modal)"],
         ["c / C", "Commit / Amend commit"],
+        ["z", "Git Stash modal (push / pop / apply / drop)"],
         ["b / P / F", "Branch switcher / Push / Pull"]
       ]
     },
@@ -174,6 +179,12 @@
         ["Ctrl+S / Q", "Save file / Quit (guards active agents)"],
         ["Ctrl+Z / Y", "Undo / Redo (or Ctrl+Shift+Z)"],
         ["Ctrl+C / X / V", "Copy / Cut (or line) / Paste"],
+        ["Ctrl+D / Ctrl+U", "Add next occurrence / Undo last cursor (Multicursor)"],
+        ["Ctrl+Alt+↑ / ↓", "Add cursor above / below"],
+        ["Alt+Click", "Toggle cursor at click position"],
+        ["Alt+Shift+↓", "Duplicate line or selection"],
+        ["Ctrl+]", "Jump to matching bracket"],
+        ["Alt+Z", "Toggle soft word wrap"],
         ["Alt+Shift+→", "Start Smart Select & expand"],
         ["Ctrl+Space", "LSP Completion & Snippets"],
         ["Ctrl+P", "Parameter hints / Signature help (or Ctrl+K l s)"],

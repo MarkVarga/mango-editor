@@ -73,6 +73,19 @@ type gitBranchModal struct {
 	err      string
 }
 
+type gitStashModal struct {
+	entries []git.StashEntry
+	sel     int
+	pushing bool
+	pushIn  *renameBox
+	err     string
+}
+
+type gitStashesMsg struct {
+	entries []git.StashEntry
+	err     error
+}
+
 type gitCommitViewer struct {
 	hash  string
 	lines []string
@@ -95,6 +108,7 @@ type gitWorkspace struct {
 	discard *gitDiscardTarget
 	commit  *gitCommitModal
 	branch  *gitBranchModal
+	stash   *gitStashModal
 	viewer  *gitCommitViewer
 	busyMsg string
 }
@@ -425,6 +439,10 @@ func (m *Model) handleGitKey(stroke, text string) tea.Cmd {
 	if gv.branch != nil {
 		return m.handleGitBranchKey(stroke, text)
 	}
+	// 2b. Stash modal captures all input.
+	if gv.stash != nil {
+		return m.handleGitStashKey(stroke, text)
+	}
 	// 3. Commit diff inspector captures navigation.
 	if gv.viewer != nil {
 		return m.handleGitViewerKey(stroke, text)
@@ -480,12 +498,12 @@ func (m *Model) handleGitKey(stroke, text string) tea.Cmd {
 	}
 
 	switch {
-	case stroke == "up" || stroke == "k" || text == "k":
+	case stroke == "up" || stroke == "k" || text == "k" || stroke == "ctrl+p":
 		if gv.sel > 0 {
 			gv.sel--
 			m.clampGitSelection(rows, listH)
 		}
-	case stroke == "down" || stroke == "j" || text == "j":
+	case stroke == "down" || stroke == "j" || text == "j" || stroke == "ctrl+n":
 		if gv.sel+1 < len(rows) {
 			gv.sel++
 			m.clampGitSelection(rows, listH)
@@ -549,6 +567,12 @@ func (m *Model) handleGitKey(stroke, text string) tea.Cmd {
 		return func() tea.Msg {
 			branches, err := git.Branches(context.Background(), root)
 			return gitBranchesMsg{branches: branches, err: err}
+		}
+	case stroke == "z" || text == "z":
+		root := m.gitRoot
+		return func() tea.Msg {
+			entries, err := git.StashList(context.Background(), root)
+			return gitStashesMsg{entries: entries, err: err}
 		}
 	case stroke == "P" || text == "P":
 		gv.busyMsg = "pushing..."
@@ -843,11 +867,11 @@ func (m *Model) handleGitBranchKey(stroke, text string) tea.Cmd {
 	switch {
 	case stroke == "esc" || stroke == "q" || text == "q":
 		m.gitView.branch = nil
-	case stroke == "up" || stroke == "k" || text == "k":
+	case stroke == "up" || stroke == "k" || text == "k" || stroke == "ctrl+p":
 		if bm.sel > 0 {
 			bm.sel--
 		}
-	case stroke == "down" || stroke == "j" || text == "j":
+	case stroke == "down" || stroke == "j" || text == "j" || stroke == "ctrl+n":
 		if bm.sel+1 < len(bm.branches) {
 			bm.sel++
 		}
@@ -875,9 +899,9 @@ func (m *Model) handleGitViewerKey(stroke, text string) tea.Cmd {
 	switch {
 	case stroke == "esc" || stroke == "q" || text == "q":
 		m.gitView.viewer = nil
-	case stroke == "up" || stroke == "k" || text == "k":
+	case stroke == "up" || stroke == "k" || text == "k" || stroke == "ctrl+p":
 		v.top = max(0, v.top-1)
-	case stroke == "down" || stroke == "j" || text == "j":
+	case stroke == "down" || stroke == "j" || text == "j" || stroke == "ctrl+n":
 		v.top = min(maxTop, v.top+1)
 	case stroke == "pgup" || stroke == "ctrl+u":
 		v.top = max(0, v.top-max(1, m.bodyHeight()/2))
@@ -988,6 +1012,7 @@ func (m Model) renderGitWorkspace(h, w int) []string {
 			wkKeyStyle.Render("x") + " " + gitContextStyle.Render("discard") + "  " +
 			wkKeyStyle.Render("c/C") + " " + gitContextStyle.Render("commit/amend") + "  " +
 			wkKeyStyle.Render("b") + " " + gitContextStyle.Render("branch") + "  " +
+			wkKeyStyle.Render("z") + " " + gitContextStyle.Render("stash") + "  " +
 			wkKeyStyle.Render("P/F") + " " + gitContextStyle.Render("push/pull") + "  " +
 			wkKeyStyle.Render("Enter") + " " + gitContextStyle.Render("open") + "  " +
 			wkKeyStyle.Render("q") + " " + gitContextStyle.Render("editor")
@@ -998,6 +1023,8 @@ func (m Model) renderGitWorkspace(h, w int) []string {
 		out = m.overlayGitCommitModal(out, w)
 	} else if gv.branch != nil {
 		out = m.overlayGitBranchModal(out, w)
+	} else if gv.stash != nil {
+		out = m.overlayGitStashModal(out, w)
 	} else if gv.discard != nil {
 		out = m.overlayGitDiscardModal(out, w)
 	}

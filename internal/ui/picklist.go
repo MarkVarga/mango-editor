@@ -111,9 +111,9 @@ func newPickList(noun string, locs []lsp.Location, code []string, sel int) *pick
 func (p *pickList) key(stroke string) (*pickItem, bool) {
 	last := len(p.items) - 1
 	switch stroke {
-	case "up":
+	case "up", "ctrl+p":
 		p.sel = max(0, p.sel-1)
-	case "down":
+	case "down", "ctrl+n":
 		p.sel = min(last, p.sel+1)
 	case "pgup":
 		p.sel = max(0, p.sel-p.maxRows())

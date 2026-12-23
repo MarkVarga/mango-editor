@@ -137,8 +137,12 @@ func (ps *popupSelection) enterCursor(plain [][]rune, top int) {
 }
 
 // handleKey processes cursor navigation, text selection, and copy keys for a popup.
+// handleKey processes cursor navigation, selection, and copy keys inside a
+// focused popup (hover or error detail). When meow is true, Meow-style
+// selection-first keys (w, b, x, H/J/K/L, ;, g, 0/$) also work inside the
+// popup and stray printable keys are swallowed instead of closing the popup.
 // Returns (handled, copyText).
-func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *int, rows int) (handled bool, copied string) {
+func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *int, rows int, meow bool) (handled bool, copied string) {
 	if len(plain) == 0 {
 		return false, ""
 	}
@@ -155,6 +159,64 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 			*top = ps.cur.Line - rows + 1
 		}
 		*top = max(0, min(*top, max(0, len(plain)-rows)))
+	}
+	popupWordNext := func() {
+		pos := clampPopupPos(ps.cur, plain)
+		for {
+			line := plain[pos.Line]
+			if pos.Col < len(line) && isMeowWordRune(line[pos.Col]) {
+				break
+			}
+			if pos.Col < len(line) {
+				pos.Col++
+			} else if pos.Line+1 < len(plain) {
+				pos.Line++
+				pos.Col = 0
+			} else {
+				return
+			}
+		}
+		start := pos
+		line := plain[pos.Line]
+		for pos.Col < len(line) && isMeowWordRune(line[pos.Col]) {
+			pos.Col++
+		}
+		if meow {
+			ps.anchor = start
+			ps.selecting = true
+		} else if !ps.selecting {
+			ps.anchor = pos
+		}
+		ps.cur = pos
+	}
+	popupWordPrev := func() {
+		pos := clampPopupPos(ps.cur, plain)
+		for {
+			if pos.Col > 0 {
+				pos.Col--
+			} else if pos.Line > 0 {
+				pos.Line--
+				pos.Col = len(plain[pos.Line])
+				continue
+			} else {
+				return
+			}
+			if isMeowWordRune(plain[pos.Line][pos.Col]) {
+				break
+			}
+		}
+		end := buffer.Pos{Line: pos.Line, Col: pos.Col + 1}
+		line := plain[pos.Line]
+		for pos.Col > 0 && isMeowWordRune(line[pos.Col-1]) {
+			pos.Col--
+		}
+		if meow {
+			ps.anchor = end
+			ps.selecting = true
+		} else if !ps.selecting {
+			ps.anchor = pos
+		}
+		ps.cur = pos
 	}
 
 	// Ctrl+A selects all popup content.
@@ -216,11 +278,33 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		}
 		return false, ""
 	}
+	if stroke == "q" || text == "q" {
+		return false, ""
+	}
+
+	key := stroke
+	if len(text) == 1 && (stroke == text || stroke == "shift+"+strings.ToLower(text)) {
+		key = text
+	}
 
 	// Movement keys inside active cursor mode.
-	switch stroke {
+	switch key {
 	case "left", "right", "up", "down", "home", "end", "pgup", "pgdown":
-		ps.moveCursor(stroke, plain, rows)
+		ps.moveCursor(key, plain, rows)
+		if !ps.selecting {
+			ps.anchor = ps.cur
+		}
+		keepVisible()
+		return true, ""
+	case "ctrl+n", "j":
+		ps.moveCursor("down", plain, rows)
+		if !ps.selecting {
+			ps.anchor = ps.cur
+		}
+		keepVisible()
+		return true, ""
+	case "ctrl+p", "k":
+		ps.moveCursor("up", plain, rows)
 		if !ps.selecting {
 			ps.anchor = ps.cur
 		}
@@ -240,20 +324,69 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		}
 		keepVisible()
 		return true, ""
-	case "j":
-		ps.moveCursor("down", plain, rows)
+	case "H", "J", "K", "L":
+		if !ps.selecting {
+			ps.anchor = ps.cur
+			ps.selecting = true
+		}
+		dir := map[string]string{"H": "left", "J": "down", "K": "up", "L": "right"}[key]
+		ps.moveCursor(dir, plain, rows)
+		keepVisible()
+		return true, ""
+	case "0", "^":
+		ps.moveCursor("home", plain, rows)
 		if !ps.selecting {
 			ps.anchor = ps.cur
 		}
 		keepVisible()
 		return true, ""
-	case "k":
-		ps.moveCursor("up", plain, rows)
+	case "$":
+		ps.moveCursor("end", plain, rows)
 		if !ps.selecting {
 			ps.anchor = ps.cur
 		}
 		keepVisible()
 		return true, ""
+	case "w", "e":
+		popupWordNext()
+		keepVisible()
+		return true, ""
+	case "b":
+		popupWordPrev()
+		keepVisible()
+		return true, ""
+	case ";":
+		if ps.selecting && ps.anchor != ps.cur {
+			ps.anchor, ps.cur = ps.cur, ps.anchor
+			keepVisible()
+		}
+		return true, ""
+	case "g":
+		ps.selecting = false
+		ps.anchor = ps.cur
+		return true, ""
+	}
+	if meow {
+		if key == "x" {
+			cur := clampPopupPos(ps.cur, plain)
+			if ps.selecting {
+				s, e, _ := ps.bounds(plain)
+				nextLine := min(len(plain)-1, e.Line+1)
+				ps.anchor = buffer.Pos{Line: s.Line, Col: 0}
+				ps.cur = buffer.Pos{Line: nextLine, Col: len(plain[nextLine])}
+			} else {
+				ps.anchor = buffer.Pos{Line: cur.Line, Col: 0}
+				ps.cur = buffer.Pos{Line: cur.Line, Col: len(plain[cur.Line])}
+				ps.selecting = true
+			}
+			keepVisible()
+			return true, ""
+		}
+		if len(text) > 0 {
+			// Swallow other printable letters in Meow mode so focused hover doesn't
+			// unexpectedly close and leak subsequent keys into the buffer.
+			return true, ""
+		}
 	}
 	return false, ""
 }

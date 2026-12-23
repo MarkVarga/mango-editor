@@ -63,6 +63,59 @@ func detectIndentUnit(b *buffer.Buffer) string {
 	}
 }
 
+// indentUnit returns the effective indentation unit for the active buffer,
+// honoring .editorconfig -> explicit config.InsertSpaces/TabWidth -> detectIndentUnit.
+func (m Model) indentUnit() string {
+	if m.buf == nil {
+		return "\t"
+	}
+	if m.tab != nil {
+		ec := m.tab.ec
+		if ec.IndentStyle == "tab" {
+			return "\t"
+		}
+		if ec.IndentStyle == "space" {
+			n := ec.IndentSize
+			if n <= 0 {
+				n = m.cfg.TabWidth
+			}
+			if n <= 0 {
+				n = 4
+			}
+			return strings.Repeat(" ", n)
+		}
+	}
+	if m.cfg.InsertSpaces != nil {
+		if !*m.cfg.InsertSpaces {
+			return "\t"
+		}
+		n := m.cfg.TabWidth
+		if n <= 0 {
+			n = 4
+		}
+		return strings.Repeat(" ", n)
+	}
+	return detectIndentUnit(m.buf)
+}
+
+// insertTab inserts a tab character or the number of spaces needed to reach
+// the next tab stop according to m.indentUnit().
+func (m *Model) insertTab() bool {
+	unit := m.indentUnit()
+	if unit == "\t" {
+		m.cur = m.buf.Insert(m.cur, '\t')
+		return true
+	}
+	step := max(1, len(unit))
+	vc := visualCol(m.buf.Line(m.cur.Line), m.cur.Col)
+	n := step - (vc % step)
+	if n <= 0 {
+		n = step
+	}
+	m.cur = insertRunes(m.buf, m.cur, []rune(strings.Repeat(" ", n)))
+	return true
+}
+
 func isColonIndentExt(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".py", ".pyw", ".yaml", ".yml":
@@ -122,12 +175,12 @@ func (m *Model) insertAutoIndentNewline() bool {
 	extra := ""
 	splitPair := false
 	if closer, ok := matchingCloser(lastBefore); ok {
-		extra = detectIndentUnit(b)
+		extra = m.indentUnit()
 		if firstAfter == closer {
 			splitPair = true
 		}
 	} else if lastBefore == ':' && isColonIndentExt(b.Path) {
-		extra = detectIndentUnit(b)
+		extra = m.indentUnit()
 	}
 
 	if indentStr == "" && extra == "" {
@@ -162,9 +215,9 @@ func (m *Model) insertLineBelow() bool {
 	if end > 0 {
 		last := line[end-1]
 		if _, ok := matchingCloser(last); ok {
-			extra = detectIndentUnit(b)
+			extra = m.indentUnit()
 		} else if last == ':' && isColonIndentExt(b.Path) {
-			extra = detectIndentUnit(b)
+			extra = m.indentUnit()
 		}
 	}
 
@@ -194,6 +247,41 @@ func (m *Model) insertLineAbove() bool {
 		}
 		m.cur = p
 	})
+	return true
+}
+
+// duplicateLineOrSelection duplicates the active selection inline (selecting
+// the duplicated copy) or duplicates the current line directly below when
+// nothing is selected, wrapped in a single atomic undo step.
+func (m *Model) duplicateLineOrSelection() bool {
+	b := m.buf
+	if b == nil {
+		return false
+	}
+	if start, end, hasSel := m.selection(); hasSel {
+		sel := b.TextRange(start, end)
+		if sel == "" {
+			return false
+		}
+		var newEnd buffer.Pos
+		b.Atomic(func() {
+			newEnd = insertTextAt(b, end, sel)
+		})
+		m.anchor = end
+		m.cur = newEnd
+		m.selecting = true
+		m.scrollToCursor()
+		return true
+	}
+	l := m.cur.Line
+	lineCopy := append([]rune(nil), b.Line(l)...)
+	col := m.cur.Col
+	b.Atomic(func() {
+		p := b.InsertNewline(buffer.Pos{Line: l, Col: len(b.Line(l))})
+		insertRunes(b, p, lineCopy)
+	})
+	m.cur = b.Clamp(buffer.Pos{Line: l + 1, Col: col})
+	m.scrollToCursor()
 	return true
 }
 
@@ -276,7 +364,7 @@ func (m Model) selectedLineRange() (first, last int) {
 // inside a single undo step, keeping the selection and cursor aligned.
 func (m *Model) indentLines(first, last int) bool {
 	b := m.buf
-	unit := detectIndentUnit(b)
+	unit := m.indentUnit()
 	rs := []rune(unit)
 	delta := len(rs)
 
@@ -313,7 +401,7 @@ func (m *Model) indentLines(first, last int) bool {
 // aligned.
 func (m *Model) dedentLines(first, last int) bool {
 	b := m.buf
-	unit := detectIndentUnit(b)
+	unit := m.indentUnit()
 	spaceStep := 4
 	if unit != "\t" {
 		spaceStep = len([]rune(unit))

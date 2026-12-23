@@ -60,9 +60,9 @@ func (a *actionMenu) key(stroke string) (chosen *actionItem, closed bool) {
 		return nil, true
 	}
 	switch stroke {
-	case "up":
+	case "up", "ctrl+p":
 		a.sel = max(0, a.sel-1)
-	case "down":
+	case "down", "ctrl+n":
 		a.sel = min(len(a.items)-1, a.sel+1)
 	case "home":
 		a.sel = 0

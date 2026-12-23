@@ -51,35 +51,48 @@ type LinterConfig struct {
 // Every field is normalized/clamped on load so invalid or extreme values
 // (whether hand-edited or written by an AI agent) can never break the UI.
 type Config struct {
-	Theme               string                     `json:"theme,omitempty"`
-	TabWidth            int                        `json:"tabWidth"`
-	FormatOnSave        bool                       `json:"formatOnSave"`
-	ShowFileTree        bool                       `json:"showFileTree"`
-	FileTreeWidth       int                        `json:"fileTreeWidth"`
-	ShowLineNumbers     bool                       `json:"showLineNumbers"`
-	HighlightActiveLine bool                       `json:"highlightActiveLine"`
-	ShowWelcomeLogo     bool                       `json:"showWelcomeLogo"`
-	MouseEnabled        bool                       `json:"mouseEnabled"`
-	ArkawMode           string                     `json:"arkawMode,omitempty"`
-	CustomColors        map[string]string          `json:"customColors,omitempty"`
-	CustomLSPs          map[string]LSPServerConfig `json:"customLSPs,omitempty"`
-	CustomFormatters    map[string]FormatterConfig `json:"customFormatters,omitempty"`
-	CustomLinters       map[string]LinterConfig    `json:"customLinters,omitempty"`
+	Theme                  string                     `json:"theme,omitempty"`
+	TabWidth               int                        `json:"tabWidth"`
+	InsertSpaces           *bool                      `json:"insertSpaces,omitempty"`
+	TrimTrailingWhitespace bool                       `json:"trimTrailingWhitespace"`
+	FormatOnSave           bool                       `json:"formatOnSave"`
+	WordWrap               bool                       `json:"wordWrap"`
+	InlayHints             bool                       `json:"inlayHints"`
+	GitBlame               bool                       `json:"gitBlame"`
+	ModalMode              string                     `json:"modalMode,omitempty"`
+	RestoreSession         bool                       `json:"restoreSession"`
+	ShowFileTree           bool                       `json:"showFileTree"`
+	FileTreeWidth          int                        `json:"fileTreeWidth"`
+	ShowLineNumbers        bool                       `json:"showLineNumbers"`
+	HighlightActiveLine    bool                       `json:"highlightActiveLine"`
+	ShowWelcomeLogo        bool                       `json:"showWelcomeLogo"`
+	MouseEnabled           bool                       `json:"mouseEnabled"`
+	ArkawMode              string                     `json:"arkawMode,omitempty"`
+	CustomColors           map[string]string          `json:"customColors,omitempty"`
+	CustomLSPs             map[string]LSPServerConfig `json:"customLSPs,omitempty"`
+	CustomFormatters       map[string]FormatterConfig `json:"customFormatters,omitempty"`
+	CustomLinters          map[string]LinterConfig    `json:"customLinters,omitempty"`
 }
 
 // Default returns the built-in default configuration.
 func Default() Config {
 	return Config{
-		Theme:               "mango-midnight-dusk",
-		TabWidth:            4,
-		FormatOnSave:        false,
-		ShowFileTree:        true,
-		FileTreeWidth:       30,
-		ShowLineNumbers:     true,
-		HighlightActiveLine: true,
-		ShowWelcomeLogo:     true,
-		MouseEnabled:        true,
-		ArkawMode:           "auto",
+		Theme:                  "mango-midnight-dusk",
+		TabWidth:               4,
+		TrimTrailingWhitespace: false,
+		FormatOnSave:           false,
+		WordWrap:               false,
+		InlayHints:             true,
+		GitBlame:               false,
+		ModalMode:              "",
+		RestoreSession:         true,
+		ShowFileTree:           true,
+		FileTreeWidth:          30,
+		ShowLineNumbers:        true,
+		HighlightActiveLine:    true,
+		ShowWelcomeLogo:        true,
+		MouseEnabled:           true,
+		ArkawMode:              "auto",
 	}
 }
 
@@ -195,6 +208,12 @@ func (c *Config) normalize() {
 		c.ArkawMode = "off"
 	default:
 		c.ArkawMode = "auto"
+	}
+	switch strings.ToLower(strings.TrimSpace(c.ModalMode)) {
+	case "meow":
+		c.ModalMode = "meow"
+	default:
+		c.ModalMode = ""
 	}
 	if len(c.CustomColors) > 0 {
 		clean := make(map[string]string, len(c.CustomColors))
@@ -346,10 +365,45 @@ func SchemaJSON() string {
       "default": 4,
       "description": "Tab stop width for indentation and LSP formatting."
     },
+    "insertSpaces": {
+      "type": "boolean",
+      "description": "Override indentation style (true = spaces, false = tabs). Omit to auto-detect from .editorconfig and file contents."
+    },
+    "trimTrailingWhitespace": {
+      "type": "boolean",
+      "default": false,
+      "description": "Trim trailing spaces and tabs on save (also honored when set in .editorconfig)."
+    },
     "formatOnSave": {
       "type": "boolean",
       "default": false,
       "description": "Run LSP document formatting automatically on Ctrl+S when a formatter is ready."
+    },
+    "wordWrap": {
+      "type": "boolean",
+      "default": false,
+      "description": "Soft-wrap long lines to the editor viewport width (toggle anytime with Alt+Z or Ctrl+K v z)."
+    },
+    "inlayHints": {
+      "type": "boolean",
+      "default": true,
+      "description": "Display LSP inlay hints (inferred types and parameter names) inline (toggle with Ctrl+K l i)."
+    },
+    "gitBlame": {
+      "type": "boolean",
+      "default": false,
+      "description": "Show inline git blame annotation for the cursor line (toggle with Ctrl+K v g)."
+    },
+    "modalMode": {
+      "type": "string",
+      "enum": ["", "meow"],
+      "default": "",
+      "description": "Optional modal editing mode: empty for standard zero-modal editing, or 'meow' for Emacs Meow-style selection-first modal editing."
+    },
+    "restoreSession": {
+      "type": "boolean",
+      "default": true,
+      "description": "Restore previously open tabs and cursor positions when reopening a workspace folder."
     },
     "showFileTree": {
       "type": "boolean",

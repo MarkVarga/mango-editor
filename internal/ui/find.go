@@ -2,8 +2,10 @@ package ui
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -29,6 +31,9 @@ type findBar struct {
 	showReplace   bool
 	focusReplace  bool
 	caseSensitive bool
+	useRegex      bool
+	wholeWord     bool
+	regexErr      string
 	matches       []findMatch
 	cur           int // index into matches; -1 when none
 	origin        buffer.Pos
@@ -40,11 +45,56 @@ var (
 	findLabelStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
 )
 
-// computeMatches finds all non-overlapping occurrences of query in b.
-// Matching is rune-by-rune so rune column indices stay exact even for
-// case-insensitive Unicode comparisons.
-func computeMatches(b *buffer.Buffer, query []rune, caseSensitive bool) []findMatch {
-	if b == nil || len(query) == 0 {
+func isSearchWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+}
+
+func checkWholeWord(line []rune, startCol, endCol int) bool {
+	if startCol > 0 && isSearchWordRune(line[startCol-1]) {
+		return false
+	}
+	if endCol < len(line) && isSearchWordRune(line[endCol]) {
+		return false
+	}
+	return true
+}
+
+func compileSearchRegex(pattern string, caseSensitive bool) (*regexp.Regexp, error) {
+	if !caseSensitive {
+		pattern = "(?i)" + pattern
+	}
+	return regexp.Compile(pattern)
+}
+
+func byteOffsetsToRuneCols(s string, bStart, bEnd int) (int, int) {
+	rStart := utf8.RuneCountInString(s[:bStart])
+	rEnd := rStart + utf8.RuneCountInString(s[bStart:bEnd])
+	return rStart, rEnd
+}
+
+// findLineMatches finds all non-overlapping matches on a single line using
+// literal or regex mode, with optional case sensitivity and whole-word checks.
+func findLineMatches(line []rune, query []rune, caseSensitive, wholeWord bool, re *regexp.Regexp) [][2]int {
+	if re != nil {
+		s := string(line)
+		locs := re.FindAllStringIndex(s, -1)
+		if len(locs) == 0 {
+			return nil
+		}
+		var out [][2]int
+		for _, loc := range locs {
+			if loc[0] == loc[1] {
+				continue // skip zero-width regex matches to avoid infinite loops
+			}
+			sc, ec := byteOffsetsToRuneCols(s, loc[0], loc[1])
+			if wholeWord && !checkWholeWord(line, sc, ec) {
+				continue
+			}
+			out = append(out, [2]int{sc, ec})
+		}
+		return out
+	}
+	if len(query) == 0 || len(line) < len(query) {
 		return nil
 	}
 	needle := query
@@ -55,33 +105,57 @@ func computeMatches(b *buffer.Buffer, query []rune, caseSensitive bool) []findMa
 		}
 	}
 	n := len(needle)
+	var out [][2]int
+	for col := 0; col <= len(line)-n; {
+		matched := true
+		for j := 0; j < n; j++ {
+			r := line[col+j]
+			if !caseSensitive {
+				r = unicode.ToLower(r)
+			}
+			if r != needle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			if !wholeWord || checkWholeWord(line, col, col+n) {
+				out = append(out, [2]int{col, col + n})
+				col += n
+				continue
+			}
+		}
+		col++
+	}
+	return out
+}
+
+// computeMatches finds all non-overlapping occurrences of query in b.
+func computeMatches(b *buffer.Buffer, query []rune, caseSensitive bool) []findMatch {
+	ms, _ := computeMatchesExt(b, query, caseSensitive, false, false)
+	return ms
+}
+
+func computeMatchesExt(b *buffer.Buffer, query []rune, caseSensitive, useRegex, wholeWord bool) ([]findMatch, error) {
+	if b == nil || len(query) == 0 {
+		return nil, nil
+	}
+	var re *regexp.Regexp
+	if useRegex {
+		var err error
+		re, err = compileSearchRegex(string(query), caseSensitive)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var out []findMatch
 	for ln := 0; ln < b.LineCount(); ln++ {
 		line := b.Line(ln)
-		if len(line) < n {
-			continue
-		}
-		for col := 0; col <= len(line)-n; {
-			matched := true
-			for j := 0; j < n; j++ {
-				r := line[col+j]
-				if !caseSensitive {
-					r = unicode.ToLower(r)
-				}
-				if r != needle[j] {
-					matched = false
-					break
-				}
-			}
-			if matched {
-				out = append(out, findMatch{line: ln, startCol: col, endCol: col + n})
-				col += n
-			} else {
-				col++
-			}
+		for _, span := range findLineMatches(line, query, caseSensitive, wholeWord, re) {
+			out = append(out, findMatch{line: ln, startCol: span[0], endCol: span[1]})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // openFind opens (or re-focuses) the Find / Replace bar.
@@ -139,7 +213,14 @@ func (m *Model) refreshFind(jumpFromOrigin bool) {
 	}
 	m.lastFindQuery = string(f.query)
 	m.lastFindCase = f.caseSensitive
-	f.matches = computeMatches(m.buf, f.query, f.caseSensitive)
+	var err error
+	f.matches, err = computeMatchesExt(m.buf, f.query, f.caseSensitive, f.useRegex, f.wholeWord)
+	if err != nil {
+		f.regexErr = err.Error()
+		f.cur = -1
+		return
+	}
+	f.regexErr = ""
 	if len(f.matches) == 0 {
 		f.cur = -1
 		return
@@ -290,16 +371,24 @@ func (m *Model) handleFindKey(stroke, text string) (editedBuf bool) {
 		f.caseSensitive = !f.caseSensitive
 		m.refreshFind(true)
 		return false
+	case "alt+r":
+		f.useRegex = !f.useRegex
+		m.refreshFind(true)
+		return false
+	case "alt+w":
+		f.wholeWord = !f.wholeWord
+		m.refreshFind(true)
+		return false
 	case "enter":
 		if f.showReplace && f.focusReplace {
 			return m.findReplaceCurrent()
 		}
 		m.findStep(1)
 		return false
-	case "shift+enter", "up", "alt+p":
+	case "shift+enter", "up", "alt+p", "ctrl+p":
 		m.findStep(-1)
 		return false
-	case "down", "alt+n":
+	case "down", "alt+n", "ctrl+n":
 		m.findStep(1)
 		return false
 	case "alt+enter", "ctrl+r":
@@ -400,11 +489,21 @@ func renderFindField(text []rune, cur int, allSel, focused bool, fieldW int) str
 	return sb.String()
 }
 
+func renderSearchToggleStrip(caseSens, wholeWord, useRegex bool) string {
+	item := func(on bool, key, label string) string {
+		if on {
+			return wkKeyStyle.Render("[✓] " + key + " " + label)
+		}
+		return hintStyle.Render("[ ] " + key + " " + label)
+	}
+	return " " + item(caseSens, "Alt+C", "Case") + "  " + item(wholeWord, "Alt+W", "Word") + "  " + item(useRegex, "Alt+R", "Regex")
+}
+
 func (f *findBar) lines(editorW int) []string {
 	if editorW < 10 {
 		return nil
 	}
-	inner := min(44, editorW-2)
+	inner := min(56, editorW-2)
 	inner = max(1, inner)
 
 	countStr := ""
@@ -415,26 +514,26 @@ func (f *findBar) lines(editorW int) []string {
 			countStr = fmt.Sprintf(" (%d/%d)", f.cur+1, len(f.matches))
 		}
 	}
-	caseTag := ""
-	if f.caseSensitive {
-		caseTag = " [Aa]"
-	}
-	title := " Find" + countStr + caseTag + " "
+	title := " Find" + countStr + " "
 	tTrunc := ansi.Truncate(title, inner, "")
 	top := pickBoxStyle.Render("┌" + tTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(tTrunc))) + "┐")
 
-	labelW := 5 // "Find " or "Repl "
+	labelW := 8 // "Find    " or "Replace "
 	fieldW := max(1, inner-labelW-1)
-	findRow := findLabelStyle.Render("Find ") + renderFindField(f.query, f.qCur, f.qAllSel, !f.focusReplace, fieldW)
+	findRow := findLabelStyle.Render("Find    ") + renderFindField(f.query, f.qCur, f.qAllSel, !f.focusReplace, fieldW)
 	out := []string{
 		top,
 		pickBoxStyle.Render("│") + boxFill(" "+findRow, inner) + pickBoxStyle.Render("│"),
 	}
-	foot := " Enter/↑↓ · Alt+C Aa · Ctrl+H · Esc "
+	foot := " Enter/↑↓ next · Ctrl+H replace · Esc "
 	if f.showReplace {
-		replRow := findLabelStyle.Render("Repl ") + renderFindField(f.replace, f.rCur, f.rAllSel, f.focusReplace, fieldW)
+		replRow := findLabelStyle.Render("Replace ") + renderFindField(f.replace, f.rCur, f.rAllSel, f.focusReplace, fieldW)
 		out = append(out, pickBoxStyle.Render("│")+boxFill(" "+replRow, inner)+pickBoxStyle.Render("│"))
-		foot = " Tab · Enter repl · Ctrl+R all · Esc "
+		foot = " Tab field · Enter replace · Ctrl+R all · Esc "
+	}
+	out = append(out, pickBoxStyle.Render("│")+boxFill(renderSearchToggleStrip(f.caseSensitive, f.wholeWord, f.useRegex), inner)+pickBoxStyle.Render("│"))
+	if f.regexErr != "" {
+		out = append(out, pickBoxStyle.Render("│")+boxFill(" "+treeOpWarnStyle.Render("regex error"), inner)+pickBoxStyle.Render("│"))
 	}
 	fTrunc := ansi.Truncate(foot, inner, "")
 	bot := pickBoxStyle.Render("└" + fTrunc + strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc))) + "┘")
