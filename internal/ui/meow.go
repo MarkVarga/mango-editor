@@ -110,11 +110,11 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 				m.meowPending = "T"
 				m.status = "till char back: …"
 			case "w", "e":
-				m.meowBackWord()
+				m.meowApplyAllCursors(func() { m.meowBackWord(false) })
 				m.refreshMeowHints()
 				m.scrollToCursor()
 			case "b":
-				m.meowNextWord(false)
+				m.meowApplyAllCursors(func() { m.meowNextWord(false) })
 				m.refreshMeowHints()
 				m.scrollToCursor()
 			}
@@ -129,19 +129,55 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		if ch != 0 {
 			switch pend {
 			case "f":
-				m.meowFindChar(ch, false)
+				m.meowHints = nil
+				found := false
+				m.meowApplyAllCursors(func() {
+					if m.meowFindChar(ch, false) {
+						found = true
+					}
+				})
+				if found {
+					m.refreshMeowHints()
+				}
 			case "t":
-				m.meowFindChar(ch, true)
+				m.meowHints = nil
+				found := false
+				m.meowApplyAllCursors(func() {
+					if m.meowFindChar(ch, true) {
+						found = true
+					}
+				})
+				if found {
+					m.refreshMeowHints()
+				}
 			case "F":
-				m.meowFindCharBack(ch, false)
+				m.meowHints = nil
+				found := false
+				m.meowApplyAllCursors(func() {
+					if m.meowFindCharBack(ch, false) {
+						found = true
+					}
+				})
+				if found {
+					m.refreshMeowHints()
+				}
 			case "T":
-				m.meowFindCharBack(ch, true)
+				m.meowHints = nil
+				found := false
+				m.meowApplyAllCursors(func() {
+					if m.meowFindCharBack(ch, true) {
+						found = true
+					}
+				})
+				if found {
+					m.refreshMeowHints()
+				}
 			case ",":
 				m.meowHints = nil
-				m.meowSelectThing(ch, true)
+				m.meowApplyAllCursors(func() { m.meowSelectThing(ch, true) })
 			case ".":
 				m.meowHints = nil
-				m.meowSelectThing(ch, false)
+				m.meowApplyAllCursors(func() { m.meowSelectThing(ch, false) })
 			}
 			m.scrollToCursor()
 		}
@@ -181,18 +217,14 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		return false, nil, true
 	case "o":
 		m.meowHints = nil
-		m.clearExtraCursors()
-		m.clearSelection()
-		edited := m.insertLineBelow()
+		edited := m.meowOpenLine(false)
 		m.meowNormal = false
 		m.meowSelKind = ""
 		m.scrollToCursor()
 		return edited, nil, true
 	case "O":
 		m.meowHints = nil
-		m.clearExtraCursors()
-		m.clearSelection()
-		edited := m.insertLineAbove()
+		edited := m.meowOpenLine(true)
 		m.meowNormal = false
 		m.meowSelKind = ""
 		m.scrollToCursor()
@@ -208,64 +240,85 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 	// Selection-first basic movement (h/j/k/l move, H/J/K/L extend).
 	case "h":
 		m.meowHints = nil
-		m.clearSelection()
 		m.meowSelKind = ""
-		m.move("left")
+		m.meowApplyAllCursors(func() {
+			m.clearSelection()
+			m.move("left")
+		})
 		m.scrollToCursor()
 		return false, nil, true
 	case "j":
 		m.meowHints = nil
-		m.clearSelection()
 		m.meowSelKind = ""
-		m.move("down")
+		m.meowApplyAllCursors(func() {
+			m.clearSelection()
+			m.move("down")
+		})
 		m.scrollToCursor()
 		return false, nil, true
 	case "k":
 		m.meowHints = nil
-		m.clearSelection()
 		m.meowSelKind = ""
-		m.move("up")
+		m.meowApplyAllCursors(func() {
+			m.clearSelection()
+			m.move("up")
+		})
 		m.scrollToCursor()
 		return false, nil, true
 	case "l":
 		m.meowHints = nil
-		m.clearSelection()
 		m.meowSelKind = ""
-		m.move("right")
+		m.meowApplyAllCursors(func() {
+			m.clearSelection()
+			m.move("right")
+		})
 		m.scrollToCursor()
 		return false, nil, true
 	case "H":
 		m.meowHints = nil
-		m.meowExtendMove("left")
+		m.meowSelKind = ""
+		m.meowApplyAllCursors(func() { m.meowExtendMove("left") })
+		m.scrollToCursor()
 		return false, nil, true
 	case "J":
 		m.meowHints = nil
-		m.meowExtendMove("down")
+		m.meowSelKind = ""
+		m.meowApplyAllCursors(func() { m.meowExtendMove("down") })
+		m.scrollToCursor()
 		return false, nil, true
 	case "K":
 		m.meowHints = nil
-		m.meowExtendMove("up")
+		m.meowSelKind = ""
+		m.meowApplyAllCursors(func() { m.meowExtendMove("up") })
+		m.scrollToCursor()
 		return false, nil, true
 	case "L":
 		m.meowHints = nil
-		m.meowExtendMove("right")
+		m.meowSelKind = ""
+		m.meowApplyAllCursors(func() { m.meowExtendMove("right") })
+		m.scrollToCursor()
 		return false, nil, true
 	case "0", "^":
 		m.meowHints = nil
-		m.clearSelection()
 		m.meowSelKind = ""
-		m.move("home")
+		m.meowApplyAllCursors(func() {
+			m.clearSelection()
+			m.move("home")
+		})
 		m.scrollToCursor()
 		return false, nil, true
 	case "$":
 		m.meowHints = nil
-		m.clearSelection()
 		m.meowSelKind = ""
-		m.move("end")
+		m.meowApplyAllCursors(func() {
+			m.clearSelection()
+			m.move("end")
+		})
 		m.scrollToCursor()
 		return false, nil, true
 	case "G":
 		m.meowHints = nil
+		m.clearExtraCursors()
 		m.clearSelection()
 		m.meowSelKind = ""
 		last := b.LineCount() - 1
@@ -275,17 +328,17 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 
 	// Selection-first word / line / find / thing motions (display 1..9 step hints).
 	case "w", "e":
-		m.meowNextWord(false)
+		m.meowApplyAllCursors(func() { m.meowNextWord(false) })
 		m.refreshMeowHints()
 		m.scrollToCursor()
 		return false, nil, true
 	case "b":
-		m.meowBackWord()
+		m.meowApplyAllCursors(func() { m.meowBackWord(false) })
 		m.refreshMeowHints()
 		m.scrollToCursor()
 		return false, nil, true
 	case "x":
-		m.meowSelectLine()
+		m.meowApplyAllCursors(func() { m.meowSelectLine() })
 		m.refreshMeowHints()
 		m.scrollToCursor()
 		return false, nil, true
@@ -310,10 +363,12 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		}
 		return false, nil, true
 	case ";":
-		if m.selecting && m.anchor != m.cur {
-			m.anchor, m.cur = m.cur, m.anchor
-			m.scrollToCursor()
-		}
+		m.meowApplyAllCursors(func() {
+			if m.selecting && m.anchor != m.cur {
+				m.anchor, m.cur = m.cur, m.anchor
+			}
+		})
+		m.scrollToCursor()
 		m.meowHints = nil
 		return false, nil, true
 	case "g", "esc":
@@ -335,7 +390,30 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		return edited, cmd, true
 	case "D":
 		m.meowHints = nil
-		m.clearExtraCursors()
+		m.meowSelKind = ""
+		if m.hasMultiCursor() {
+			m.meowApplyAllCursors(func() {
+				line := b.Line(m.cur.Line)
+				if m.cur.Col < len(line) {
+					m.anchor = m.cur
+					m.cur = buffer.Pos{Line: m.cur.Line, Col: len(line)}
+					m.selecting = true
+				} else {
+					m.clearSelection()
+				}
+			})
+			cmd := m.copyMultiSelection()
+			edited := m.editAllCursors(func(b *buffer.Buffer, c cursorState) (buffer.Pos, cursorState, bool) {
+				s, e, hasSel := c.bounds()
+				if !hasSel {
+					return c.cur, c, false
+				}
+				p := b.DeleteRange(s, e)
+				return e, cursorState{cur: p}, true
+			})
+			m.scrollToCursor()
+			return edited, cmd, true
+		}
 		line := b.Line(m.cur.Line)
 		if m.cur.Col < len(line) {
 			m.anchor = m.cur
@@ -348,8 +426,14 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 		return false, nil, true
 	case "y":
 		m.meowHints = nil
-		cmd := m.copySelection()
-		m.clearSelection()
+		var cmd tea.Cmd
+		if m.hasMultiCursor() {
+			cmd = m.copyMultiSelection()
+			m.meowApplyAllCursors(func() { m.clearSelection() })
+		} else {
+			cmd = m.copySelection()
+			m.clearSelection()
+		}
 		m.meowSelKind = ""
 		return false, cmd, true
 	case "p":
@@ -406,9 +490,11 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 	// Delete, Enter, Tab, etc.) mutate the buffer.
 	case "backspace":
 		m.meowHints = nil
-		m.clearSelection()
 		m.meowSelKind = ""
-		m.move("left")
+		m.meowApplyAllCursors(func() {
+			m.clearSelection()
+			m.move("left")
+		})
 		m.scrollToCursor()
 		return false, nil, true
 	case "delete", "ctrl+backspace", "ctrl+h", "ctrl+delete", "enter", "ctrl+enter", "ctrl+j", "ctrl+shift+enter", "tab", "shift+tab":
@@ -420,7 +506,113 @@ func (m *Model) handleMeowKey(stroke, text string) (bool, tea.Cmd, bool) {
 	if len(text) > 0 {
 		return false, nil, true
 	}
+	m.meowHints = nil
 	return false, nil, false
+}
+
+// meowApplyAllCursors runs a single-cursor Meow motion across every active
+// cursor independently, preserving each cursor's selection/sticky-column and
+// keeping the primary cursor as primary while merging any overlaps.
+func (m *Model) meowApplyAllCursors(fn func()) {
+	if !m.hasMultiCursor() {
+		fn()
+		return
+	}
+	cs := m.allCursors()
+	origSelKind := m.meowSelKind
+	finalSelKind := origSelKind
+	out := make([]cursorState, len(cs))
+	for i, c := range cs {
+		m.setPrimaryCursorState(c)
+		m.meowSelKind = origSelKind
+		fn()
+		out[i] = m.primaryCursorState()
+		if i == 0 {
+			finalSelKind = m.meowSelKind
+		}
+	}
+	m.meowSelKind = finalSelKind
+	m.setAllCursors(out, 0)
+}
+
+func (m *Model) meowOpenLine(above bool) bool {
+	if !m.hasMultiCursor() {
+		m.clearSelection()
+		if above {
+			return m.insertLineAbove()
+		}
+		return m.insertLineBelow()
+	}
+	b := m.buf
+	type lineTarget struct {
+		ln      int
+		primary bool
+	}
+	cs := m.allCursors()
+	// Deduplicate by line, preserving primary marker.
+	var targets []lineTarget
+	for i, c := range cs {
+		found := false
+		for j := range targets {
+			if targets[j].ln == c.cur.Line {
+				if i == 0 {
+					targets[j].primary = true
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			targets = append(targets, lineTarget{ln: c.cur.Line, primary: i == 0})
+		}
+	}
+	// Sort ascending by line number so reverse iteration edits bottom-to-top.
+	for i := 1; i < len(targets); i++ {
+		for j := i; j > 0 && targets[j].ln < targets[j-1].ln; j-- {
+			targets[j], targets[j-1] = targets[j-1], targets[j]
+		}
+	}
+	out := make([]cursorState, len(targets))
+	primaryIdx := 0
+	b.Atomic(func() {
+		for i := len(targets) - 1; i >= 0; i-- {
+			ln := targets[i].ln
+			line := b.Line(ln)
+			indentStr := leadingIndent(line)
+			var p buffer.Pos
+			if above {
+				b.InsertNewline(buffer.Pos{Line: ln, Col: 0})
+				p = buffer.Pos{Line: ln, Col: 0}
+				if indentStr != "" {
+					p = insertRunes(b, p, []rune(indentStr))
+				}
+			} else {
+				extra := ""
+				end := trimmedEndCol(line)
+				if end > 0 {
+					last := line[end-1]
+					if _, ok := matchingCloser(last); ok {
+						extra = m.indentUnit()
+					} else if last == ':' && isColonIndentExt(b.Path) {
+						extra = m.indentUnit()
+					}
+				}
+				p = b.InsertNewline(buffer.Pos{Line: ln, Col: len(line)})
+				if ind := indentStr + extra; ind != "" {
+					p = insertRunes(b, p, []rune(ind))
+				}
+			}
+			out[i] = cursorState{cur: p}
+			if targets[i].primary {
+				primaryIdx = i
+			}
+			for j := i + 1; j < len(targets); j++ {
+				out[j].cur.Line++
+			}
+		}
+	})
+	m.setAllCursors(out, primaryIdx)
+	return true
 }
 
 func (m *Model) meowEnterInsert(appendMode bool) {
@@ -487,7 +679,6 @@ func (m *Model) meowExtendMove(dir string) {
 	}
 	m.meowSelKind = ""
 	m.move(dir)
-	m.scrollToCursor()
 }
 
 func bufNextPos(b *buffer.Buffer, p buffer.Pos) buffer.Pos {
@@ -631,7 +822,7 @@ func (m *Model) meowNextWord(extend bool) {
 	m.meowSelKind = "word"
 }
 
-func (m *Model) meowBackWord() {
+func (m *Model) meowBackWord(extend bool) {
 	b := m.buf
 	pos := m.cur
 	for {
@@ -653,9 +844,11 @@ func (m *Model) meowBackWord() {
 	for pos.Col > 0 && isMeowWordRune(line[pos.Col-1]) {
 		pos.Col--
 	}
-	m.anchor = wordEnd
+	if !extend || !m.selecting {
+		m.anchor = wordEnd
+		m.selecting = true
+	}
 	m.cur = pos
-	m.selecting = true
 	m.meowSelKind = "word-back"
 }
 
@@ -692,41 +885,110 @@ func (m *Model) meowSelectLine() {
 }
 
 func (m *Model) meowExpand(n int) {
-	if idx := n - 1; idx >= 0 && idx < len(m.meowHints) {
-		m.cur = m.meowHints[idx].target
+	if !m.hasMultiCursor() {
+		if idx := n - 1; idx >= 0 && idx < len(m.meowHints) {
+			m.cur = m.meowHints[idx].target
+			m.selecting = m.cur != m.anchor
+			m.refreshMeowHints()
+			return
+		}
+	}
+	kind := m.meowSelKind
+	m.meowApplyAllCursors(func() {
+		if !m.selecting {
+			return
+		}
+		switch kind {
+		case "line":
+			for i := 0; i < n; i++ {
+				m.meowSelectLine()
+			}
+		case "word":
+			for i := 0; i < n; i++ {
+				m.meowNextWord(true)
+			}
+		case "word-back":
+			for i := 0; i < n; i++ {
+				m.meowBackWord(true)
+			}
+		case "find":
+			m.meowExpandFind(n)
+		case "find-back":
+			m.meowExpandFindBack(n)
+		default:
+			for i := 0; i < n; i++ {
+				m.move("right")
+			}
+		}
+	})
+	m.refreshMeowHints()
+}
+
+func (m *Model) meowExpandFind(n int) {
+	b := m.buf
+	maxLine := min(b.LineCount()-1, max(m.top, m.cur.Line)+max(20, m.editorHeight()+5))
+	pos := m.cur
+	found := 0
+	for ln := pos.Line; ln <= maxLine && found < n; ln++ {
+		line := b.Line(ln)
+		searchFrom := 0
+		if ln == pos.Line {
+			searchFrom = pos.Col
+			if m.meowFindTill {
+				searchFrom = pos.Col + 1
+			}
+		}
+		for i := searchFrom; i < len(line) && found < n; i++ {
+			if line[i] == m.meowFindRune {
+				endCol := i + 1
+				if m.meowFindTill {
+					endCol = i
+				}
+				pos = buffer.Pos{Line: ln, Col: endCol}
+				found++
+			}
+		}
+	}
+	if found > 0 {
+		m.cur = pos
 		m.selecting = m.cur != m.anchor
-		m.refreshMeowHints()
-		return
-	}
-	if !m.selecting {
-		return
-	}
-	switch m.meowSelKind {
-	case "line":
-		for i := 0; i < n; i++ {
-			m.meowSelectLine()
-		}
-		m.refreshMeowHints()
-	case "word":
-		for i := 0; i < n; i++ {
-			m.meowNextWord(true)
-		}
-		m.refreshMeowHints()
-	case "word-back":
-		for i := 0; i < n; i++ {
-			m.meowBackWord()
-		}
-		m.refreshMeowHints()
-	default:
-		for i := 0; i < n; i++ {
-			m.move("right")
-		}
 	}
 }
 
-func (m *Model) meowFindChar(target rune, till bool) {
+func (m *Model) meowExpandFindBack(n int) {
 	b := m.buf
-	maxLine := min(b.LineCount()-1, m.top+max(20, m.editorHeight()+5))
+	minLine := max(0, min(m.top, m.cur.Line)-5)
+	pos := m.cur
+	found := 0
+	for ln := pos.Line; ln >= minLine && found < n; ln-- {
+		line := b.Line(ln)
+		searchEnd := len(line) - 1
+		if ln == pos.Line {
+			searchEnd = min(pos.Col-1, len(line)-1)
+			if m.meowFindTill {
+				searchEnd = min(pos.Col-2, len(line)-1)
+			}
+		}
+		for i := searchEnd; i >= 0 && found < n; i-- {
+			if line[i] == m.meowFindRune {
+				targetCol := i
+				if m.meowFindTill {
+					targetCol = i + 1
+				}
+				pos = buffer.Pos{Line: ln, Col: targetCol}
+				found++
+			}
+		}
+	}
+	if found > 0 {
+		m.cur = pos
+		m.selecting = m.cur != m.anchor
+	}
+}
+
+func (m *Model) meowFindChar(target rune, till bool) bool {
+	b := m.buf
+	maxLine := min(b.LineCount()-1, max(m.top, m.cur.Line)+max(20, m.editorHeight()+5))
 	for ln := m.cur.Line; ln <= maxLine; ln++ {
 		line := b.Line(ln)
 		start := 0
@@ -745,17 +1007,16 @@ func (m *Model) meowFindChar(target rune, till bool) {
 				m.meowSelKind = "find"
 				m.meowFindRune = target
 				m.meowFindTill = till
-				m.refreshMeowHints()
-				return
+				return true
 			}
 		}
 	}
-	m.meowHints = nil
+	return false
 }
 
-func (m *Model) meowFindCharBack(target rune, till bool) {
+func (m *Model) meowFindCharBack(target rune, till bool) bool {
 	b := m.buf
-	minLine := max(0, m.top-5)
+	minLine := max(0, min(m.top, m.cur.Line)-5)
 	for ln := m.cur.Line; ln >= minLine; ln-- {
 		line := b.Line(ln)
 		end := len(line) - 1
@@ -774,12 +1035,11 @@ func (m *Model) meowFindCharBack(target rune, till bool) {
 				m.meowSelKind = "find-back"
 				m.meowFindRune = target
 				m.meowFindTill = till
-				m.refreshMeowHints()
-				return
+				return true
 			}
 		}
 	}
-	m.meowHints = nil
+	return false
 }
 
 // refreshMeowHints computes up to 9 inline numeric step indicators (1..9)
@@ -1036,19 +1296,17 @@ func (m *Model) meowSelectThing(thing rune, inner bool) {
 		}
 	case '"', '\'', '`':
 		line := b.Line(m.cur.Line)
-		left, right := -1, -1
-		for i := min(m.cur.Col, len(line)-1); i >= 0; i-- {
-			if line[i] == thing && (i == 0 || line[i-1] != '\\') {
-				left = i
-				break
+		var qs []int
+		for i, r := range line {
+			if r == thing && (i == 0 || line[i-1] != '\\') {
+				qs = append(qs, i)
 			}
 		}
-		if left >= 0 {
-			for i := max(left+1, m.cur.Col); i < len(line); i++ {
-				if line[i] == thing && line[i-1] != '\\' {
-					right = i
-					break
-				}
+		left, right := -1, -1
+		for i := 0; i+1 < len(qs); i += 2 {
+			if m.cur.Col >= qs[i] && m.cur.Col <= qs[i+1] {
+				left, right = qs[i], qs[i+1]
+				break
 			}
 		}
 		if left >= 0 && right > left {

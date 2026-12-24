@@ -205,3 +205,96 @@ func TestMeowWelcomeAndSwitchProjectStartInNormal(t *testing.T) {
 		t.Fatalf("expected NORMAL badge in status bar:\n%s", viewText(m))
 	}
 }
+
+func TestMeowMulticursorMotionsAndExpand(t *testing.T) {
+	src := "alpha beta gamma delta\none two three four\nred green blue yellow\n"
+	m, dir := newTestModel(t, map[string]string{"a.txt": src})
+	m = openFile(t, m, dir, "a.txt")
+	m.toggleMeowMode()
+
+	// Add 2 cursors below (3 cursors total, lines 0, 1, 2 at col 0).
+	m = press(t, m, "ctrl+alt+down", "ctrl+alt+down")
+	if !m.hasMultiCursor() || len(m.tab.extraCursors) != 2 {
+		t.Fatalf("expected 3 cursors, got %d", 1+len(m.tab.extraCursors))
+	}
+
+	// Press w twice -> every cursor should advance to the 2nd word on its line!
+	m = press(t, m, "w", "w")
+	m = press(t, m, "c")
+	m = typeText(t, m, "MID")
+	m = press(t, m, "esc")
+	want := "alpha MID gamma delta\none MID three four\nred MID blue yellow\n"
+	if got := m.buf.Text(); got != want {
+		t.Fatalf("after multicursor w w c:\ngot:  %q\nwant: %q", got, want)
+	}
+
+	// Press 0 -> all 3 cursors move to col 0; press l twice -> col 2; press h -> col 1.
+	m = press(t, m, "0", "l", "l", "h")
+	for _, c := range m.allCursors() {
+		if c.cur.Col != 1 {
+			t.Fatalf("expected all cursors at col 1 after 0 l l h, got %+v", m.allCursors())
+		}
+	}
+
+	// Press $ -> all 3 cursors move to end of their respective lines.
+	m = press(t, m, "$")
+	for _, c := range m.allCursors() {
+		if wantCol := len(m.buf.Line(c.cur.Line)); c.cur.Col != wantCol {
+			t.Fatalf("line %d: cursor col=%d, want EOL %d", c.cur.Line, c.cur.Col, wantCol)
+		}
+	}
+
+	// Press b -> selects last word on every line ("delta", "four", "yellow"),
+	// then press 1 (numeric expand) -> extends backward to include previous word too!
+	m = press(t, m, "b", "1", "d")
+	want = "alpha MID \none MID \nred MID \n"
+	if got := m.buf.Text(); got != want {
+		t.Fatalf("after multicursor $ b 1 d:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+func TestMeowMulticursorFindThingsAndOperators(t *testing.T) {
+	src := "fn(\"aaa\") // c1\nfn(\"bbb\") // c2\nfn(\"ccc\") // c3\n"
+	m, dir := newTestModel(t, map[string]string{"a.txt": src})
+	m = openFile(t, m, dir, "a.txt")
+	m.toggleMeowMode()
+
+	// 3 cursors on lines 0, 1, 2 at col 0.
+	m = press(t, m, "ctrl+alt+down", "ctrl+alt+down")
+
+	// f " moves all 3 cursors right after the opening quote; ," selects inner quotes on every line!
+	m = press(t, m, "f", "\"", ",", "\"")
+	// Yank all 3 selections with y (keeps cursors active), then change all to "X".
+	m = press(t, m, "y")
+	if len(m.allCursors()) != 3 {
+		t.Fatalf("expected y to preserve 3 cursors, got %d", len(m.allCursors()))
+	}
+	if got := m.localClip; got != "aaa\nbbb\nccc" {
+		t.Fatalf("localClip after multicursor y = %q, want %q", got, "aaa\nbbb\nccc")
+	}
+
+	// Select inner quotes again and replace with "val".
+	m = press(t, m, ",", "\"", "c")
+	m = typeText(t, m, "val")
+	m = press(t, m, "esc")
+	want := "fn(\"val\") // c1\nfn(\"val\") // c2\nfn(\"val\") // c3\n"
+	if got := m.buf.Text(); got != want {
+		t.Fatalf("after multicursor ,\" c:\ngot:  %q\nwant: %q", got, want)
+	}
+
+	// Move to '/' via t / and delete to EOL on all 3 lines with D!
+	m = press(t, m, "t", "/", "D")
+	want = "fn(\"val\") \nfn(\"val\") \nfn(\"val\") \n"
+	if got := m.buf.Text(); got != want {
+		t.Fatalf("after multicursor t / D:\ngot:  %q\nwant: %q", got, want)
+	}
+
+	// Open a line below every cursor with o, type "// end", return to NORMAL.
+	m = press(t, m, "o")
+	m = typeText(t, m, "// end")
+	m = press(t, m, "esc")
+	want = "fn(\"val\") \n// end\nfn(\"val\") \n// end\nfn(\"val\") \n// end\n"
+	if got := m.buf.Text(); got != want {
+		t.Fatalf("after multicursor o:\ngot:  %q\nwant: %q", got, want)
+	}
+}
