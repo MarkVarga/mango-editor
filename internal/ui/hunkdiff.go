@@ -241,8 +241,12 @@ func (m Model) overlayHunkPopup(lines []string, w int) []string {
 	if hp == nil || hp.tab != m.tab || m.buf == nil || len(hp.hunks) == 0 || w < 20 || len(lines) < 5 {
 		return lines
 	}
+	paneX, paneY, paneW, paneH := m.activePaneRect(w, len(lines))
+	if paneW < 20 || paneH < 4 {
+		return lines
+	}
 	h := hp.hunks[hp.idx]
-	inner := max(18, min(hunkPopupMaxWidth, w-2))
+	inner := max(18, min(hunkPopupMaxWidth, paneW-2))
 
 	anchorLine := h.AnchorLine(m.buf.LineCount())
 	title := fmt.Sprintf(" Git Hunk %d/%d (Ln %d) ", hp.idx+1, len(hp.hunks), anchorLine+1)
@@ -259,7 +263,7 @@ func (m Model) overlayHunkPopup(lines []string, w int) []string {
 		body = append(body, wkDimStyle.Render(" (empty hunk)"))
 	}
 
-	maxBody := min(hunkPopupMaxBody, max(1, len(lines)-4))
+	maxBody := min(hunkPopupMaxBody, max(1, paneH-3))
 	scroll := hp.scroll
 	maxScroll := max(0, len(body)-maxBody)
 	if scroll > maxScroll {
@@ -278,24 +282,26 @@ func (m Model) overlayHunkPopup(lines []string, w int) []string {
 	fTrunc := ansi.Truncate(foot, inner, "")
 	box = append(box, pickBoxStyle.Render("╰"+fTrunc+strings.Repeat("─", max(0, inner-ansi.StringWidth(fTrunc)))+"╯"))
 
-	// Anchor below cursor's screen row if it fits, else above, else centered.
-	cursorRow := m.cur.Line - m.top + 1 // +1 for tab bar
+	// Anchor below cursor's screen row if it fits, else above, else centered in pane.
+	minRow := max(0, paneY)
+	maxRow := min(len(lines), paneY+paneH)
+	cursorRow := paneY + m.cur.Line - m.top
 	startRow := cursorRow + 1
-	if startRow+len(box) > len(lines) {
+	if startRow+len(box) > maxRow {
 		above := cursorRow - len(box)
-		if above >= 1 {
+		if above >= minRow {
 			startRow = above
 		} else {
-			startRow = max(0, (len(lines)-len(box))/2)
+			startRow = minRow + max(0, (maxRow-minRow-len(box))/2)
 		}
 	}
 
 	bw := ansi.StringWidth(box[0])
-	col := max(0, (w-bw)/2)
+	col := paneX + max(0, (paneW-bw)/2)
 	out := append([]string(nil), lines...)
 	for i, bRow := range box {
 		r := startRow + i
-		if r < 0 || r >= len(out) {
+		if r < minRow || r >= maxRow {
 			continue
 		}
 		left := ansi.Truncate(out[r], col, "")

@@ -198,13 +198,9 @@ func (h *hoverBox) key(stroke string, rows int) (closed bool) {
 
 // hoverRoom is the larger of the rows below and above the cursor row.
 func (m Model) hoverRoom() int {
-	bar := 0
-	if len(m.tabs) > 0 {
-		bar = 1
-	}
-	row := bar + m.cur.Line - m.top
-	below := bar + m.editorHeight() - row - 1
-	return max(below, row-bar)
+	row := m.cur.Line - m.top
+	below := m.editorHeight() - row - 1
+	return max(below, row)
 }
 
 // hoverExt is the active file's extension, which colors indented code.
@@ -216,14 +212,11 @@ func (m Model) overlayHover(lines []string, w int) []string {
 	if m.hover == nil || m.buf == nil {
 		return lines
 	}
-	bar := 0
-	if len(m.tabs) > 0 {
-		bar = 1
-	}
-	row := bar + m.cur.Line - m.top
+	paneX, paneY, paneW, paneH := m.activePaneRect(w, len(lines))
+	row := m.cur.Line - m.top
 	col := m.gutterWidth() + visualCol(m.buf.Line(m.cur.Line), m.cur.Col) - m.lft
-	box := m.hover.lines(w, m.hoverRoom(), m.hoverExt(), m.meowEnabled())
-	return overlayBox(lines, box, w, bar, row, col)
+	box := m.hover.lines(paneW, m.hoverRoom(), m.hoverExt(), m.meowEnabled())
+	return overlayBoxInPane(lines, box, w, paneX, paneY, paneW, paneH, row, col, false)
 }
 
 // focusHover enters cursor mode inside the currently open hover box without

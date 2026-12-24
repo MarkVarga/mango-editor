@@ -22,41 +22,61 @@ func overlayBoxAbove(lines, box []string, w, minRow, cursorRow, cursorCol int) [
 }
 
 func overlayBoxPos(lines, box []string, w, minRow, cursorRow, cursorCol int, preferAbove bool) []string {
-	if len(box) == 0 || w <= 0 {
+	return overlayBoxInPane(lines, box, w, 0, minRow, w, len(lines)-minRow, cursorRow-minRow, cursorCol, preferAbove)
+}
+
+// overlayBoxInPane draws box (sized by the caller for paneW) over lines (each
+// totalW cells wide), anchored to pane-local (cursorRow, cursorCol) within the
+// active pane rectangle [paneX, paneX+paneW) x [paneY, paneY+paneH).
+func overlayBoxInPane(lines, box []string, totalW, paneX, paneY, paneW, paneH, cursorRow, cursorCol int, preferAbove bool) []string {
+	if len(box) == 0 || totalW <= 0 || paneW <= 0 || paneH <= 0 {
 		return lines
 	}
 	bw := 0
 	for _, b := range box {
 		bw = max(bw, ansi.StringWidth(b))
 	}
+	drawW := min(bw, paneW)
+	minRow := max(0, paneY)
+	maxRow := min(len(lines), paneY+paneH)
+	if minRow >= maxRow {
+		return lines
+	}
+	absRow := paneY + cursorRow
 	var at int
 	if preferAbove {
-		at = cursorRow - len(box)
+		at = absRow - len(box)
 		if at < minRow {
-			at = cursorRow + 1
-			if at+len(box) > len(lines) {
+			at = absRow + 1
+			if at+len(box) > maxRow {
 				at = minRow
 			}
 		}
 	} else {
-		at = cursorRow + 1
-		if at+len(box) > len(lines) {
-			at = max(minRow, cursorRow-len(box))
+		at = absRow + 1
+		if at+len(box) > maxRow {
+			at = max(minRow, absRow-len(box))
 		}
 	}
-	col := max(0, min(cursorCol, w-bw))
+	col := paneX + max(0, min(cursorCol, paneW-drawW))
 	out := append([]string(nil), lines...)
 	for i, b := range box {
 		r := at + i
-		if r < 0 || r >= len(out) {
+		if r < minRow || r >= maxRow {
 			continue
 		}
+		if ansi.StringWidth(b) > drawW {
+			b = ansi.Truncate(b, drawW, "")
+			if w2 := ansi.StringWidth(b); w2 < drawW {
+				b += strings.Repeat(" ", drawW-w2)
+			}
+		}
 		left := ansi.Truncate(out[r], col, "")
-		left += strings.Repeat(" ", col-ansi.StringWidth(left)) // a wide rune cut in half
-		right := ansi.TruncateLeft(out[r], col+bw, "")
-		// ansi.Truncate first: a text row wider than w must be cut by cells,
+		left += strings.Repeat(" ", max(0, col-ansi.StringWidth(left))) // a wide rune cut in half
+		right := ansi.TruncateLeft(out[r], col+drawW, "")
+		// ansi.Truncate first: a text row wider than totalW must be cut by cells,
 		// not by bytes (padRight's cut would split the box's escape codes)
-		out[r] = padRight(ansi.Truncate(left+b+right, w, ""), w)
+		out[r] = padRight(ansi.Truncate(left+b+right, totalW, ""), totalW)
 	}
 	return out
 }

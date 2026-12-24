@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 func TestSplitVerticalSwitchCloseAndTabClose(t *testing.T) {
@@ -231,4 +232,69 @@ func TestTabPickerFuzzyFilter(t *testing.T) {
 	if m.tabPick != nil {
 		t.Fatal("expected esc to close tab picker")
 	}
+}
+
+func TestSplitRightPaneAnchorsPopups(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"a.go": "package a\nfunc hello() {}\n",
+		"b.go": "package b\nfunc world() {}\n",
+	})
+	m = update(t, m, tea.WindowSizeMsg{Width: 150, Height: 24})
+	m = openFile(t, m, dir, "a.go")
+	m = press(t, m, "ctrl+k", "v", "v")
+	m = openFile(t, m, dir, "b.go")
+	m.cur = buffer.Pos{Line: 1, Col: 5}
+
+	leftW, _ := m.splitPaneWidths(m.totalEditorWidth())
+	rightPaneStart := m.treeWidth() + 1 + leftW + 1
+	wantCol := rightPaneStart + m.gutterWidth() + 5
+
+	t.Run("hover box", func(t *testing.T) {
+		mm := m
+		mm.hover = &hoverBox{tab: mm.tab, version: mm.buf.Version, parts: []lsp.HoverPart{{Kind: "plaintext", Value: "func world()"}}}
+		_, col, ok := lineWith(mm, "┌")
+		if !ok || col != wantCol {
+			t.Fatalf("hover box col = %d (ok=%v), want %d:\n%s", col, ok, wantCol, viewText(mm))
+		}
+	})
+
+	t.Run("signature box", func(t *testing.T) {
+		mm := m
+		mm.sig = &signatureBox{
+			tab:  mm.tab,
+			line: 1,
+			help: lsp.SignatureHelp{Signatures: []lsp.SignatureInfo{{Label: "world()"}}},
+		}
+		_, col, ok := lineWith(mm, "┌")
+		if !ok || col != wantCol {
+			t.Fatalf("signature box col = %d (ok=%v), want %d:\n%s", col, ok, wantCol, viewText(mm))
+		}
+	})
+
+	t.Run("rename box", func(t *testing.T) {
+		mm := m
+		mm.rename = &renameBox{text: []rune("world"), cur: 5}
+		_, col, ok := lineWith(mm, "┌")
+		if !ok || col != wantCol {
+			t.Fatalf("rename box col = %d (ok=%v), want %d:\n%s", col, ok, wantCol, viewText(mm))
+		}
+	})
+
+	t.Run("pick list", func(t *testing.T) {
+		mm := m
+		mm.pick = &pickList{title: "Definitions", items: []pickItem{{label: "b.go:2", code: "func world()"}}}
+		_, col, ok := lineWith(mm, "┌")
+		if !ok || col != wantCol {
+			t.Fatalf("pick list col = %d (ok=%v), want %d:\n%s", col, ok, wantCol, viewText(mm))
+		}
+	})
+
+	t.Run("code actions", func(t *testing.T) {
+		mm := m
+		mm.actions = &actionMenu{items: []actionItem{{action: lsp.CodeAction{Title: "Quick fix"}}}}
+		_, col, ok := lineWith(mm, "┌")
+		if !ok || col != wantCol {
+			t.Fatalf("code actions col = %d (ok=%v), want %d:\n%s", col, ok, wantCol, viewText(mm))
+		}
+	})
 }

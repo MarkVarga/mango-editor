@@ -21,7 +21,7 @@ import (
 )
 
 // version is overridden at release build time via -ldflags "-X main.version=vX.Y.Z".
-var version = "v0.13.1"
+var version = "v0.13.2"
 
 const usageText = `Mango Editor (mg) — terminal code editor
 

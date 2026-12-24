@@ -686,6 +686,154 @@ func TestCompletionBoxPlacement(t *testing.T) {
 	})
 }
 
+func TestCompletionBoxPlacementInSplits(t *testing.T) {
+	t.Run("vertical split right pane (single tab, wide)", func(t *testing.T) {
+		m, cmd, _ := compFixture(t, "items", compSrc)
+		m = update(t, m, tea.WindowSizeMsg{Width: 180, Height: 24})
+		m = pumpScript(t, m, cmd, step{when: ready})
+		// Open vertical split -> activePane == 1 (right split).
+		m = press(t, m, "ctrl+k", "v", "v")
+		if m.split != splitVertical || m.activePane != 1 {
+			t.Fatalf("expected vertical split right pane, got split=%v pane=%d", m.split, m.activePane)
+		}
+		m.cur = buffer.Pos{Line: 1, Col: 4}
+		m, ccmd := pressAct("P")(m)
+		m = pumpScript(t, m, ccmd, step{when: applied})
+
+		leftW, _ := m.splitPaneWidths(m.totalEditorWidth())
+		rightPaneStart := m.treeWidth() + 1 + leftW + 1
+		topRow, col, ok := lineWith(m, "┌")
+		if !ok {
+			t.Fatalf("completion box not drawn:\n%s", viewText(m))
+		}
+		wantCol := rightPaneStart + m.gutterWidth() + 4
+		// workspaceBar + pane header + line 0 + line 1 (cursor) -> box top is next row.
+		wantRow := m.workspaceBarHeight() + 1 + 1 + 1
+		if col != wantCol || topRow != wantRow {
+			t.Fatalf("box at row %d col %d, want row %d col %d (rightPaneStart=%d):\n%s",
+				topRow, col, wantRow, wantCol, rightPaneStart, viewText(m))
+		}
+		assertWidths(t, m, m.width)
+	})
+
+	t.Run("vertical split right pane (narrow clamps inside right pane)", func(t *testing.T) {
+		m, cmd, _ := compFixture(t, "items", compSrc)
+		m = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
+		m = pumpScript(t, m, cmd, step{when: ready})
+		m = press(t, m, "ctrl+k", "v", "v")
+		m.cur = buffer.Pos{Line: 1, Col: 4}
+		m, ccmd := pressAct("P")(m)
+		m = pumpScript(t, m, ccmd, step{when: applied})
+
+		leftW, _ := m.splitPaneWidths(m.totalEditorWidth())
+		rightPaneStart := m.treeWidth() + 1 + leftW + 1
+		topRow, col, ok := lineWith(m, "┌")
+		if !ok {
+			t.Fatalf("completion box not drawn:\n%s", viewText(m))
+		}
+		wantRow := m.workspaceBarHeight() + 1 + 1 + 1
+		if topRow != wantRow || col < rightPaneStart {
+			t.Fatalf("box at row %d col %d, want row %d col >= %d:\n%s",
+				topRow, col, wantRow, rightPaneStart, viewText(m))
+		}
+		assertWidths(t, m, m.width)
+	})
+
+	t.Run("vertical split right pane (two tabs with global tab bar)", func(t *testing.T) {
+		m, cmd, _ := compFixture(t, "items", compSrc)
+		m = update(t, m, tea.WindowSizeMsg{Width: 180, Height: 24})
+		m = pumpScript(t, m, cmd, step{when: ready})
+		// Open vertical split, then open b.go in the right pane so len(m.tabs) == 2 (global tab bar visible).
+		m = press(t, m, "ctrl+k", "v", "v")
+		m.focus = focusTree
+		var openCmd tea.Cmd
+		m, openCmd = openViaTree(t, m, "b.go")
+		m = pumpScript(t, m, openCmd, step{when: ready})
+		if m.split != splitVertical || m.activePane != 1 || len(m.tabs) != 2 {
+			t.Fatalf("setup: split=%v pane=%d tabs=%d", m.split, m.activePane, len(m.tabs))
+		}
+		m.cur = buffer.Pos{Line: 1, Col: 4}
+		m, ccmd := pressAct("P")(m)
+		m = pumpScript(t, m, ccmd, step{when: applied})
+
+		leftW, _ := m.splitPaneWidths(m.totalEditorWidth())
+		rightPaneStart := m.treeWidth() + 1 + leftW + 1
+		topRow, col, ok := lineWith(m, "┌")
+		if !ok {
+			t.Fatalf("completion box not drawn:\n%s", viewText(m))
+		}
+		wantCol := rightPaneStart + m.gutterWidth() + 4
+		// workspaceBar + global tab bar + pane header + line 0 + line 1 (cursor) -> box top is next row.
+		wantRow := m.workspaceBarHeight() + 2 + 1 + 1
+		if col != wantCol || topRow != wantRow {
+			t.Fatalf("box at row %d col %d, want row %d col %d (rightPaneStart=%d):\n%s",
+				topRow, col, wantRow, wantCol, rightPaneStart, viewText(m))
+		}
+		// Switching to left pane must close the completion popup.
+		m = press(t, m, "ctrl+k", "left")
+		if m.comp != nil {
+			t.Fatalf("expected completion closed after switching split pane, got %+v", m.comp)
+		}
+		assertWidths(t, m, m.width)
+	})
+
+	t.Run("vertical split left pane stays inside left pane", func(t *testing.T) {
+		src := "package a\n" + strings.Repeat(" ", 25) + "\nq = \n"
+		m, cmd, _ := compFixture(t, "items", src)
+		m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+		m = pumpScript(t, m, cmd, step{when: ready})
+		m = press(t, m, "ctrl+k", "v", "v")
+		m = press(t, m, "ctrl+k", "left") // focus left pane (pane 0)
+		m.cur = buffer.Pos{Line: 1, Col: 25}
+		m, ccmd := pressAct("P")(m)
+		m = pumpScript(t, m, ccmd, step{when: applied})
+
+		leftW, _ := m.splitPaneWidths(m.totalEditorWidth())
+		dividerCol := m.treeWidth() + 1 + leftW
+		topRow, col, ok := lineWith(m, "┌")
+		if !ok {
+			t.Fatalf("completion box not drawn:\n%s", viewText(m))
+		}
+		_, endCol, ok := lineWith(m, "┐")
+		if !ok {
+			t.Fatalf("box right corner not found:\n%s", viewText(m))
+		}
+		if col < m.treeWidth()+1 || endCol >= dividerCol {
+			t.Fatalf("left-pane box [%d..%d] crossed left pane bounds [%d..%d) at row %d:\n%s",
+				col, endCol, m.treeWidth()+1, dividerCol, topRow, viewText(m))
+		}
+		assertWidths(t, m, m.width)
+	})
+
+	t.Run("horizontal split bottom pane draws in bottom pane", func(t *testing.T) {
+		m, cmd, _ := compFixture(t, "items", compSrc)
+		m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+		m = pumpScript(t, m, cmd, step{when: ready})
+		// Open horizontal split -> activePane == 1 (bottom split).
+		m = press(t, m, "ctrl+k", "v", "-")
+		if m.split != splitHorizontal || m.activePane != 1 {
+			t.Fatalf("expected horizontal split bottom pane, got split=%v pane=%d", m.split, m.activePane)
+		}
+		m.cur = buffer.Pos{Line: 1, Col: 4}
+		m, ccmd := pressAct("P")(m)
+		m = pumpScript(t, m, ccmd, step{when: applied})
+
+		topH, _ := m.splitPaneHeights(m.bodyHeight())
+		// workspaceBar + topH (top pane) + 1 (divider) + 1 (bottom header) + line 0 + line 1 -> box top is next row.
+		wantRow := m.workspaceBarHeight() + topH + 2 + 2
+		topRow, col, ok := lineWith(m, "┌")
+		if !ok {
+			t.Fatalf("completion box not drawn:\n%s", viewText(m))
+		}
+		wantCol := m.treeWidth() + 1 + m.gutterWidth() + 4
+		if topRow != wantRow || col != wantCol {
+			t.Fatalf("box at row %d col %d, want row %d col %d:\n%s",
+				topRow, col, wantRow, wantCol, viewText(m))
+		}
+		assertWidths(t, m, m.width)
+	})
+}
+
 // compSel is the selected row; the session must be alive.
 func compSel(t *testing.T, m Model) int {
 	t.Helper()

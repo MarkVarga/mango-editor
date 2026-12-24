@@ -28,6 +28,9 @@ func (m *Model) splitOpen(kind splitKind) {
 		m.status = "no file open"
 		return
 	}
+	m.endCompletion()
+	m.endSignature()
+	m.hover = nil
 	m.otherPane = splitPane{
 		tabIdx: m.active,
 		cur:    m.cur,
@@ -45,6 +48,9 @@ func (m *Model) switchSplitPane() {
 		m.status = "no split open"
 		return
 	}
+	m.endCompletion()
+	m.endSignature()
+	m.hover = nil
 	curPane := splitPane{
 		tabIdx: m.active,
 		cur:    m.cur,
@@ -81,6 +87,9 @@ func (m *Model) closeSplitPane() {
 		m.status = "no split open"
 		return
 	}
+	m.endCompletion()
+	m.endSignature()
+	m.hover = nil
 	next := m.otherPane
 	m.split = splitNone
 	m.activePane = 0
@@ -125,6 +134,46 @@ func (m Model) splitPaneHeights(totalH int) (topH, botH int) {
 	topH = max(1, (totalH-1)/2)
 	botH = max(1, totalH-1-topH)
 	return topH, botH
+}
+
+// activePaneRect returns the active editor pane's content rectangle
+// (x, y, w, h) within the editor area of size (totalW x totalH), excluding the
+// tab bar and split pane header bar.
+func (m Model) activePaneRect(totalW, totalH int) (x, y, w, h int) {
+	showTabs := len(m.tabs) > 1 && totalH >= 4
+	switch m.split {
+	case splitVertical:
+		leftW, rightW := m.splitPaneWidths(totalW)
+		if rightW > 0 {
+			tabBar := 0
+			if showTabs {
+				tabBar = 1
+			}
+			paneX, paneW := 0, leftW
+			if m.activePane == 1 {
+				paneX, paneW = leftW+1, rightW
+			}
+			return paneX, tabBar + 1, paneW, max(0, totalH-tabBar-1)
+		}
+	case splitHorizontal:
+		tabBar := 0
+		if showTabs {
+			tabBar = 1
+		}
+		paneTotalH := totalH - tabBar
+		topH, botH := m.splitPaneHeights(paneTotalH)
+		if botH > 0 {
+			if m.activePane == 0 {
+				return 0, tabBar + 1, totalW, max(0, topH-1)
+			}
+			return 0, tabBar + topH + 2, totalW, max(0, botH-1)
+		}
+	}
+	bar := 0
+	if len(m.tabs) > 0 {
+		bar = 1
+	}
+	return 0, bar, totalW, max(0, totalH-bar)
 }
 
 // renderPaneHeader renders a 1-line header bar for a split pane.

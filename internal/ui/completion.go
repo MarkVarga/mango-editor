@@ -566,19 +566,17 @@ func (c *completion) lines(items []lsp.CompletionItem, editorW, room int) []stri
 }
 
 // overlayCompletion draws the box over the editor column lines (each exactly w
-// cells): its left edge at the anchor's screen column.
+// cells): its left edge at the anchor's screen column in the active pane.
 func (m Model) overlayCompletion(lines []string, w int) []string {
 	c := m.comp
 	if !c.visible() || c.tab != m.tab || m.buf == nil {
 		return lines
 	}
-	bar := 0
-	if len(m.tabs) > 0 {
-		bar = 1
-	}
-	row := bar + m.cur.Line - m.top
+	paneX, paneY, paneW, paneH := m.activePaneRect(w, len(lines))
+	row := m.cur.Line - m.top
 	col := m.gutterWidth() + visualCol(m.buf.Line(c.line), c.anchor.Col) - m.lft
-	return overlayBox(lines, c.lines(c.list.Items, w, m.hoverRoom()), w, bar, row, col)
+	box := c.lines(c.list.Items, paneW, m.hoverRoom())
+	return overlayBoxInPane(lines, box, w, paneX, paneY, paneW, paneH, row, col, false)
 }
 
 // completionKey handles a key while the list is drawn. handled is false when

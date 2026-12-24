@@ -185,11 +185,8 @@ func (m Model) overlayPick(lines []string, w int) []string {
 	if m.pick == nil || m.buf == nil {
 		return lines
 	}
-	bar := 0
-	if len(m.tabs) > 0 {
-		bar = 1
-	}
-	row := bar + m.cur.Line - m.top // cursor's line in lines
+	paneX, paneY, paneW, paneH := m.activePaneRect(w, len(lines))
+	row := m.cur.Line - m.top
 	col := m.gutterWidth() + visualCol(m.buf.Line(m.cur.Line), m.cur.Col) - m.lft
-	return overlayBox(lines, m.pick.lines(w), w, bar, row, col)
+	return overlayBoxInPane(lines, m.pick.lines(paneW), w, paneX, paneY, paneW, paneH, row, col, false)
 }

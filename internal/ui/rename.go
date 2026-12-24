@@ -207,14 +207,11 @@ func (m Model) overlayRename(lines []string, w int) []string {
 	if m.rename == nil || m.buf == nil {
 		return lines
 	}
-	bar := 0
-	if len(m.tabs) > 0 {
-		bar = 1
-	}
-	row := bar + m.cur.Line - m.top
+	paneX, paneY, paneW, paneH := m.activePaneRect(w, len(lines))
+	row := m.cur.Line - m.top
 	col := m.gutterWidth() + visualCol(m.buf.Line(m.cur.Line), m.cur.Col) - m.lft
-	box := m.rename.lines(w)
-	return overlayBox(lines, box, w, bar, row, col)
+	box := m.rename.lines(paneW)
+	return overlayBoxInPane(lines, box, w, paneX, paneY, paneW, paneH, row, col, false)
 }
 
 // wordAtCursor returns the identifier surrounding the cursor, or "".

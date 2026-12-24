@@ -490,29 +490,23 @@ func (m Model) overlayDiagPopup(lines []string, w int) []string {
 	if m.diagPop == nil || m.buf == nil || m.diagPop.tab != m.tab {
 		return lines
 	}
-	bar := 0
-	if len(m.tabs) > 0 {
-		bar = 1
-	}
+	paneX, paneY, paneW, paneH := m.activePaneRect(w, len(lines))
 	// Reserve space for the bottom transient Which-Key bar if active.
-	usable := len(lines)
+	availH := paneH
 	if m.diagMode {
-		usable = max(bar+1, len(lines)-4)
+		usable := max(paneY+1, len(lines)-4)
+		availH = max(0, min(paneY+paneH, usable)-paneY)
 	}
-	row := bar + m.cur.Line - m.top
-	below := max(0, usable-row-1)
-	above := max(0, row-bar)
+	row := m.cur.Line - m.top
+	below := max(0, availH-row-1)
+	above := max(0, row)
 	room := max(below, above)
 	col := m.gutterWidth() + visualCol(m.buf.Line(m.cur.Line), m.cur.Col) - m.lft
-	box := m.diagPop.lines(w, room)
+	box := m.diagPop.lines(paneW, room)
 	if len(box) == 0 {
 		return lines
 	}
-	// Draw within the usable slice so we don't collide with the bottom transient bar.
-	sub := overlayBox(lines[:usable], box, w, bar, row, col)
-	out := append([]string(nil), sub...)
-	out = append(out, lines[usable:]...)
-	return out
+	return overlayBoxInPane(lines, box, w, paneX, paneY, paneW, availH, row, col, false)
 }
 
 // overlayDiagTransient draws the Spacemacs-style transient Which-Key bar at
