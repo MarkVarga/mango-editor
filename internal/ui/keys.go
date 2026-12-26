@@ -575,7 +575,7 @@ func (m *Model) editorKey(stroke, text string) tea.Cmd {
 					edited = didEdit
 					if edited {
 						typed = text
-					} else if r == ')' && m.sig != nil {
+					} else if r == ')' && m.sig != nil && !insideOpenCall(m.buf, m.cur) {
 						m.endSignature()
 					}
 					break

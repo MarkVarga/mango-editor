@@ -54,10 +54,12 @@ type Model struct {
 
 	lsp *lspManager
 
-	gitRoot   string          // top-level git work tree path; "" if not a git repo
-	gitStatus git.RepoStatus  // latest async branch + file/dir status snapshot
-	gitSeq    int             // monotonic counter to drop stale gitStatusMsg
-	gitDirty  bool            // trigger an async git status refresh in Update()
+	gitRoot          string          // top-level git work tree path; "" if not a git repo
+	gitStatus        git.RepoStatus  // latest async branch + file/dir status snapshot
+	gitSeq           int             // monotonic counter to drop stale gitStatusMsg
+	gitDirty         bool            // trigger an async git status refresh in Update()
+	gitStatusPending bool            // true while a git status subprocess is in flight
+	gitStatusLast    time.Time       // last git status refresh timestamp
 	blame     blameState      // latest async inline git blame for cursor line
 	blameSeq  int             // monotonic counter to drop stale blameMsg
 	workspace workspaceKind   // active full-bleed top-level workspace tab (Editor / Git / Agents)
@@ -247,7 +249,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for _, t := range m.tabs { // the tab may be in the background by now
 			if t.buf == msg.buf && msg.version == t.buf.Version {
 				t.rehighlight()
-				t.recomputeGitGutter()
+				if t.gitGutterVersion != t.buf.Version {
+					t.recomputeGitGutter()
+				}
 			}
 		}
 		return m, nil
@@ -256,7 +260,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.arkaw != nil {
 			_ = m.arkaw.Tick(time.Now())
 		}
-		return m, tea.Batch(scheduleDiskCheck(), m.refreshGitStatusCmd())
+		return m, tea.Batch(scheduleDiskCheck(), m.maybePollGitStatus())
 	case agentEventMsg:
 		m.syncArkawWithAgents()
 		if m.agentView != nil && len(m.agentView.sessions) > 0 {
@@ -304,6 +308,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case blameMsg:
 		m.applyBlame(msg)
 		return m, nil
+	case inlayHintsDebounceMsg:
+		return m, m.runInlayHintsDebounce(msg)
 	case inlayHintsMsg:
 		m.applyInlayHints(msg)
 		return m, nil
@@ -324,6 +330,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case renameMsg:
 		return m, m.applyRename(msg)
+	case sigDebounceMsg:
+		return m, m.runSigDebounce(msg)
 	case signatureMsg:
 		m.applySignatureReply(msg)
 		return m, nil
@@ -362,9 +370,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "apply edit failed: " + err.Error()
 		}
 		return m, tea.Batch(cmd, waitApplyEdit(msg.name, msg.client))
+	case compReissueMsg:
+		return m, m.runCompReissue(msg)
 	case completionMsg:
-		m.applyCompletionReply(msg)
-		return m, nil
+		return m, m.applyCompletionReply(msg)
 	case resolveMsg:
 		return m, m.applyResolve(msg)
 	case tea.KeyPressMsg:

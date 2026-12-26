@@ -1360,3 +1360,70 @@ func TestCtrlSpaceOnUndrawnAutoSession(t *testing.T) {
 		)
 	})
 }
+
+func TestIncompleteCompletionBurstDebouncedToSingleReissue(t *testing.T) {
+	m, cmd, logPath := compFixture(t, "incomplete", compSrc)
+	settled := func(m Model) bool { return applied(m) && !m.comp.pending }
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: at(1, 4, "P")},
+		step{when: settled, act: func(m Model) (Model, tea.Cmd) {
+			// Rapidly type "ri" in one burst before the debounce fires.
+			var cmds []tea.Cmd
+			for _, k := range []string{"r", "i"} {
+				next, c := m.Update(key(k))
+				m = next.(Model)
+				cmds = append(cmds, c)
+			}
+			return m, tea.Batch(cmds...)
+		}},
+		step{when: settled},
+	)
+	lines := waitLog(t, logPath, "completion", 2)
+	var comps []string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "completion") {
+			comps = append(comps, l)
+		}
+	}
+	want := []string{"completion 1:5 1", "completion 1:7 3"}
+	if strings.Join(comps, "|") != strings.Join(want, "|") {
+		t.Fatalf("burst completion requests = %q, want %q (only 1 debounced reissue)", comps, want)
+	}
+}
+
+func TestCancelRequestSentWhenCompletionDismissed(t *testing.T) {
+	m, cmd, logPath := compFixture(t, "slow", compSrc)
+	m = pumpScript(t, m, cmd, step{when: ready})
+	m, c := at(1, 4, "P")(m)
+	// Launch the returned batch commands so the slow completion request reaches the server.
+	var launch func(tea.Cmd)
+	launch = func(cc tea.Cmd) {
+		if cc == nil {
+			return
+		}
+		go func() {
+			msg := cc()
+			if batch, ok := msg.(tea.BatchMsg); ok {
+				for _, sub := range batch {
+					launch(sub)
+				}
+			}
+		}()
+	}
+	launch(c)
+	waitLog(t, logPath, "completion", 1)
+
+	// Leaving the word cancels the in-flight completion and sends $/cancelRequest.
+	m = pressNoRun(m, "space")
+	lines := waitLog(t, logPath, "cancel ", 1)
+	foundCancel := false
+	for _, l := range lines {
+		if strings.HasPrefix(l, "cancel ") {
+			foundCancel = true
+			break
+		}
+	}
+	if !foundCancel {
+		t.Fatalf("expected $/cancelRequest in server log, got %q", lines)
+	}
+}

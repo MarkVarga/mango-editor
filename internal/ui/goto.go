@@ -114,6 +114,9 @@ func (m *Model) dropStaleRequests() {
 	case m.status == hoverWaiting && m.editorMovedFrom(m.hoverWant):
 		m.hoverSeq++
 		m.status = ""
+		if m.lsp != nil {
+			m.lsp.cancelReq("hover")
+		}
 	case m.status == refWaiting && m.editorMovedFrom(m.refWant):
 		m.refSeq++
 		m.status = ""

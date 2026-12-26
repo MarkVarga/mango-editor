@@ -927,3 +927,57 @@ type User struct {
 		t.Fatalf("focused 'e' collapse unexpected state: %+v", m.hover)
 	}
 }
+
+func TestHoverBoxLayoutCacheReusedOnNavigationAndInvalidatedOnExpandCollapse(t *testing.T) {
+	var code strings.Builder
+	code.WriteString("type BigStruct struct {\n")
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&code, "\tField%02d string\n", i)
+	}
+	code.WriteString("}\n")
+
+	m, _ := newTestModel(t, map[string]string{"a.go": "package a\nvar x BigStruct\n"})
+	m = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+	m, _ = openViaTree(t, m, "a.go")
+	m.hover = &hoverBox{
+		tab:       m.tab,
+		version:   m.buf.Version,
+		cur:       m.cur,
+		baseParts: []lsp.HoverPart{{Kind: "code", Lang: "go", Value: "var x BigStruct"}},
+		parts: []lsp.HoverPart{
+			{Kind: "code", Lang: "go", Value: "var x BigStruct"},
+			{Kind: "code", Lang: "go", Value: code.String()},
+		},
+		expanded: true,
+	}
+
+	m.focusHover()
+	if len(m.hover.cacheContent) == 0 || len(m.hover.cachePlain) != len(m.hover.cacheContent) {
+		t.Fatalf("expected hover cache populated after focusHover")
+	}
+	firstPtr := &m.hover.cacheContent[0]
+
+	// Navigate down several times and render full view each time: cache slice must be reused (no re-lexing).
+	for i := 0; i < 10; i++ {
+		m = pressNoRun(m, "down")
+		_ = m.render()
+		if &m.hover.cacheContent[0] != firstPtr {
+			t.Fatalf("step %d: hover cache was unexpectedly reallocated during cursor navigation", i)
+		}
+	}
+
+	// Collapsing invalidates cache and shrinks content.
+	prevLen := len(m.hover.cacheContent)
+	m.collapseHover()
+	if len(m.hover.cacheContent) >= prevLen {
+		t.Fatalf("expected smaller cached content after collapse: %d >= %d", len(m.hover.cacheContent), prevLen)
+	}
+	collapsedPtr := &m.hover.cacheContent[0]
+
+	// Resizing to a narrower width invalidates cache for the new wrap width.
+	m = update(t, m, tea.WindowSizeMsg{Width: 40, Height: 40})
+	_ = m.render()
+	if &m.hover.cacheContent[0] == collapsedPtr && m.hover.cacheKey.wrapW != max(1, min(hoverMaxWidth, m.editorWidth()-2)) {
+		t.Fatalf("expected cache wrapW to update on narrow resize, got %+v", m.hover.cacheKey)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -233,5 +234,34 @@ func TestGitInitAndImmediateGutterOnEdit(t *testing.T) {
 	m = next.(Model)
 	if m.tab.gitGutter[0] != git.LineModified {
 		t.Fatalf("expected line 0 to be LineModified immediately after edit, got %v", m.tab.gitGutter[0])
+	}
+}
+
+func TestMaybePollGitStatusThrottlesAndAvoidsOverlap(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// First poll starts a refresh and marks gitStatusPending.
+	if cmd := m.maybePollGitStatus(); cmd == nil || !m.gitStatusPending {
+		t.Fatalf("expected initial poll to start refresh: cmd=%v pending=%v", cmd != nil, m.gitStatusPending)
+	}
+	// While pending, another poll must not overlap.
+	if cmd := m.maybePollGitStatus(); cmd != nil {
+		t.Fatal("expected nil cmd while git status refresh is already pending")
+	}
+	// After reply arrives, poll within gitStatusPollInterval is throttled.
+	m.applyGitStatus(gitStatusMsg{seq: m.gitSeq, ok: false})
+	if m.gitStatusPending {
+		t.Fatal("expected gitStatusPending cleared after applyGitStatus")
+	}
+	if cmd := m.maybePollGitStatus(); cmd != nil {
+		t.Fatal("expected poll within gitStatusPollInterval to be throttled")
+	}
+	// Once interval elapses, polling resumes.
+	m.gitStatusLast = time.Now().Add(-gitStatusPollInterval - time.Second)
+	if cmd := m.maybePollGitStatus(); cmd == nil {
+		t.Fatal("expected poll after gitStatusPollInterval to start refresh")
 	}
 }

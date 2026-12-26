@@ -4,12 +4,18 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
 	"github.com/MarkVarga/mango-editor/internal/git"
+)
+
+const (
+	gitStatusPollInterval    = 10 * time.Second
+	gitGutterSyncLineCeiling = 400
 )
 
 var (
@@ -49,7 +55,22 @@ func (m *Model) refreshGitStatusCmd() tea.Cmd {
 		return nil
 	}
 	m.gitSeq++
+	m.gitStatusPending = true
+	m.gitStatusLast = time.Now()
 	return runGitStatusCmd(m.gitSeq, m.root, m.gitRoot)
+}
+
+// maybePollGitStatus runs a background git status refresh during periodic disk
+// checks at most once per gitStatusPollInterval and never overlaps an in-flight
+// git status subprocess.
+func (m *Model) maybePollGitStatus() tea.Cmd {
+	if m.root == "" || m.gitStatusPending {
+		return nil
+	}
+	if !m.gitStatusLast.IsZero() && time.Since(m.gitStatusLast) < gitStatusPollInterval {
+		return nil
+	}
+	return m.refreshGitStatusCmd()
 }
 
 func runGitStatusCmd(seq int, dir, knownRoot string) tea.Cmd {
@@ -81,6 +102,8 @@ func (m *Model) applyGitStatus(msg gitStatusMsg) {
 		return
 	}
 	m.gitSeq = msg.seq
+	m.gitStatusPending = false
+	m.gitStatusLast = time.Now()
 	if !msg.ok {
 		if msg.root == "" {
 			m.gitRoot = ""
@@ -127,7 +150,11 @@ func (m *Model) syncGit() tea.Cmd {
 		}
 	}
 	if m.buf != nil && m.tab.gitTracked && m.tab.gitGutterVersion != m.buf.Version {
-		m.tab.recomputeGitGutter()
+		// Small files update gutter synchronously on every edit; larger files
+		// defer to the 150ms highlightMsg pause so typing stays stutter-free.
+		if m.buf.LineCount() <= gitGutterSyncLineCeiling || m.tab.gitGutterVersion == 0 {
+			m.tab.recomputeGitGutter()
+		}
 	}
 	if len(cmds) == 0 {
 		return nil

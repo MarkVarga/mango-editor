@@ -186,6 +186,12 @@ func run(mode string) {
 			if out := os.Getenv(ConfigReplyFile); out != "" {
 				os.WriteFile(out, m.Result, 0o644)
 			}
+		case m.Method == "$/cancelRequest":
+			var p struct {
+				ID json.RawMessage `json:"id"`
+			}
+			json.Unmarshal(m.Params, &p)
+			appendLog(fmt.Sprintf("cancel %s", strings.TrimSpace(string(p.ID))))
 		case m.Method == "textDocument/didChange":
 			var p struct {
 				TextDocument struct {

@@ -15,6 +15,7 @@ import (
 const (
 	serverStartTimeout = 45 * time.Second
 	pullDiagTimeout    = 10 * time.Second
+	pullDiagDebounce   = 300 * time.Millisecond
 	shutdownBudget     = 2 * time.Second
 )
 
@@ -30,6 +31,10 @@ type lspManager struct {
 	diags         map[string][]lsp.Diagnostic            // lsp.Canonical(path) -> merged diagnostics
 	diagsByServer map[string]map[string][]lsp.Diagnostic // file key -> server name -> diagnostics
 	failures      map[string]installFailure              // server name -> why its install failed
+	pullDiagSeq   map[string]int                         // "server\x00fileKey" -> latest debounce seq
+
+	reqMu      sync.Mutex
+	reqCancels map[string]context.CancelFunc // slot -> cancel func of in-flight LSP request
 
 	ctx      context.Context // cancelled on quit: aborts starts in progress
 	cancel   context.CancelFunc
@@ -51,6 +56,62 @@ func newLSPManager(root string) *lspManager {
 		diags:         map[string][]lsp.Diagnostic{},
 		diagsByServer: map[string]map[string][]lsp.Diagnostic{},
 		failures:      map[string]installFailure{},
+		pullDiagSeq:   map[string]int{},
+		reqCancels:    map[string]context.CancelFunc{},
+	}
+}
+
+// startReq cancels any previous in-flight request in slot (sending
+// $/cancelRequest to the server) and returns a fresh timeout context derived
+// from lm.ctx. Callers should defer the returned cancel func.
+func (lm *lspManager) startReq(slot string, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if lm == nil {
+		return context.WithTimeout(context.Background(), timeout)
+	}
+	ctx, cancel := context.WithTimeout(lm.ctx, timeout)
+	lm.reqMu.Lock()
+	prev := lm.reqCancels[slot]
+	if lm.reqCancels == nil {
+		lm.reqCancels = map[string]context.CancelFunc{}
+	}
+	lm.reqCancels[slot] = cancel
+	lm.reqMu.Unlock()
+	if prev != nil {
+		prev()
+	}
+	return ctx, cancel
+}
+
+// cancelReq cancels the in-flight request in slot, if any.
+func (lm *lspManager) cancelReq(slot string) {
+	if lm == nil {
+		return
+	}
+	lm.reqMu.Lock()
+	prev := lm.reqCancels[slot]
+	delete(lm.reqCancels, slot)
+	lm.reqMu.Unlock()
+	if prev != nil {
+		prev()
+	}
+}
+
+// cancelAllReqs cancels every tracked in-flight request.
+func (lm *lspManager) cancelAllReqs() {
+	if lm == nil {
+		return
+	}
+	lm.reqMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(lm.reqCancels))
+	for k, fn := range lm.reqCancels {
+		if fn != nil {
+			cancels = append(cancels, fn)
+		}
+		delete(lm.reqCancels, k)
+	}
+	lm.reqMu.Unlock()
+	for _, fn := range cancels {
+		fn()
 	}
 }
 
@@ -136,10 +197,20 @@ func waitApplyEdit(name string, c *lsp.Client) tea.Cmd {
 	}
 }
 
-// pullDiagnostics requests diagnostics via LSP 3.17 textDocument/diagnostic.
+type pullDiagDebounceMsg struct {
+	key    string
+	seq    int
+	name   string
+	client *lsp.Client
+	path   string
+}
+
+// pullDiagnostics requests diagnostics via LSP 3.17 textDocument/diagnostic,
+// cancelling any superseded pull request for the same server and file.
 func (lm *lspManager) pullDiagnostics(name string, c *lsp.Client, path string) tea.Cmd {
+	slot := "pulldiag:" + name + ":" + lsp.Canonical(path)
+	ctx, cancel := lm.startReq(slot, pullDiagTimeout)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(lm.ctx, pullDiagTimeout)
 		defer cancel()
 		items, err := c.PullDiagnostics(ctx, path)
 		if err != nil {
@@ -155,6 +226,22 @@ func (lm *lspManager) pullDiagnostics(name string, c *lsp.Client, path string) t
 			},
 		}
 	}
+}
+
+// schedulePullDiagnostics debounces textDocument/diagnostic after didChange
+// bursts so rapid typing does not flood the server with full-file lint runs.
+func (lm *lspManager) schedulePullDiagnostics(name string, c *lsp.Client, path string) tea.Cmd {
+	fileKey := lsp.Canonical(path)
+	key := name + "\x00" + fileKey
+	lm.cancelReq("pulldiag:" + name + ":" + fileKey)
+	if lm.pullDiagSeq == nil {
+		lm.pullDiagSeq = map[string]int{}
+	}
+	lm.pullDiagSeq[key]++
+	seq := lm.pullDiagSeq[key]
+	return tea.Tick(pullDiagDebounce, func(time.Time) tea.Msg {
+		return pullDiagDebounceMsg{key: key, seq: seq, name: name, client: c, path: path}
+	})
 }
 
 func (lm *lspManager) setDiagnostics(serverName, fileKey string, list []lsp.Diagnostic) {
@@ -218,6 +305,14 @@ func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
 		lm.clients[msg.name] = msg.client
 		lm.state[msg.name] = "ready"
 		return tea.Batch(waitDiagnostics(msg.name, msg.client), waitApplyEdit(msg.name, msg.client)), true
+	case pullDiagDebounceMsg:
+		if lm.clients[msg.name] != msg.client || msg.client.Exited() {
+			return nil, true
+		}
+		if lm.pullDiagSeq[msg.key] != msg.seq {
+			return nil, true
+		}
+		return lm.pullDiagnostics(msg.name, msg.client, msg.path), true
 	case diagnosticsMsg:
 		if lm.clients[msg.name] != msg.client {
 			return nil, true
@@ -308,11 +403,13 @@ func (m *Model) restartLSPs() tea.Cmd {
 
 	m.lsp.gen++
 	gen := m.lsp.gen
+	m.lsp.cancelAllReqs()
 	m.lsp.clients = map[string]*lsp.Client{}
 	m.lsp.state = map[string]string{}
 	m.lsp.failures = map[string]installFailure{}
 	m.lsp.diags = map[string][]lsp.Diagnostic{}
 	m.lsp.diagsByServer = map[string]map[string][]lsp.Diagnostic{}
+	m.lsp.pullDiagSeq = map[string]int{}
 
 	// Mark running servers as "stopping" while they shut down so the status bar
 	// shows the transition and syncLSP waits before starting fresh instances.
@@ -357,6 +454,7 @@ func (lm *lspManager) close() []*lsp.Client {
 	lm.mu.Lock()
 	lm.closed = true
 	lm.mu.Unlock()
+	lm.cancelAllReqs()
 	lm.cancel()
 	clients := make([]*lsp.Client, 0, len(lm.clients))
 	for _, c := range lm.clients {
@@ -435,13 +533,13 @@ func (m *Model) syncTab(t *tab) tea.Cmd {
 		if c.Exited() {
 			continue
 		}
-		changed := false
+		opened, changed := false, false
 		if i == 0 {
 			switch {
 			case !t.lspSynced:
 				c.DidOpen(t.buf.Path, spec.LanguageID, t.buf.Version, t.buf.Text())
 				t.lspSynced, t.lspVersion = true, t.buf.Version
-				changed = true
+				opened = true
 			case t.lspVersion != t.buf.Version:
 				c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
 				t.lspVersion = t.buf.Version
@@ -456,15 +554,19 @@ func (m *Model) syncTab(t *tab) tea.Cmd {
 					t.auxSynced = map[string]int{}
 				}
 				t.auxSynced[spec.Name] = t.buf.Version
-				changed = true
+				opened = true
 			case v != t.buf.Version:
 				c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
 				t.auxSynced[spec.Name] = t.buf.Version
 				changed = true
 			}
 		}
-		if changed && c.SupportsPullDiagnostics() {
-			cmds = append(cmds, m.lsp.pullDiagnostics(spec.Name, c, t.buf.Path))
+		if c.SupportsPullDiagnostics() {
+			if opened {
+				cmds = append(cmds, m.lsp.pullDiagnostics(spec.Name, c, t.buf.Path))
+			} else if changed {
+				cmds = append(cmds, m.lsp.schedulePullDiagnostics(spec.Name, c, t.buf.Path))
+			}
 		}
 	}
 	return tea.Batch(cmds...)
@@ -474,7 +576,10 @@ func (m *Model) syncTab(t *tab) tea.Cmd {
 func (m *Model) closeLSP(t *tab) {
 	delete(m.lsp.diags, t.bufKey)
 	delete(m.lsp.diagsByServer, t.bufKey)
+	m.lsp.cancelReq("inlay:" + t.bufKey)
 	for i, spec := range lsp.ServersForFile(t.buf.Path) {
+		m.lsp.cancelReq("pulldiag:" + spec.Name + ":" + t.bufKey)
+		delete(m.lsp.pullDiagSeq, spec.Name+"\x00"+t.bufKey)
 		synced := t.lspSynced
 		if i > 0 {
 			_, synced = t.auxSynced[spec.Name]

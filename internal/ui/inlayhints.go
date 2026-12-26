@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"sort"
 	"time"
 
@@ -11,7 +10,18 @@ import (
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
-const inlayHintTimeout = 5 * time.Second
+const (
+	inlayHintTimeout  = 5 * time.Second
+	inlayHintDebounce = 250 * time.Millisecond
+)
+
+type inlayHintsDebounceMsg struct {
+	tab     *tab
+	seq     int
+	version int
+	from    int
+	to      int
+}
 
 type inlayHintsMsg struct {
 	tab     *tab
@@ -33,6 +43,9 @@ func (m *Model) toggleInlayHints() tea.Cmd {
 			t.inlayHints = nil
 			t.inlayPending = false
 			t.inlaySeq++
+			if m.lsp != nil {
+				m.lsp.cancelReq("inlay:" + t.bufKey)
+			}
 		}
 		m.status = "inlay hints: off"
 		return nil
@@ -68,6 +81,7 @@ func (m *Model) syncInlayHints() tea.Cmd {
 	}
 	fetchFrom := max(0, visFrom-5)
 	fetchTo := min(totalLines, visTo+5)
+	initial := t.inlayHints == nil
 	t.inlaySeq++
 	t.inlayPending = true
 	t.inlayVersion = m.buf.Version
@@ -75,10 +89,46 @@ func (m *Model) syncInlayHints() tea.Cmd {
 	t.inlayTo = fetchTo
 	seq := t.inlaySeq
 	ver := m.buf.Version
-	path := m.buf.Path
-	parent := m.lsp.ctx
+	if initial {
+		return m.fetchInlayHints(t, client, seq, ver, fetchFrom, fetchTo)
+	}
+	m.lsp.cancelReq("inlay:" + t.bufKey)
+	return tea.Tick(inlayHintDebounce, func(time.Time) tea.Msg {
+		return inlayHintsDebounceMsg{
+			tab:     t,
+			seq:     seq,
+			version: ver,
+			from:    fetchFrom,
+			to:      fetchTo,
+		}
+	})
+}
+
+func (m *Model) runInlayHintsDebounce(msg inlayHintsDebounceMsg) tea.Cmd {
+	if !m.cfg.InlayHints || msg.tab == nil || msg.tab.buf == nil || m.lsp == nil {
+		return nil
+	}
+	t := msg.tab
+	if msg.seq != t.inlaySeq || t.buf.Version != msg.version {
+		return nil
+	}
+	spec, ok := lsp.ForFile(t.buf.Path)
+	if !ok {
+		t.inlayPending = false
+		return nil
+	}
+	client := m.lsp.clients[spec.Name]
+	if client == nil || client.Exited() || !t.lspSynced || !client.InlayHintProvider() {
+		t.inlayPending = false
+		return nil
+	}
+	return m.fetchInlayHints(t, client, msg.seq, msg.version, msg.from, msg.to)
+}
+
+func (m *Model) fetchInlayHints(t *tab, client *lsp.Client, seq, ver, fetchFrom, fetchTo int) tea.Cmd {
+	path := t.buf.Path
+	ctx, cancel := m.lsp.startReq("inlay:"+t.bufKey, inlayHintTimeout)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, inlayHintTimeout)
 		defer cancel()
 		hints, err := client.InlayHints(ctx, path, fetchFrom, fetchTo)
 		return inlayHintsMsg{

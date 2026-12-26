@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/MarkVarga/mango-editor/internal/config"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
@@ -189,8 +191,51 @@ func reactSnippets() []codeSnippet {
 	}
 }
 
+const userSnippetCacheTTL = 5 * time.Second
+
+type snippetFileStamp struct {
+	exists  bool
+	modTime time.Time
+	size    int64
+}
+
+type snippetCacheEntry struct {
+	checkedAt time.Time
+	stamps    []snippetFileStamp
+	snippets  []codeSnippet
+}
+
+var (
+	userSnippetCacheMu sync.RWMutex
+	userSnippetCache   = map[string]snippetCacheEntry{}
+)
+
+func statSnippetFiles(files []string) []snippetFileStamp {
+	stamps := make([]snippetFileStamp, len(files))
+	for i, f := range files {
+		if info, err := os.Stat(f); err == nil && !info.IsDir() {
+			stamps[i] = snippetFileStamp{exists: true, modTime: info.ModTime(), size: info.Size()}
+		}
+	}
+	return stamps
+}
+
+func snippetStampsEqual(a, b []snippetFileStamp) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].exists != b[i].exists || a[i].size != b[i].size || !a[i].modTime.Equal(b[i].modTime) {
+			return false
+		}
+	}
+	return true
+}
+
 // loadUserSnippetsFromDir reads optional `<lang>.json` and `global.json` VS Code
-// snippet files from dir. Missing files or directories are silently ignored.
+// snippet files from dir, caching parsed snippets to avoid repeated synchronous
+// disk reads on every completion response. Missing files or directories are
+// silently ignored.
 func loadUserSnippetsFromDir(dir, lang string) []codeSnippet {
 	if dir == "" {
 		return nil
@@ -200,8 +245,31 @@ func loadUserSnippetsFromDir(dir, lang string) []codeSnippet {
 		files = append(files, filepath.Join(dir, lang+".json"))
 	}
 	files = append(files, filepath.Join(dir, "global.json"))
+
+	key := dir + "\x00" + lang
+	now := time.Now()
+
+	userSnippetCacheMu.RLock()
+	entry, ok := userSnippetCache[key]
+	userSnippetCacheMu.RUnlock()
+	if ok && now.Sub(entry.checkedAt) < userSnippetCacheTTL {
+		return entry.snippets
+	}
+
+	stamps := statSnippetFiles(files)
+	if ok && snippetStampsEqual(entry.stamps, stamps) {
+		userSnippetCacheMu.Lock()
+		entry.checkedAt = now
+		userSnippetCache[key] = entry
+		userSnippetCacheMu.Unlock()
+		return entry.snippets
+	}
+
 	var out []codeSnippet
-	for _, f := range files {
+	for i, f := range files {
+		if !stamps[i].exists {
+			continue
+		}
 		data, err := os.ReadFile(f)
 		if err != nil {
 			continue
@@ -210,6 +278,14 @@ func loadUserSnippetsFromDir(dir, lang string) []codeSnippet {
 			out = append(out, parsed...)
 		}
 	}
+
+	userSnippetCacheMu.Lock()
+	userSnippetCache[key] = snippetCacheEntry{
+		checkedAt: now,
+		stamps:    stamps,
+		snippets:  out,
+	}
+	userSnippetCacheMu.Unlock()
 	return out
 }
 

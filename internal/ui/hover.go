@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/highlight"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 	"github.com/MarkVarga/mango-editor/internal/mdlite"
 )
@@ -40,6 +41,13 @@ type hoverExpandMsg struct {
 	err       error
 }
 
+type hoverCacheKey struct {
+	partsVer int
+	wrapW    int
+	fileExt  string
+	style    string
+}
+
 // hoverBox is the open hover. tab and version say what text it describes.
 type hoverBox struct {
 	tab       *tab
@@ -54,6 +62,12 @@ type hoverBox struct {
 	top       int // first visible content row
 	total     int // content rows; set when a focused key is handled
 	sel       popupSelection
+
+	partsVer     int
+	cacheKey     hoverCacheKey
+	cacheContent []string
+	cachePlain   [][]rune
+	cacheWidth   int
 }
 
 const (
@@ -77,14 +91,49 @@ func boxFill(s string, inner int) string {
 	return boxOpen + s + boxClose
 }
 
-// layout renders the content for an editor editorW cells wide and says how
-// many rows of it the box shows when room rows are free (borders included).
-func (h *hoverBox) layout(editorW, room int, fileExt string) (content []string, rows int) {
+// rendered returns the cached styled lines, plain rune lines, max content
+// width, and max visible row budget for the hover box. Re-renders via mdlite
+// (and Chroma) only when parts, expanded state, wrap width, file extension,
+// or highlight style changes.
+func (h *hoverBox) rendered(editorW int, fileExt string) (content []string, plain [][]rune, contentW, maxR int) {
 	maxW, maxR := hoverMaxWidth, hoverMaxRows
 	if h.expanded {
 		maxW, maxR = hoverExpandedMaxWidth, hoverExpandedMaxRows
 	}
-	content = mdlite.Render(h.parts, max(1, min(maxW, editorW-2)), fileExt)
+	wrapW := max(1, min(maxW, editorW-2))
+	key := hoverCacheKey{
+		partsVer: h.partsVer,
+		wrapW:    wrapW,
+		fileExt:  fileExt,
+		style:    highlight.StyleName(),
+	}
+	if h.cacheContent != nil && h.cacheKey == key {
+		return h.cacheContent, h.cachePlain, h.cacheWidth, maxR
+	}
+	content = mdlite.Render(h.parts, wrapW, fileExt)
+	plain = stripPopupLines(content)
+	contentW = 1
+	for _, l := range content {
+		contentW = max(contentW, ansi.StringWidth(l))
+	}
+	h.cacheKey = key
+	h.cacheContent = content
+	h.cachePlain = plain
+	h.cacheWidth = contentW
+	return content, plain, contentW, maxR
+}
+
+func (h *hoverBox) invalidateCache() {
+	h.partsVer++
+	h.cacheContent = nil
+	h.cachePlain = nil
+	h.cacheWidth = 0
+}
+
+// layout renders the content for an editor editorW cells wide and says how
+// many rows of it the box shows when room rows are free (borders included).
+func (h *hoverBox) layout(editorW, room int, fileExt string) (content []string, rows int) {
+	content, _, _, maxR := h.rendered(editorW, fileExt)
 	return content, max(1, min(maxR, room-2, len(content)))
 }
 
@@ -95,19 +144,12 @@ func (h *hoverBox) lines(editorW, room int, fileExt string, meow bool) []string 
 	if room < 3 {
 		return nil
 	}
-	content, rows := h.layout(editorW, room, fileExt)
+	content, plain, inner, maxR := h.rendered(editorW, fileExt)
 	if len(content) == 0 {
 		return nil
 	}
+	rows := max(1, min(maxR, room-2, len(content)))
 	top := max(0, min(h.top, len(content)-rows))
-	var plain [][]rune
-	if h.sel.active {
-		plain = stripPopupLines(content)
-	}
-	inner := 1
-	for _, l := range content {
-		inner = max(inner, ansi.StringWidth(l))
-	}
 	expandKey := "e"
 	if meow && h.focused {
 		expandKey = "E"
@@ -226,10 +268,10 @@ func (m *Model) focusHover() {
 		return
 	}
 	m.hover.focused = true
-	content, rows := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
+	content, plain, _, maxR := m.hover.rendered(m.editorWidth(), m.hoverExt())
+	rows := max(1, min(maxR, m.hoverRoom()-2, len(content)))
 	m.hover.total = len(content)
 	if !m.hover.sel.active && len(content) > 0 {
-		plain := stripPopupLines(content)
 		top := max(0, min(m.hover.top, max(0, len(content)-rows)))
 		m.hover.sel.enterCursor(plain, top)
 	}
@@ -239,9 +281,9 @@ func (m *Model) focusHover() {
 // focusedHoverKey handles cursor navigation, text selection, expansion, and
 // clipboard copy inside a focused hover box (or closes it).
 func (m *Model) focusedHoverKey(stroke, text string) tea.Cmd {
-	content, rows := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
+	content, plain, _, maxR := m.hover.rendered(m.editorWidth(), m.hoverExt())
+	rows := max(1, min(maxR, m.hoverRoom()-2, len(content)))
 	m.hover.total = len(content)
-	plain := stripPopupLines(content)
 	if !m.hover.sel.active && len(plain) > 0 {
 		m.hover.sel.enterCursor(plain, m.hover.top)
 	}
@@ -286,10 +328,11 @@ func (m *Model) collapseHover() {
 	}
 	m.hover.top = 0
 	m.hover.sel.selecting = false
-	content, _ := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
+	m.hover.invalidateCache()
+	content, plain, _, _ := m.hover.rendered(m.editorWidth(), m.hoverExt())
 	m.hover.total = len(content)
 	if m.hover.focused && len(content) > 0 {
-		m.hover.sel.enterCursor(stripPopupLines(content), 0)
+		m.hover.sel.enterCursor(plain, 0)
 	}
 	m.status = ""
 }
@@ -324,16 +367,16 @@ func (m *Model) requestHoverExpand() tea.Cmd {
 	nextVerb := m.hover.verbosity + 1
 	m.hover.expanding = true
 	m.hoverWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
-	path, timeout, parent := m.buf.Path, m.hoverTimeout, m.lsp.ctx
+	path := m.buf.Path
 	cur := m.hover.cur
 	if cur.Line < 0 || cur.Line >= m.buf.LineCount() {
 		cur = m.cur
 	}
 	pos := lsp.Position{Line: cur.Line, Character: lsp.RuneColToUTF16(m.buf.Line(cur.Line), cur.Col)}
 	tryVerbose := supportsVerboseHover(c.Name)
+	ctx, cancel := m.lsp.startReq("hover", m.hoverTimeout)
 
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 
 		var verbose []lsp.HoverPart
@@ -441,11 +484,12 @@ func (m *Model) applyHoverExpand(msg hoverExpandMsg) {
 	m.hover.parts = out
 	m.hover.expanded = true
 	m.hover.verbosity = msg.verbosity
-	content, rows := m.hover.layout(m.editorWidth(), m.hoverRoom(), m.hoverExt())
+	m.hover.invalidateCache()
+	content, plain, _, maxR := m.hover.rendered(m.editorWidth(), m.hoverExt())
+	rows := max(1, min(maxR, m.hoverRoom()-2, len(content)))
 	m.hover.total = len(content)
 	m.hover.top = max(0, min(m.hover.top, max(0, len(content)-rows)))
 	if m.hover.sel.active && len(content) > 0 {
-		plain := stripPopupLines(content)
 		m.hover.sel.cur = clampPopupPos(m.hover.sel.cur, plain)
 		m.hover.sel.anchor = clampPopupPos(m.hover.sel.anchor, plain)
 	}
@@ -696,10 +740,10 @@ func (m *Model) requestHover() tea.Cmd {
 	m.renameSeq++ // nor a rename answer
 	m.hoverWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = hoverWaiting
-	seq, path, timeout, parent := m.hoverSeq, m.buf.Path, m.hoverTimeout, m.lsp.ctx
+	seq, path := m.hoverSeq, m.buf.Path
 	pos := lsp.Position{Line: m.cur.Line, Character: lsp.RuneColToUTF16(m.buf.Line(m.cur.Line), m.cur.Col)}
+	ctx, cancel := m.lsp.startReq("hover", m.hoverTimeout)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		parts, err := c.Hover(ctx, path, pos)
 		return hoverMsg{seq: seq, parts: parts, err: err}

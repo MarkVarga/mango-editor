@@ -265,13 +265,20 @@ func myersDiff(a, b []string) []diffOp {
 	}
 	offset := maxD
 	v := make([]int, 2*maxD+1)
+	// Store only the active diagonal window [-d, +d] (2*d+1 ints) per step
+	// instead of cloning the full 2*maxD+1 array on every iteration.
 	trace := make([][]int, 0, min(maxD+1, 64))
 
 	foundD := -1
 	for d := 0; d <= maxD; d++ {
-		snap := make([]int, len(v))
-		copy(snap, v)
-		trace = append(trace, snap)
+		if d == 0 {
+			trace = append(trace, nil)
+		} else {
+			prevW := d - 1
+			snap := make([]int, 2*prevW+1)
+			copy(snap, v[offset-prevW:offset+prevW+1])
+			trace = append(trace, snap)
+		}
 
 		for k := -d; k <= d; k += 2 {
 			var x int
@@ -304,14 +311,15 @@ func myersDiff(a, b []string) []diffOp {
 	x, y := n, m
 	for d := foundD; d > 0; d-- {
 		prev := trace[d]
+		prevOff := d - 1
 		k := x - y
 		var prevK int
-		if k == -d || (k != d && prev[offset+k-1] < prev[offset+k+1]) {
+		if k == -d || (k != d && prev[prevOff+k-1] < prev[prevOff+k+1]) {
 			prevK = k + 1
 		} else {
 			prevK = k - 1
 		}
-		prevX := prev[offset+prevK]
+		prevX := prev[prevOff+prevK]
 		prevY := prevX - prevK
 
 		for x > prevX && y > prevY {

@@ -112,6 +112,8 @@ func applyTheme(p theme.Palette) {
 	wkKeyStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
 	wkGroupStyle = lipgloss.NewStyle().Bold(true).Foreground(typeCol)
 	wkDimStyle = lipgloss.NewStyle().Foreground(subtle)
+	sigActiveParamStyle = lipgloss.NewStyle().Bold(true).Foreground(accent).Underline(true)
+	sigDocStyle = lipgloss.NewStyle().Foreground(subtle)
 
 	// Search, find, diagnostics, rename, tree ops
 	searchMatchStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)

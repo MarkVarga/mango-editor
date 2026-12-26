@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/MarkVarga/mango-editor/internal/buffer"
+	"github.com/MarkVarga/mango-editor/internal/lsp"
 	"github.com/MarkVarga/mango-editor/internal/lsp/lsptest"
 )
 
@@ -160,4 +162,148 @@ func TestSigNarrowTerminalNoOverflow(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestSigLabelMultilineOffsetsHighlightExactParam(t *testing.T) {
+	raw := "  func fetch(\n\turl string,\n\tretries int,\n) error"
+	// Compute exact UTF-16 offsets of "retries int" in raw.
+	target := "retries int"
+	idx := strings.Index(raw, target)
+	start := lsp.RuneColToUTF16([]rune(raw), len([]rune(raw[:idx])))
+	end := lsp.RuneColToUTF16([]rune(raw), len([]rune(raw[:idx+len(target)])))
+
+	sig := lsp.SignatureInfo{
+		Label: raw,
+		Parameters: []lsp.ParameterInfo{
+			{HasOffsets: true, Start: 0, End: 1},
+			{HasOffsets: true, Start: start, End: end},
+		},
+	}
+	label, s, e := sigLabelSpan(sig, 1)
+	if s < 0 || e <= s || string([]rune(label)[s:e]) != target {
+		t.Fatalf("sigLabelSpan = (%q, %d, %d), want highlight %q", label, s, e, target)
+	}
+}
+
+func TestSigLabelStringParamMatchesSequentially(t *testing.T) {
+	// Short parameter names that also appear inside the function name must highlight
+	// inside the parameter list, not inside "func create".
+	sig := lsp.SignatureInfo{
+		Label: "func create(c int, e int)",
+		Parameters: []lsp.ParameterInfo{
+			{Label: "c"},
+			{Label: "e"},
+		},
+	}
+	label, s0, e0 := sigLabelSpan(sig, 0)
+	if paren := strings.Index(label, "("); s0 <= paren || string([]rune(label)[s0:e0]) != "c" {
+		t.Fatalf("param 0 span = (%d,%d) in %q, want inside parens", s0, e0, label)
+	}
+	_, s1, e1 := sigLabelSpan(sig, 1)
+	if s1 <= e0 || string([]rune(label)[s1:e1]) != "e" {
+		t.Fatalf("param 1 span = (%d,%d) after param 0 (%d,%d) in %q", s1, e1, s0, e0, label)
+	}
+
+	// Duplicate parameter labels must highlight the N-th occurrence, not always the first.
+	dupSig := lsp.SignatureInfo{
+		Label: "fn(int, int, int)",
+		Parameters: []lsp.ParameterInfo{
+			{Label: "int"},
+			{Label: "int"},
+			{Label: "int"},
+		},
+	}
+	_, d0s, d0e := sigLabelSpan(dupSig, 0)
+	_, d1s, d1e := sigLabelSpan(dupSig, 1)
+	_, d2s, d2e := sigLabelSpan(dupSig, 2)
+	if !(d0s < d0e && d0e < d1s && d1s < d1e && d1e < d2s && d2s < d2e) {
+		t.Fatalf("duplicate param spans not strictly increasing: (%d,%d) (%d,%d) (%d,%d)", d0s, d0e, d1s, d1e, d2s, d2e)
+	}
+}
+
+func TestSigLongSignatureWrapsAndHighlightsLateParam(t *testing.T) {
+	sig := lsp.SignatureInfo{
+		Label: "sendRequest(endpoint string, headers map[string]string, payload []byte, timeoutSeconds int, retryPolicy RetryPolicy) error",
+		Parameters: []lsp.ParameterInfo{
+			{Label: "endpoint string"},
+			{Label: "headers map[string]string"},
+			{Label: "payload []byte"},
+			{Label: "timeoutSeconds int"},
+			{Label: "retryPolicy RetryPolicy"},
+		},
+	}
+	box := &signatureBox{
+		help: lsp.SignatureHelp{
+			Signatures:      []lsp.SignatureInfo{sig},
+			ActiveSignature: 0,
+			ActiveParameter: 4,
+		},
+	}
+	lines := box.lines(80)
+	if len(lines) < 4 { // top border + at least 2 wrapped signature lines + bottom border
+		t.Fatalf("expected long signature to wrap across multiple lines, got %d lines:\n%s", len(lines), strings.Join(lines, "\n"))
+	}
+	joinedPlain := ansi.Strip(strings.Join(lines, "\n"))
+	if !strings.Contains(joinedPlain, "retryPolicy RetryPolicy") {
+		t.Fatalf("5th parameter truncated off:\n%s", joinedPlain)
+	}
+	// Verify wrapSigHighlight highlights the 5th parameter cleanly, and boxFill
+	// preserves bold+underline styling on the wrapped 2nd line.
+	label, hs, he := sigLabelSpan(sig, 4)
+	wrapped := wrapSigHighlight(label, hs, he, 72)
+	wantHL := sigActiveParamStyle.Render("retryPolicy RetryPolicy")
+	if !strings.Contains(strings.Join(wrapped, "\n"), wantHL) {
+		t.Fatalf("5th parameter not highlighted in wrapped lines:\n%q", strings.Join(wrapped, "\n"))
+	}
+	joinedRaw := strings.Join(lines, "\n")
+	if !strings.Contains(joinedRaw, "\x1b[1;4;") {
+		t.Fatalf("expected bold+underline ANSI escape for active parameter in box:\n%q", joinedRaw)
+	}
+}
+
+func TestSigStaysOpenAcrossMultilineCallAndNestedCloseParen(t *testing.T) {
+	multiSrc := "package a\nfunc main() {\n\touter(\n\t\ta,\n\t\tinner(b)\n\t)\n}\n"
+	m, _ := newTestModel(t, map[string]string{"a.go": multiSrc})
+	m, _ = openViaTree(t, m, "a.go")
+
+	// Inside multi-line outer(...): lines 3 and 4 are inside an open call.
+	if !insideOpenCall(m.buf, buffer.Pos{Line: 3, Col: 3}) {
+		t.Fatal("expected line 3 inside multiline outer() to be insideOpenCall")
+	}
+	// Right after inner(b) on line 4 (col 10): still inside outer(...).
+	if !insideOpenCall(m.buf, buffer.Pos{Line: 4, Col: 10}) {
+		t.Fatal("expected position after nested inner(b) to remain inside outer()")
+	}
+	// Right after closing ')' of outer on line 5 (col 2): no longer inside call.
+	if insideOpenCall(m.buf, buffer.Pos{Line: 5, Col: 2}) {
+		t.Fatal("expected position after outer's closing ')' to be outside call")
+	}
+	// Top-level line 0: not inside any call.
+	if insideOpenCall(m.buf, buffer.Pos{Line: 0, Col: 5}) {
+		t.Fatal("expected line 0 to be outside call")
+	}
+}
+
+func TestSigDebouncesContentEditsAndRetriggersOnCommaImmediately(t *testing.T) {
+	m, _, cmd := sigModel(t, "one")
+	m = pumpScript(t, m, cmd,
+		step{when: ready, act: func(m Model) (Model, tea.Cmd) {
+			m.cur.Line, m.cur.Col = 3, 4
+			return typeTextAct("(")(m)
+		}},
+		step{when: hasSig},
+	)
+
+	// Typing ordinary characters inside an argument should schedule sigDebounceMsg
+	// rather than firing an immediate synchronous LSP request per character.
+	next, c := m.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
+	m = next.(Model)
+	if c == nil {
+		t.Fatal("expected command after typing argument char")
+	}
+	// Typing ',' immediately fires signatureHelp and advances activeParameter to 1.
+	m = pumpScript(t, m, c,
+		step{when: func(Model) bool { return true }, act: typeTextAct(",")},
+		step{when: func(m Model) bool { return m.sig != nil && m.sig.help.ActiveParameter == 1 }},
+	)
 }

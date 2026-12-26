@@ -20,7 +20,16 @@ import (
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
-const defaultCompTimeout = 10 * time.Second
+const (
+	defaultCompTimeout  = 10 * time.Second
+	compReissueDebounce = 75 * time.Millisecond
+)
+
+// compReissueMsg fires after a short typing pause to reissue an incomplete
+// completion list without flooding the language server on every keystroke.
+type compReissueMsg struct {
+	seq int
+}
 
 // completion is one completion session: one word in one tab. comp == nil on
 // the Model means no session.
@@ -107,10 +116,14 @@ func (m *Model) validateCompletion() {
 	}
 }
 
-// endCompletion closes the session; a reply still in flight for it is dropped.
+// endCompletion closes the session; a reply still in flight for it is dropped
+// and cancelled on the language server.
 func (m *Model) endCompletion() {
 	m.comp = nil
 	m.compSeq++
+	if m.lsp != nil {
+		m.lsp.cancelReq("completion")
+	}
 }
 
 // completionAfterKey runs after an editor key: it keeps or ends the session,
@@ -286,27 +299,50 @@ func (m *Model) requestCompletion(manual bool, trig lsp.CompletionTrigger) tea.C
 	}
 	m.comp.pending = true
 	m.compSeq++
-	seq, col, path, timeout, parent := m.compSeq, m.cur.Col, m.buf.Path, m.compTimeout, m.lsp.ctx
+	seq := m.compSeq
+	if trig.Kind == lsp.TriggerIncompleteReissue {
+		m.lsp.cancelReq("completion")
+		return tea.Tick(compReissueDebounce, func(time.Time) tea.Msg {
+			return compReissueMsg{seq: seq}
+		})
+	}
+	return m.dispatchCompletion(c, seq, trig)
+}
+
+func (m *Model) dispatchCompletion(c *lsp.Client, seq int, trig lsp.CompletionTrigger) tea.Cmd {
+	col, path := m.cur.Col, m.buf.Path
 	pos := lsp.Position{Line: m.cur.Line, Character: lsp.RuneColToUTF16(m.buf.Line(m.cur.Line), m.cur.Col)}
+	ctx, cancel := m.lsp.startReq("completion", m.compTimeout)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		list, err := c.Completion(ctx, path, pos, trig)
 		return completionMsg{seq: seq, col: col, list: list, err: err}
 	}
 }
 
+func (m *Model) runCompReissue(msg compReissueMsg) tea.Cmd {
+	if m.comp == nil || msg.seq != m.compSeq || !m.completionValid() {
+		return nil
+	}
+	c, _ := m.completionServer()
+	if c == nil {
+		m.comp.pending = false
+		return nil
+	}
+	return m.dispatchCompletion(c, msg.seq, lsp.CompletionTrigger{Kind: lsp.TriggerIncompleteReissue})
+}
+
 // applyCompletionReply handles a reply: only the newest request of a session
 // that is still alive on its word counts; the items are filtered with the word
 // as it is now.
-func (m *Model) applyCompletionReply(msg completionMsg) {
+func (m *Model) applyCompletionReply(msg completionMsg) tea.Cmd {
 	c := m.comp
 	if msg.seq != m.compSeq || c == nil {
-		return
+		return nil
 	}
 	if !m.completionValid() {
 		m.endCompletion()
-		return
+		return nil
 	}
 	c.pending = false
 	if msg.err != nil {
@@ -318,7 +354,7 @@ func (m *Model) applyCompletionReply(msg completionMsg) {
 			}
 		}
 		m.endCompletion()
-		return
+		return nil
 	}
 	if m.buf != nil && c.line < m.buf.LineCount() {
 		line := m.buf.Line(c.line)
@@ -334,7 +370,15 @@ func (m *Model) applyCompletionReply(msg completionMsg) {
 	if len(msg.list.Items) == 0 && c.manual && !msg.list.Incomplete {
 		m.status = "no suggestions"
 		m.endCompletion()
+		return nil
 	}
+	// If the server returned an incomplete list for an earlier cursor column
+	// while the user kept typing, schedule a debounced reissue for the current
+	// word so completion doesn't stall with stale items.
+	if msg.list.Incomplete && m.cur.Col != msg.col && !c.snippetsOnly {
+		return m.requestCompletion(false, lsp.CompletionTrigger{Kind: lsp.TriggerIncompleteReissue})
+	}
+	return nil
 }
 
 // refilterCompletion ranks the items against the current word. Each item is

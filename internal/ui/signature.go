@@ -12,14 +12,26 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
 const (
 	defaultSigTimeout = 10 * time.Second
+	sigDebounce       = 80 * time.Millisecond
 	sigMaxWidth       = 72
+	sigMaxDocLines    = 3
 )
+
+// sigDebounceMsg fires after a brief pause in typing/cursor movement inside an
+// active call so rapid edits don't flood the language server.
+type sigDebounceMsg struct {
+	seq  int
+	tab  *tab
+	trig lsp.SignatureHelpContext
+}
 
 // signatureBox holds the currently displayed signature help popup.
 type signatureBox struct {
@@ -60,16 +72,79 @@ func (m *Model) sigServer() (c *lsp.Client, why string) {
 func (m *Model) endSignature() {
 	m.sig = nil
 	m.sigSeq++
+	if m.lsp != nil {
+		m.lsp.cancelReq("signature")
+	}
+}
+
+// insideOpenCall reports whether cur sits inside an unclosed '(' call
+// expression within the preceding 100 lines, ignoring parentheses inside
+// string literals and line comments.
+func insideOpenCall(b *buffer.Buffer, cur buffer.Pos) bool {
+	if b == nil || cur.Line < 0 || cur.Line >= b.LineCount() {
+		return false
+	}
+	minLine := max(0, cur.Line-100)
+	depth := 0
+	for ln := cur.Line; ln >= minLine; ln-- {
+		line := b.Line(ln)
+		endCol := len(line)
+		if ln == cur.Line {
+			endCol = min(cur.Col, len(line))
+		}
+		// Forward-scan this line up to endCol to skip strings and // comments,
+		// recording paren tokens in order, then apply them right-to-left.
+		var parens []rune
+		var quote rune
+		for i := 0; i < endCol; i++ {
+			r := line[i]
+			if quote != 0 {
+				if r == '\\' && quote != '`' && i+1 < endCol {
+					i++
+					continue
+				}
+				if r == quote {
+					quote = 0
+				}
+				continue
+			}
+			if r == '/' && i+1 < endCol && line[i+1] == '/' {
+				break
+			}
+			if r == '"' || r == '\'' || r == '`' {
+				quote = r
+				continue
+			}
+			if r == '(' || r == ')' {
+				parens = append(parens, r)
+			}
+		}
+		for i := len(parens) - 1; i >= 0; i-- {
+			if parens[i] == ')' {
+				depth++
+			} else {
+				if depth == 0 {
+					return true
+				}
+				depth--
+			}
+		}
+	}
+	return false
 }
 
 // validateSignature closes signature help if the user switched tabs, left the
-// editor, moved off the call's line, or the server exited.
+// editor, moved off the call's line outside an open call, or the server exited.
 func (m *Model) validateSignature() {
 	s := m.sig
 	if s == nil {
 		return
 	}
-	if s.tab != m.tab || m.buf == nil || m.focus != focusEditor || m.cur.Line != s.line {
+	if s.tab != m.tab || m.buf == nil || m.focus != focusEditor {
+		m.endSignature()
+		return
+	}
+	if m.cur.Line != s.line && !insideOpenCall(m.buf, m.cur) {
 		m.endSignature()
 		return
 	}
@@ -81,7 +156,9 @@ func (m *Model) validateSignature() {
 }
 
 // requestSignatureHelp asks the active file's server for signature help at the
-// cursor. Manual requests report errors/empty results in the status bar.
+// cursor. Manual requests and trigger/retrigger characters fire immediately;
+// routine content edits and cursor moves are debounced so rapid typing does
+// not queue up stale requests.
 func (m *Model) requestSignatureHelp(manual bool, trig lsp.SignatureHelpContext) tea.Cmd {
 	if m.buf == nil {
 		return nil
@@ -98,22 +175,51 @@ func (m *Model) requestSignatureHelp(manual bool, trig lsp.SignatureHelpContext)
 		return nil
 	}
 	m.sigSeq++
-	seq, tab, line := m.sigSeq, m.tab, m.cur.Line
-	path, timeout, parent := m.buf.Path, m.sigTimeout, m.lsp.ctx
+	seq := m.sigSeq
+	immediate := manual || trig.TriggerKind == lsp.SigTriggerChar
+	if !immediate {
+		if m.lsp != nil {
+			m.lsp.cancelReq("signature")
+		}
+		tb := m.tab
+		return tea.Tick(sigDebounce, func(time.Time) tea.Msg {
+			return sigDebounceMsg{seq: seq, tab: tb, trig: trig}
+		})
+	}
+	return m.dispatchSignatureHelp(c, seq, manual, trig)
+}
+
+func (m *Model) dispatchSignatureHelp(c *lsp.Client, seq int, manual bool, trig lsp.SignatureHelpContext) tea.Cmd {
+	tb, line := m.tab, m.cur.Line
+	path := m.buf.Path
 	pos := lsp.Position{Line: m.cur.Line, Character: lsp.RuneColToUTF16(m.buf.Line(m.cur.Line), m.cur.Col)}
+	ctx, cancel := m.lsp.startReq("signature", m.sigTimeout)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		help, err := c.SignatureHelp(ctx, path, pos, trig)
-		return signatureMsg{seq: seq, tab: tab, line: line, manual: manual, help: help, err: err}
+		return signatureMsg{seq: seq, tab: tb, line: line, manual: manual, help: help, err: err}
 	}
+}
+
+func (m *Model) runSigDebounce(msg sigDebounceMsg) tea.Cmd {
+	if msg.seq != m.sigSeq || m.sig == nil || msg.tab != m.tab || m.buf == nil || m.focus != focusEditor || m.pick != nil || m.rename != nil {
+		return nil
+	}
+	c, _ := m.sigServer()
+	if c == nil {
+		return nil
+	}
+	return m.dispatchSignatureHelp(c, msg.seq, false, msg.trig)
 }
 
 func (m *Model) applySignatureReply(msg signatureMsg) {
 	if msg.seq != m.sigSeq {
 		return
 	}
-	if msg.tab != m.tab || m.buf == nil || m.focus != focusEditor || m.cur.Line != msg.line || m.pick != nil || m.rename != nil {
+	if msg.tab != m.tab || m.buf == nil || m.focus != focusEditor || m.pick != nil || m.rename != nil {
+		return
+	}
+	if m.cur.Line != msg.line && !insideOpenCall(m.buf, m.cur) {
 		return
 	}
 	switch {
@@ -139,7 +245,7 @@ func (m *Model) applySignatureReply(msg signatureMsg) {
 		}
 		m.sig = &signatureBox{
 			tab:    msg.tab,
-			line:   msg.line,
+			line:   m.cur.Line,
 			help:   msg.help,
 			active: active,
 		}
@@ -150,19 +256,31 @@ func (m *Model) applySignatureReply(msg signatureMsg) {
 }
 
 // signatureAfterKey runs after an editor key: triggers signature help on server
-// trigger characters, updates an open popup on edits or horizontal cursor moves,
-// and closes it on ')' or leaving the line.
+// trigger characters, updates an open popup on edits or cursor moves (including
+// across lines inside a multi-line call), and closes it when leaving the call.
 func (m *Model) signatureAfterKey(typed string, edited, moved bool) tea.Cmd {
 	if m.buf == nil || m.focus != focusEditor || m.pick != nil || m.rename != nil {
 		return nil
 	}
 	if m.sig != nil && m.cur.Line != m.sig.line {
-		m.endSignature()
-		return nil
+		if !insideOpenCall(m.buf, m.cur) {
+			m.endSignature()
+			return nil
+		}
+		m.sig.line = m.cur.Line
 	}
 	if typed == ")" && m.sig != nil {
-		m.endSignature()
-		return nil
+		if !insideOpenCall(m.buf, m.cur) {
+			m.endSignature()
+			return nil
+		}
+		// Still inside an outer call (e.g. outer(a, inner(b)|)): refresh immediately
+		// so the outer signature and active parameter come back right away.
+		return m.requestSignatureHelp(false, lsp.SignatureHelpContext{
+			TriggerKind:      lsp.SigTriggerChar,
+			TriggerCharacter: ")",
+			IsRetrigger:      true,
+		})
 	}
 	c, _ := m.sigServer()
 	if c == nil {
@@ -235,32 +353,251 @@ func cleanSigLine(s string) string {
 	return strings.TrimSpace(sb.String())
 }
 
-// renderSigLabel highlights the active parameter inside sig.Label.
-func renderSigLabel(sig lsp.SignatureInfo, activeParam int) string {
-	label := cleanSigLine(sig.Label)
+// cleanSigLineWithSpan cleans s like cleanSigLine while remapping a rune range
+// [rawStart, rawEnd) from the original string into rune indices of the cleaned
+// output, preserving LSP [start, end] offsets across multi-line signatures.
+func cleanSigLineWithSpan(s string, rawStart, rawEnd int) (string, int, int) {
+	rawRunes := []rune(s)
+	var cleaned []rune
+	// mapPos[i] is the cleaned rune index corresponding to raw rune index i.
+	mapPos := make([]int, len(rawRunes)+1)
+	prevSpace := false
+	for i, r := range rawRunes {
+		mapPos[i] = len(cleaned)
+		if r == '\n' || r == '\r' || r == '\t' {
+			if !prevSpace {
+				cleaned = append(cleaned, ' ')
+				prevSpace = true
+			}
+			continue
+		}
+		if unicode.IsControl(r) || isInvisible(r) {
+			continue
+		}
+		cleaned = append(cleaned, r)
+		prevSpace = false
+	}
+	mapPos[len(rawRunes)] = len(cleaned)
+
+	lead := 0
+	for lead < len(cleaned) && unicode.IsSpace(cleaned[lead]) {
+		lead++
+	}
+	trail := len(cleaned)
+	for trail > lead && unicode.IsSpace(cleaned[trail-1]) {
+		trail--
+	}
+	out := cleaned[lead:trail]
+	if rawStart < 0 || rawEnd <= rawStart || rawStart > len(rawRunes) {
+		return string(out), -1, -1
+	}
+	if rawEnd > len(rawRunes) {
+		rawEnd = len(rawRunes)
+	}
+	cs := max(0, min(len(out), mapPos[rawStart]-lead))
+	ce := max(0, min(len(out), mapPos[rawEnd]-lead))
+	if ce <= cs {
+		return string(out), -1, -1
+	}
+	return string(out), cs, ce
+}
+
+// findParamSpanInLabel locates parameter index activeParam in cleaned label
+// when the server provided string labels instead of [start, end] offsets.
+// It searches inside the parameter list (after the first '(') and walks
+// parameters sequentially so duplicate labels or short names that appear in
+// the function name never highlight the wrong parameter.
+func findParamSpanInLabel(label string, params []lsp.ParameterInfo, activeParam int) (int, int) {
+	if activeParam < 0 || activeParam >= len(params) {
+		return -1, -1
+	}
+	searchFrom := 0
+	if paren := strings.IndexByte(label, '('); paren >= 0 {
+		searchFrom = paren + 1
+	}
+	findNext := func(from int, needle string) (int, int) {
+		if needle == "" || from >= len(label) {
+			return -1, -1
+		}
+		nRunes := []rune(needle)
+		firstIdent := isIdentRune(nRunes[0])
+		lastIdent := isIdentRune(nRunes[len(nRunes)-1])
+		fallback := -1
+		off := from
+		for off < len(label) {
+			idx := strings.Index(label[off:], needle)
+			if idx < 0 {
+				break
+			}
+			pos := off + idx
+			if fallback < 0 {
+				fallback = pos
+			}
+			okLeft := true
+			if firstIdent && pos > 0 {
+				prevR := []rune(label[:pos])
+				okLeft = !isIdentRune(prevR[len(prevR)-1])
+			}
+			okRight := true
+			if lastIdent && pos+len(needle) < len(label) {
+				nextR := []rune(label[pos+len(needle):])
+				okRight = !isIdentRune(nextR[0])
+			}
+			if okLeft && okRight {
+				return pos, pos + len(needle)
+			}
+			off = pos + 1
+		}
+		if fallback >= 0 {
+			return fallback, fallback + len(needle)
+		}
+		return -1, -1
+	}
+
+	byteStart, byteEnd := -1, -1
+	for i := 0; i <= activeParam; i++ {
+		pl := cleanSigLine(params[i].Label)
+		if pl == "" {
+			if i == activeParam {
+				return -1, -1
+			}
+			continue
+		}
+		s, e := findNext(searchFrom, pl)
+		if s < 0 {
+			if i == activeParam {
+				// Fallback to whole label if signature had an unexpected shape.
+				s, e = findNext(0, pl)
+				if s < 0 {
+					return -1, -1
+				}
+				byteStart, byteEnd = s, e
+			}
+			continue
+		}
+		searchFrom = e
+		if i == activeParam {
+			byteStart, byteEnd = s, e
+		}
+	}
+	if byteStart < 0 || byteEnd <= byteStart {
+		return -1, -1
+	}
+	start := len([]rune(label[:byteStart]))
+	end := start + len([]rune(label[byteStart:byteEnd]))
+	return start, end
+}
+
+// sigLabelSpan returns the cleaned signature label and the rune range
+// [hlStart, hlEnd) of the active parameter (or -1, -1 when none).
+func sigLabelSpan(sig lsp.SignatureInfo, activeParam int) (string, int, int) {
 	if sig.ActiveParameter != nil {
 		activeParam = *sig.ActiveParameter
 	}
 	if activeParam < 0 || activeParam >= len(sig.Parameters) {
-		return label
+		return cleanSigLine(sig.Label), -1, -1
 	}
 	p := sig.Parameters[activeParam]
-	runes := []rune(label)
-	start, end := -1, -1
 	if p.HasOffsets {
-		start = lsp.UTF16ToRuneCol(runes, max(0, p.Start))
-		end = lsp.UTF16ToRuneCol(runes, max(0, p.End))
-	} else if p.Label != "" {
-		pl := cleanSigLine(p.Label)
-		if idx := strings.Index(label, pl); idx >= 0 {
-			start = len([]rune(label[:idx]))
-			end = start + len([]rune(pl))
-		}
+		rawRunes := []rune(sig.Label)
+		rawStart := lsp.UTF16ToRuneCol(rawRunes, max(0, p.Start))
+		rawEnd := lsp.UTF16ToRuneCol(rawRunes, max(0, p.End))
+		return cleanSigLineWithSpan(sig.Label, rawStart, rawEnd)
 	}
+	label := cleanSigLine(sig.Label)
+	if p.Label == "" {
+		return label, -1, -1
+	}
+	start, end := findParamSpanInLabel(label, sig.Parameters, activeParam)
+	return label, start, end
+}
+
+// renderSigLabel highlights the active parameter inside sig.Label.
+func renderSigLabel(sig lsp.SignatureInfo, activeParam int) string {
+	label, start, end := sigLabelSpan(sig, activeParam)
+	runes := []rune(label)
 	if start < 0 || end <= start || end > len(runes) {
 		return label
 	}
 	return string(runes[:start]) + sigActiveParamStyle.Render(string(runes[start:end])) + string(runes[end:])
+}
+
+// wrapSigHighlight wraps label into lines of at most maxW cells while
+// highlighting rune range [hlStart, hlEnd) with sigActiveParamStyle so later
+// parameters in long signatures are never truncated off-screen.
+func wrapSigHighlight(label string, hlStart, hlEnd, maxW int) []string {
+	runes := []rune(label)
+	if len(runes) == 0 || maxW < 1 {
+		return []string{label}
+	}
+	renderSlice := func(from, to int) string {
+		if hlStart < 0 || hlEnd <= hlStart || hlEnd <= from || hlStart >= to {
+			return string(runes[from:to])
+		}
+		hs := max(from, hlStart)
+		he := min(to, hlEnd)
+		var sb strings.Builder
+		if hs > from {
+			sb.WriteString(string(runes[from:hs]))
+		}
+		sb.WriteString(sigActiveParamStyle.Render(string(runes[hs:he])))
+		if he < to {
+			sb.WriteString(string(runes[he:to]))
+		}
+		return sb.String()
+	}
+
+	var out []string
+	start := 0
+	for start < len(runes) {
+		cw := 0
+		end := start
+		lastBreak := -1
+		for end < len(runes) {
+			rw := max(1, runewidth.RuneWidth(runes[end]))
+			if cw > 0 && cw+rw > maxW {
+				break
+			}
+			cw += rw
+			if runes[end] == ' ' || runes[end] == ',' {
+				lastBreak = end + 1
+			}
+			end++
+		}
+		if end < len(runes) && lastBreak > start {
+			end = lastBreak
+		}
+		if end == start {
+			end++
+		}
+		// Trim a single trailing space at wrap boundary so continuation looks tidy.
+		trimEnd := end
+		if end < len(runes) && trimEnd > start && runes[trimEnd-1] == ' ' {
+			trimEnd--
+		}
+		out = append(out, renderSlice(start, trimEnd))
+		start = end
+		for start < len(runes) && runes[start] == ' ' {
+			start++
+		}
+	}
+	return out
+}
+
+// wrapSigDoc wraps plain documentation text to maxW cells, capping at maxLines.
+func wrapSigDoc(text string, maxW, maxLines int) []string {
+	if text == "" || maxW < 1 || maxLines < 1 {
+		return nil
+	}
+	lines := wrapSigHighlight(text, -1, -1, maxW)
+	if len(lines) > maxLines {
+		lines = lines[:maxLines]
+		lines[maxLines-1] = ansi.Truncate(lines[maxLines-1], max(1, maxW-1), "") + "…"
+	}
+	for i, l := range lines {
+		lines[i] = sigDocStyle.Render(l)
+	}
+	return lines
 }
 
 func (s *signatureBox) lines(editorW int) []string {
@@ -273,15 +610,16 @@ func (s *signatureBox) lines(editorW int) []string {
 	if sig.ActiveParameter != nil {
 		activeParam = *sig.ActiveParameter
 	}
-	sigLine := renderSigLabel(sig, activeParam)
-	content := []string{sigLine}
+	maxW := max(1, min(sigMaxWidth, editorW-2))
+	label, hlStart, hlEnd := sigLabelSpan(sig, activeParam)
+	content := wrapSigHighlight(label, hlStart, hlEnd, maxW)
 	if activeParam >= 0 && activeParam < len(sig.Parameters) {
 		if pdoc := cleanSigLine(sig.Parameters[activeParam].Documentation); pdoc != "" {
-			content = append(content, sigDocStyle.Render(pdoc))
+			content = append(content, wrapSigDoc(pdoc, maxW, sigMaxDocLines)...)
 		}
 	}
 	if doc := cleanSigLine(sig.Documentation); doc != "" {
-		content = append(content, sigDocStyle.Render(doc))
+		content = append(content, wrapSigDoc(doc, maxW, sigMaxDocLines)...)
 	}
 	inner := 1
 	for _, l := range content {
@@ -292,7 +630,7 @@ func (s *signatureBox) lines(editorW int) []string {
 		header = fmt.Sprintf(" %d/%d · Alt+↑/↓ ", idx+1, len(s.help.Signatures))
 		inner = max(inner, ansi.StringWidth(header))
 	}
-	inner = max(1, min(inner, min(sigMaxWidth, editorW-2)))
+	inner = max(1, min(inner, maxW))
 
 	headTrunc := ansi.Truncate(header, inner, "")
 	topFill := max(0, inner-ansi.StringWidth(headTrunc))

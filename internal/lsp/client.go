@@ -436,18 +436,33 @@ func (c *Client) PullDiagnostics(ctx context.Context, path string) ([]Diagnostic
 
 // outgoing is one queued message. changeURI is set for didChange, whose
 // full-text payload makes an earlier queued change to the same document
-// obsolete. closeStdin asks writeLoop to close stdin once it gets there.
+// obsolete unless a request or lifecycle notification sits in between.
+// cancel is true for $/cancelRequest notifications, which never depend on
+// document version order and can be skipped when coalescing didChange.
 type outgoing struct {
-	v          any
-	changeURI  string
-	closeStdin bool
+	v         any
+	changeURI string
+	cancel    bool
 }
 
 func (c *Client) enqueue(o outgoing) {
 	c.queueMu.Lock()
-	if n := len(c.queue); n > 0 && o.changeURI != "" && c.queue[n-1].changeURI == o.changeURI {
-		c.queue[n-1] = o // coalesce keystroke bursts
-	} else {
+	coalesced := false
+	if o.changeURI != "" {
+		for i := len(c.queue) - 1; i >= 0; i-- {
+			q := c.queue[i]
+			if q.changeURI == o.changeURI {
+				c.queue[i] = o // coalesce keystroke bursts
+				coalesced = true
+				break
+			}
+			if q.cancel || (q.changeURI != "" && q.changeURI != o.changeURI) {
+				continue
+			}
+			break
+		}
+	}
+	if !coalesced {
 		c.queue = append(c.queue, o)
 	}
 	c.queueMu.Unlock()
@@ -473,12 +488,16 @@ func (c *Client) writeLoop() {
 				break
 			}
 			o := c.queue[0]
+			c.queue[0] = outgoing{} // release payload references for GC
 			c.queue = c.queue[1:]
-			c.queueMu.Unlock()
-			if o.closeStdin {
-				c.enqueue(outgoing{closeStdin: true})
-				continue
+			if len(c.queue) == 0 {
+				if cap(c.queue) > 64 {
+					c.queue = nil
+				} else {
+					c.queue = c.queue[:0]
+				}
 			}
+			c.queueMu.Unlock()
 			WriteMessage(c.stdin, o.v) // errors mean the server is gone; readLoop reports that
 		}
 	}
@@ -501,8 +520,19 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 		return r.result, r.err
 	case <-ctx.Done():
 		c.mu.Lock()
+		_, stillPending := c.pending[id]
 		delete(c.pending, id)
 		c.mu.Unlock()
+		if stillPending && !c.Exited() {
+			c.enqueue(outgoing{
+				cancel: true,
+				v: map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "$/cancelRequest",
+					"params":  map[string]any{"id": id},
+				},
+			})
+		}
 		return nil, ctx.Err()
 	}
 }

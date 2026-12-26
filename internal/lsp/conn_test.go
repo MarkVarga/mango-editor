@@ -3,6 +3,7 @@ package lsp
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -90,5 +91,44 @@ func TestDidChangeCoalescesQueuedChanges(t *testing.T) {
 	}
 	if got := c.queue[0].v.(map[string]any)["params"].(map[string]any)["textDocument"].(map[string]any)["version"]; got != 3 {
 		t.Fatalf("first queued change has version %v, want 3", got)
+	}
+}
+
+func TestDidChangeCoalescesAcrossCancelAndOtherURI(t *testing.T) {
+	c := &Client{wake: make(chan struct{}, 1), done: make(chan struct{})}
+	c.DidChange("a.go", 1, "a1")
+	c.DidChange("b.go", 1, "b1")
+	c.enqueue(outgoing{cancel: true, v: map[string]any{"jsonrpc": "2.0", "method": "$/cancelRequest", "params": map[string]any{"id": 9}}})
+	c.DidChange("a.go", 2, "a2")
+	if len(c.queue) != 3 {
+		t.Fatalf("queue length = %d, want 3 (a.go v2, b.go v1, cancel)", len(c.queue))
+	}
+	if got := c.queue[0].v.(map[string]any)["params"].(map[string]any)["textDocument"].(map[string]any)["version"]; got != 2 {
+		t.Fatalf("coalesced a.go version = %v, want 2", got)
+	}
+}
+
+func TestRequestCancellationEnqueuesCancelNotification(t *testing.T) {
+	c := &Client{
+		pending: map[int]chan response{},
+		wake:    make(chan struct{}, 1),
+		done:    make(chan struct{}),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := c.request(ctx, "textDocument/completion", map[string]any{})
+	if err != context.Canceled {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if len(c.queue) != 2 {
+		t.Fatalf("queue length = %d, want 2 (request + $/cancelRequest)", len(c.queue))
+	}
+	cancelMsg, ok := c.queue[1].v.(map[string]any)
+	if !ok || cancelMsg["method"] != "$/cancelRequest" {
+		t.Fatalf("second queued message = %#v, want $/cancelRequest", c.queue[1].v)
+	}
+	params := cancelMsg["params"].(map[string]any)
+	if params["id"] != 1 {
+		t.Fatalf("cancel id = %v, want 1", params["id"])
 	}
 }

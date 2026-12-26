@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 
 	"charm.land/lipgloss/v2"
 
@@ -404,7 +405,7 @@ func breakCells(s string, w int) []string {
 	var cur strings.Builder
 	cw := 0
 	for _, r := range s {
-		rw := ansi.StringWidth(string(r))
+		rw := runewidth.RuneWidth(r)
 		if cw > 0 && cw+rw > w {
 			out = append(out, cur.String())
 			cur.Reset()
@@ -438,7 +439,7 @@ func codeLines(lines []string, ext string, w int) []outLine {
 			start, cw = end, 0
 		}
 		for i, r := range runes {
-			rw := ansi.StringWidth(string(r))
+			rw := runewidth.RuneWidth(r)
 			if cw > 0 && cw+rw > w {
 				emit(i)
 			}
@@ -450,40 +451,34 @@ func codeLines(lines []string, ext string, w int) []outLine {
 }
 
 // styled renders runes[from:to] with the spans of the whole line.
+// Spans are sorted and non-overlapping, so a single forward scan suffices.
 func styled(runes []rune, from, to int, spans []highlight.Span) string {
-	if len(spans) == 0 {
+	if len(spans) == 0 || from >= to {
 		return string(runes[from:to])
 	}
 	var sb strings.Builder
+	si := 0
+	for si < len(spans) && spans[si].End <= from {
+		si++
+	}
 	for i := from; i < to; {
-		si := -1
-		for k, s := range spans {
-			if i >= s.Start && i < s.End {
-				si = k
-				break
-			}
+		for si < len(spans) && spans[si].End <= i {
+			si++
 		}
-		j := i + 1
-		for j < to && (si >= 0 && j < spans[si].End || si < 0 && !inAnySpan(j, spans)) {
-			j++
-		}
-		if si < 0 {
-			sb.WriteString(string(runes[i:j]))
-		} else {
+		if si < len(spans) && spans[si].Start <= i {
+			j := min(to, spans[si].End)
 			sb.WriteString(spans[si].Style.Render(string(runes[i:j])))
+			i = j
+			continue
 		}
+		j := to
+		if si < len(spans) && spans[si].Start < j {
+			j = spans[si].Start
+		}
+		sb.WriteString(string(runes[i:j]))
 		i = j
 	}
 	return sb.String()
-}
-
-func inAnySpan(i int, spans []highlight.Span) bool {
-	for _, s := range spans {
-		if i >= s.Start && i < s.End {
-			return true
-		}
-	}
-	return false
 }
 
 func isPunct(c byte) bool {
