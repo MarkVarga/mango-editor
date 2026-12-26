@@ -205,6 +205,7 @@ func (m *Model) switchProject(targetDir string) tea.Cmd {
 
 	m.root = tree.Root.Path
 	m.tree = tree
+	m.treeRootCanon = git.CanonicalPath(tree.Root.Path)
 	m.treeSel = 0
 	m.treeTop = 0
 	if m.treeVisible {
@@ -217,9 +218,11 @@ func (m *Model) switchProject(targetDir string) tea.Cmd {
 		m.lsp.installer = mi
 	}
 	m.gitRoot = ""
+	m.gitRootCanon = ""
 	m.gitStatus = git.RepoStatus{}
 	m.gitView = nil
 	m.gitDirty = true
+	m.searchGlobCache = nil
 	m.workspace = wsEditor
 	if m.recordState {
 		_ = config.RecordProject(m.root)

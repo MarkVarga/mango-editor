@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,7 +26,13 @@ const (
 	projectSearchMaxFile    = 2 << 20 // 2 MiB
 	projectSearchMaxWidth   = 78
 	projectSearchMaxRows    = 10
+	searchGlobCacheTTL      = 30 * time.Second
 )
+
+type searchGlobPoolMsg struct {
+	root string
+	pool []string
+}
 
 type previewLine struct {
 	lineNum int // 1-based
@@ -104,17 +111,42 @@ func (m *Model) openProjectSearch() tea.Cmd {
 		}
 	}
 	rs := cleanRenameText(initial)
+	var cachedPool []string
+	needScan := true
+	if len(m.searchGlobCache) > 0 && time.Since(m.searchGlobAt) < searchGlobCacheTTL {
+		cachedPool = m.searchGlobCache
+		needScan = false
+	}
 	m.search = &projectSearch{
 		query:         rs,
 		cur:           len(rs),
 		allSel:        len(rs) > 0,
 		caseSensitive: m.lastSearchCase,
-		globPool:      collectSearchGlobPool(m.root),
+		globPool:      cachedPool,
+	}
+	var cmds []tea.Cmd
+	if needScan && m.root != "" {
+		root := m.root
+		cmds = append(cmds, func() tea.Msg {
+			return searchGlobPoolMsg{root: root, pool: collectSearchGlobPool(root)}
+		})
 	}
 	if len(rs) > 0 {
-		return m.triggerProjectSearch()
+		cmds = append(cmds, m.triggerProjectSearch())
 	}
-	return nil
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) applySearchGlobPool(msg searchGlobPoolMsg) {
+	if msg.root != m.root {
+		return
+	}
+	m.searchGlobCache = msg.pool
+	m.searchGlobAt = time.Now()
+	if m.search != nil {
+		m.search.globPool = msg.pool
+		m.search.refreshGlobSuggestions()
+	}
 }
 
 // collectSearchGlobPool walks root once (skipping ignored dirs, capped at 2000

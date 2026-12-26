@@ -145,3 +145,24 @@ func TestGitStashModalOpenAndPush(t *testing.T) {
 		t.Fatalf("expected a.txt restored after stash push, got %q", string(raw))
 	}
 }
+
+func TestSyncBlameDebouncesSubsequentLineMoves(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{"a.go": "line1\nline2\nline3\n"})
+	m.gitRoot = dir
+	m.cfg.GitBlame = true
+	m = openFile(t, m, dir, "a.go")
+
+	// Pretend line 0 was already blamed; moving to line 1 should return a
+	// debounced blameDebounceMsg rather than immediately running git blame.
+	m.blame = blameState{path: m.buf.Path, line: 0}
+	m.cur.Line = 1
+	cmd := m.syncBlame()
+	if cmd == nil {
+		t.Fatal("expected debounced blame cmd on line move")
+	}
+	msg := cmd()
+	deb, ok := msg.(blameDebounceMsg)
+	if !ok || deb.line != 1 || deb.seq != m.blameSeq {
+		t.Fatalf("expected blameDebounceMsg{line:1 seq:%d}, got %#v", m.blameSeq, msg)
+	}
+}

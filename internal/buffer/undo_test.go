@@ -219,3 +219,53 @@ func TestDeleteRangeIsUndoable(t *testing.T) {
 	}
 	mustUndo(t, b, "abc\ndef\nghi", Pos{2, 1})
 }
+
+func TestIncrementalChangesReplayAndReloadReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "inc.txt")
+	if err := os.WriteFile(path, []byte("a😀b\nsecond"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v0 := b.Version
+	// Insert 'X' after "a😀" (rune col 2 -> UTF-16 col 3 because 😀 is 2 UTF-16 units).
+	b.Insert(Pos{0, 2}, 'X')
+	deltas, ok := b.ChangesSince(v0)
+	if !ok || len(deltas) != 1 {
+		t.Fatalf("ChangesSince(%d) = (%+v, %v), want 1 delta", v0, deltas, ok)
+	}
+	if deltas[0].StartLine != 0 || deltas[0].StartUTF16 != 3 || deltas[0].EndUTF16 != 3 || deltas[0].Text != "X" {
+		t.Fatalf("unexpected delta = %+v, want StartUTF16=3 Text=X", deltas[0])
+	}
+	// Reload resets incremental history so older versions fall back to full sync.
+	v1 := b.Version
+	if err := b.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ChangesSince(v1); ok {
+		t.Fatal("expected ChangesSince before Reload to return ok=false")
+	}
+	vReload := b.Version
+	b.Insert(Pos{0, 0}, 'Z')
+	deltas, ok = b.ChangesSince(vReload)
+	if !ok || len(deltas) != 1 || deltas[0].Text != "Z" {
+		t.Fatalf("post-reload ChangesSince = (%+v, %v), want 1 delta 'Z'", deltas, ok)
+	}
+}
+
+func TestUndoHistoryBounded(t *testing.T) {
+	b := New("bounded.txt")
+	p := Pos{}
+	for i := 0; i < maxUndoGroups+50; i++ {
+		b.BreakUndoGroup()
+		p = b.Insert(p, 'a')
+	}
+	if len(b.hist.groups) != maxUndoGroups {
+		t.Fatalf("len(groups) = %d, want %d", len(b.hist.groups), maxUndoGroups)
+	}
+	if _, ok := b.Undo(); !ok {
+		t.Fatal("Undo failed on capped history")
+	}
+}

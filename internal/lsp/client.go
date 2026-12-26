@@ -50,6 +50,7 @@ type Client struct {
 	selectionRangeProv bool                  // server advertises selectionRangeProvider
 	inlayHintProv      bool                  // server advertises inlayHintProvider
 	pullDiag           bool                  // server advertises diagnosticProvider (LSP 3.17 pull diagnostics)
+	syncKind           int                   // textDocumentSync change kind (0=none, 1=full, 2=incremental)
 	rootURI            string
 	rootName           string
 
@@ -260,6 +261,7 @@ func Start(ctx context.Context, exe string, spec ServerSpec, rootDir string) (*C
 	c.selectionRangeProv = parseSelectionRangeProvider(initResult)
 	c.inlayHintProv = parseInlayHintProvider(initResult)
 	c.pullDiag = parseDiagnosticProvider(initResult)
+	c.syncKind = parseTextDocumentSync(initResult)
 	// A server that dies right after initialize is reported through the
 	// closed Diagnostics channel, not here.
 	_ = c.notify("initialized", map[string]any{})
@@ -411,6 +413,49 @@ func parseDiagnosticProvider(initResult json.RawMessage) bool {
 	raw := string(r.Capabilities.DiagnosticProvider)
 	return raw != "" && raw != "null" && raw != "false"
 }
+
+// TextDocumentSyncKind values from the LSP specification.
+const (
+	SyncNone        = 0
+	SyncFull        = 1
+	SyncIncremental = 2
+)
+
+// ContentChange is one entry in textDocument/didChange contentChanges.
+type ContentChange struct {
+	Range *Range `json:"range,omitempty"`
+	Text  string `json:"text"`
+}
+
+func parseTextDocumentSync(initResult json.RawMessage) int {
+	var r struct {
+		Capabilities struct {
+			TextDocumentSync json.RawMessage `json:"textDocumentSync"`
+		} `json:"capabilities"`
+	}
+	if json.Unmarshal(initResult, &r) != nil {
+		return SyncFull
+	}
+	raw := strings.TrimSpace(string(r.Capabilities.TextDocumentSync))
+	if raw == "" || raw == "null" {
+		return SyncFull
+	}
+	var kind int
+	if json.Unmarshal(r.Capabilities.TextDocumentSync, &kind) == nil {
+		return kind
+	}
+	var opts struct {
+		Change *int `json:"change"`
+	}
+	if json.Unmarshal(r.Capabilities.TextDocumentSync, &opts) == nil && opts.Change != nil {
+		return *opts.Change
+	}
+	return SyncFull
+}
+
+// SupportsIncrementalSync reports whether the server advertised incremental
+// textDocument/didChange synchronization (textDocumentSync == 2).
+func (c *Client) SupportsIncrementalSync() bool { return c.syncKind == SyncIncremental }
 
 // SupportsPullDiagnostics reports whether the server advertised
 // capabilities.diagnosticProvider (LSP 3.17 textDocument/diagnostic).
@@ -565,6 +610,23 @@ func (c *Client) DidChange(path string, version int, text string) error {
 			"textDocument":   map[string]any{"uri": uri, "version": version},
 			"contentChanges": []map[string]any{{"text": text}},
 		}}})
+	return nil
+}
+
+// DidChangeIncremental sends ordered incremental range deltas for a document.
+// Incremental changes are never coalesced over earlier queued changes because
+// each delta builds on the preceding document state.
+func (c *Client) DidChangeIncremental(path string, version int, changes []ContentChange) error {
+	if c.Exited() {
+		return ErrServerExited
+	}
+	uri := PathToURI(Canonical(path))
+	c.write(map[string]any{
+		"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
+			"textDocument":   map[string]any{"uri": uri, "version": version},
+			"contentChanges": changes,
+		},
+	})
 	return nil
 }
 

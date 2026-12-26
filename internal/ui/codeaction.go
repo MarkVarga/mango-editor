@@ -238,9 +238,9 @@ func (m *Model) requestCodeActions() tea.Cmd {
 	m.actionWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
 	m.status = actionWaiting
 
-	seq, path, timeout, parent := m.actionSeq, m.buf.Path, m.actionTimeout, m.lsp.ctx
+	seq, path := m.actionSeq, m.buf.Path
+	ctx, cancel := m.lsp.startReq("codeaction", m.actionTimeout)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		var items []actionItem
 		var firstErr error
@@ -270,7 +270,10 @@ func actionRank(a lsp.CodeAction) int {
 	if strings.HasPrefix(a.Kind, "quickfix") {
 		return 1
 	}
-	return 2
+	if strings.HasPrefix(a.Kind, "source.fixAll") || strings.HasPrefix(a.Kind, "source.organizeImports") {
+		return 2
+	}
+	return 3
 }
 
 func (m *Model) applyCodeActions(msg codeActionsMsg) {

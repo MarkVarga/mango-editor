@@ -56,6 +56,8 @@ func (b *Buffer) Atomic(fn func()) {
 	fn()
 }
 
+const maxUndoGroups = 2000
+
 func (b *Buffer) record(kind editKind, o op) {
 	h := &b.hist
 	if h.saved > h.pos {
@@ -70,6 +72,16 @@ func (b *Buffer) record(kind editKind, o op) {
 		last.ops = append(last.ops, o)
 	} else {
 		h.groups = append(h.groups, group{kind: kind, ops: []op{o}})
+		if len(h.groups) > maxUndoGroups {
+			drop := len(h.groups) - maxUndoGroups
+			h.groups = append([]group(nil), h.groups[drop:]...)
+			if h.saved >= 0 {
+				h.saved -= drop
+				if h.saved < 0 {
+					h.saved = -1
+				}
+			}
+		}
 	}
 	h.pos = len(h.groups)
 	h.broken = false
@@ -137,10 +149,32 @@ func (b *Buffer) Redo() (Pos, bool) {
 	return g.ops[len(g.ops)-1].after, true
 }
 
-// changed bumps the version and recomputes Dirty from the history position.
+// changed bumps the version, commits pending incremental deltas, and recomputes
+// Dirty from the history position.
 func (b *Buffer) changed() {
 	b.Version++
 	b.Dirty = b.hist.pos != b.hist.saved
+	if len(b.pendingChanges) > 0 {
+		for i := range b.pendingChanges {
+			b.pendingChanges[i].Version = b.Version
+		}
+		b.changes = append(b.changes, b.pendingChanges...)
+		b.pendingChanges = nil
+		if len(b.changes) > maxChangeLog {
+			target := len(b.changes) - maxChangeLog
+			cut := target
+			for cut < len(b.changes) && b.changes[cut].Version == b.changes[cut-1].Version {
+				cut++
+			}
+			if cut >= len(b.changes) {
+				b.changesBaseVer = b.Version
+				b.changes = nil
+			} else {
+				b.changesBaseVer = b.changes[cut-1].Version
+				b.changes = append([]Change(nil), b.changes[cut:]...)
+			}
+		}
+	}
 }
 
 // markSaved records the current state as the one on disk.

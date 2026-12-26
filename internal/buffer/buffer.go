@@ -30,10 +30,24 @@ var ErrBinary = errors.New("binary file")
 // would turn every invalid byte into U+FFFD on save.
 var ErrNotUTF8 = errors.New("not UTF-8 (other encodings are not supported yet)")
 
-const binarySniffBytes = 8 << 10
+const (
+	binarySniffBytes = 8 << 10
+	maxChangeLog     = 256
+)
 
 // Pos is a 0-based position; Col counts runes.
 type Pos struct{ Line, Col int }
+
+// Change records a single incremental edit (pre-edit UTF-16 range replaced by
+// Text) that advanced the buffer to Version.
+type Change struct {
+	Version    int
+	StartLine  int
+	StartUTF16 int
+	EndLine    int
+	EndUTF16   int
+	Text       string
+}
 
 // Buffer is an editable text document.
 type Buffer struct {
@@ -45,10 +59,46 @@ type Buffer struct {
 	crlf  bool
 	hist  history
 
+	pendingChanges []Change // raw ops accumulated before next Version bump
+	changes        []Change // recent committed changes ordered by Version
+	changesBaseVer int      // oldest Version from which incremental replay is valid
+
 	hasDiskState bool
 	diskModTime  time.Time
 	diskSize     int64
 	diskHash     [32]byte
+}
+
+func utf16Len(rs []rune) int {
+	n := 0
+	for _, r := range rs {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// ChangesSince returns the sequential incremental edits needed to transition
+// from fromVersion to b.Version, or ok=false if incremental history is no
+// longer available (caller should fall back to sending full buffer text).
+func (b *Buffer) ChangesSince(fromVersion int) ([]Change, bool) {
+	if fromVersion == b.Version {
+		return nil, true
+	}
+	if fromVersion < b.changesBaseVer || fromVersion > b.Version {
+		return nil, false
+	}
+	i := 0
+	for i < len(b.changes) && b.changes[i].Version <= fromVersion {
+		i++
+	}
+	if i >= len(b.changes) {
+		return nil, false
+	}
+	return b.changes[i:], true
 }
 
 // New returns an empty buffer with one empty line.
@@ -152,6 +202,9 @@ func (b *Buffer) Reload() error {
 	b.hist = history{}
 	b.Dirty = false
 	b.Version++
+	b.pendingChanges = nil
+	b.changes = nil
+	b.changesBaseVer = b.Version
 	b.recordDiskState(data)
 	return nil
 }
@@ -329,6 +382,14 @@ func (b *Buffer) DeleteForward(p Pos) {
 // rawInsert inserts s (which may contain "\n") at p without recording
 // history, and returns the position after it.
 func (b *Buffer) rawInsert(p Pos, s string) Pos {
+	col16 := utf16Len(b.lines[p.Line][:p.Col])
+	b.pendingChanges = append(b.pendingChanges, Change{
+		StartLine:  p.Line,
+		StartUTF16: col16,
+		EndLine:    p.Line,
+		EndUTF16:   col16,
+		Text:       s,
+	})
 	parts := strings.Split(s, "\n")
 	l := b.lines[p.Line]
 	head := append([]rune(nil), l[:p.Col]...)
@@ -352,6 +413,15 @@ func (b *Buffer) rawInsert(p Pos, s string) Pos {
 // rawDelete removes [a, e) without recording history and returns the
 // removed text ("\n" between lines).
 func (b *Buffer) rawDelete(a, e Pos) string {
+	start16 := utf16Len(b.lines[a.Line][:a.Col])
+	end16 := utf16Len(b.lines[e.Line][:e.Col])
+	b.pendingChanges = append(b.pendingChanges, Change{
+		StartLine:  a.Line,
+		StartUTF16: start16,
+		EndLine:    e.Line,
+		EndUTF16:   end16,
+		Text:       "",
+	})
 	var removed []string
 	if a.Line == e.Line {
 		removed = append(removed, string(b.lines[a.Line][a.Col:e.Col]))

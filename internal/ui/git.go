@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -107,12 +109,16 @@ func (m *Model) applyGitStatus(msg gitStatusMsg) {
 	if !msg.ok {
 		if msg.root == "" {
 			m.gitRoot = ""
+			m.gitRootCanon = ""
 			m.gitStatus = git.RepoStatus{}
 		}
 		return
 	}
 	headChanged := m.gitStatus.OID != "" && msg.status.OID != "" && m.gitStatus.OID != msg.status.OID
 	branchChanged := m.gitStatus.Branch != "" && msg.status.Branch != "" && m.gitStatus.Branch != msg.status.Branch
+	if m.gitRoot != msg.root || m.gitRootCanon == "" {
+		m.gitRootCanon = git.CanonicalPath(msg.root)
+	}
 	m.gitRoot = msg.root
 	m.gitStatus = msg.status
 	if headChanged || branchChanged {
@@ -121,6 +127,62 @@ func (m *Model) applyGitStatus(msg gitStatusMsg) {
 			t.gitHeadPending = false
 		}
 	}
+}
+
+// gitRelPath converts path to a slash-separated path relative to m.gitRoot
+// without calling filepath.EvalSymlinks on every frame when path lies under
+// the already-canonicalized workspace tree root.
+func (m Model) gitRelPath(path string) (string, bool) {
+	if m.gitRoot == "" || path == "" {
+		return "", false
+	}
+	if m.gitRootCanon != "" && m.tree != nil && m.tree.Root != nil && m.treeRootCanon != "" {
+		treeRoot := m.tree.Root.Path
+		if mapped, ok := remapPrefix(path, treeRoot, m.treeRootCanon); ok {
+			if rel, ok := relFromCanon(m.gitRootCanon, mapped); ok {
+				return rel, true
+			}
+		}
+	}
+	return git.RelPath(m.gitRoot, path)
+}
+
+func remapPrefix(path, oldRoot, newRoot string) (string, bool) {
+	if path == oldRoot {
+		return newRoot, true
+	}
+	sep := string(filepath.Separator)
+	prefix := oldRoot
+	if !strings.HasSuffix(prefix, sep) {
+		prefix += sep
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		if len(path) >= len(prefix) && strings.EqualFold(path[:len(prefix)], prefix) {
+			return filepath.Join(newRoot, path[len(prefix):]), true
+		}
+		return "", false
+	}
+	if strings.HasPrefix(path, prefix) {
+		return filepath.Join(newRoot, path[len(prefix):]), true
+	}
+	return "", false
+}
+
+func relFromCanon(canonRoot, canonPath string) (string, bool) {
+	rel, err := filepath.Rel(canonRoot, canonPath)
+	if err != nil && runtime.GOOS == "windows" {
+		if r2, ok := remapPrefix(canonPath, canonRoot, ""); ok {
+			rel, err = r2, nil
+		}
+	}
+	if err != nil {
+		return "", false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", false
+	}
+	return rel, true
 }
 
 // syncGit dispatches any pending git status refresh or per-tab HEAD fetch.
@@ -133,7 +195,7 @@ func (m *Model) syncGit() tea.Cmd {
 		}
 	}
 	if m.gitRoot != "" && m.buf != nil && !m.tab.gitHeadLoaded && !m.tab.gitHeadPending {
-		if rel, ok := git.RelPath(m.gitRoot, m.buf.Path); ok {
+		if rel, ok := m.gitRelPath(m.buf.Path); ok {
 			m.tab.gitHeadPending = true
 			root := m.gitRoot
 			b := m.buf

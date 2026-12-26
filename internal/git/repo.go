@@ -98,6 +98,18 @@ func RelPath(repoRoot, path string) (string, bool) {
 
 // canonicalPath returns an absolute path with symlinks (and Windows 8.3 short
 // names) resolved, falling back to resolving the nearest existing ancestor.
+// CanonicalPath returns an absolute path with symlinks resolved, falling back
+// to filepath.Clean if resolution fails.
+func CanonicalPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if c, err := canonicalPath(p); err == nil {
+		return c
+	}
+	return filepath.Clean(p)
+}
+
 func canonicalPath(p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {

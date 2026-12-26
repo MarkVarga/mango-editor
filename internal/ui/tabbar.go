@@ -118,13 +118,7 @@ func (m Model) renderTabBar(w int) string {
 // tabDiagColor is red when t's file has errors, yellow for warnings only,
 // nil otherwise.
 func (m Model) tabDiagColor(t *tab) color.Color {
-	worst := 0
-	for _, d := range m.lsp.diags[t.bufKey] {
-		if d.Severity == lsp.SeverityError || (d.Severity == lsp.SeverityWarning && worst == 0) {
-			worst = d.Severity
-		}
-	}
-	switch worst {
+	switch m.worstDiagSeverityForTab(t) {
 	case lsp.SeverityError:
 		return tabErrorFg
 	case lsp.SeverityWarning:

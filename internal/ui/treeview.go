@@ -72,6 +72,7 @@ func (m *Model) refreshTree() tea.Cmd {
 		}
 		m.scrollTree()
 	}
+	m.searchGlobCache = nil
 	m.status = "file tree refreshed"
 	return m.refreshGitStatusCmd()
 }
@@ -114,7 +115,7 @@ func (m Model) renderTree(h int) []string {
 		var badgeState git.FileState
 		ignored := false
 		if m.gitRoot != "" {
-			if rel, ok := git.RelPath(m.gitRoot, n.Path); ok {
+			if rel, ok := m.gitRelPath(n.Path); ok {
 				if n.IsDir {
 					if ds := m.gitStatus.DirState[rel]; ds != git.StateNone {
 						badge = "•"

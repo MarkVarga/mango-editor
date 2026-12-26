@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/MarkVarga/mango-editor/internal/buffer"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 )
 
@@ -30,6 +31,8 @@ type lspManager struct {
 	state         map[string]string                      // server name -> "starting", "ready", ...
 	diags         map[string][]lsp.Diagnostic            // lsp.Canonical(path) -> merged diagnostics
 	diagsByServer map[string]map[string][]lsp.Diagnostic // file key -> server name -> diagnostics
+	diagsByLine   map[string]map[int]int                 // file key -> 0-based line -> worst severity
+	diagWorst     map[string]int                         // file key -> worst severity across file
 	failures      map[string]installFailure              // server name -> why its install failed
 	pullDiagSeq   map[string]int                         // "server\x00fileKey" -> latest debounce seq
 
@@ -55,6 +58,8 @@ func newLSPManager(root string) *lspManager {
 		state:         map[string]string{},
 		diags:         map[string][]lsp.Diagnostic{},
 		diagsByServer: map[string]map[string][]lsp.Diagnostic{},
+		diagsByLine:   map[string]map[int]int{},
+		diagWorst:     map[string]int{},
 		failures:      map[string]installFailure{},
 		pullDiagSeq:   map[string]int{},
 		reqCancels:    map[string]context.CancelFunc{},
@@ -261,6 +266,38 @@ func (lm *lspManager) setDiagnostics(serverName, fileKey string, list []lsp.Diag
 		merged = append(merged, bySrv[n]...)
 	}
 	lm.diags[fileKey] = merged
+	lm.rebuildDiagIndex(fileKey, merged)
+}
+
+func (lm *lspManager) rebuildDiagIndex(fileKey string, list []lsp.Diagnostic) {
+	if lm.diagsByLine == nil {
+		lm.diagsByLine = map[string]map[int]int{}
+	}
+	if lm.diagWorst == nil {
+		lm.diagWorst = map[string]int{}
+	}
+	if len(list) == 0 {
+		delete(lm.diagsByLine, fileKey)
+		delete(lm.diagWorst, fileKey)
+		return
+	}
+	byLine := make(map[int]int, len(list))
+	worst := 0
+	for _, d := range list {
+		sev := d.Severity
+		if sev == 0 {
+			sev = lsp.SeverityError
+		}
+		ln := d.Range.Start.Line
+		if cur := byLine[ln]; cur == 0 || sev < cur {
+			byLine[ln] = sev
+		}
+		if worst == 0 || sev < worst {
+			worst = sev
+		}
+	}
+	lm.diagsByLine[fileKey] = byLine
+	lm.diagWorst[fileKey] = worst
 }
 
 func (lm *lspManager) clearServerDiagnostics(serverName, fileKey string) {
@@ -275,6 +312,8 @@ func (lm *lspManager) clearServerDiagnostics(serverName, fileKey string) {
 	if len(bySrv) == 0 {
 		delete(lm.diagsByServer, fileKey)
 		delete(lm.diags, fileKey)
+		delete(lm.diagsByLine, fileKey)
+		delete(lm.diagWorst, fileKey)
 		return
 	}
 	names := make([]string, 0, len(bySrv))
@@ -287,6 +326,7 @@ func (lm *lspManager) clearServerDiagnostics(serverName, fileKey string) {
 		merged = append(merged, bySrv[n]...)
 	}
 	lm.diags[fileKey] = merged
+	lm.rebuildDiagIndex(fileKey, merged)
 }
 
 func (lm *lspManager) handle(msg tea.Msg) (tea.Cmd, bool) {
@@ -409,6 +449,8 @@ func (m *Model) restartLSPs() tea.Cmd {
 	m.lsp.failures = map[string]installFailure{}
 	m.lsp.diags = map[string][]lsp.Diagnostic{}
 	m.lsp.diagsByServer = map[string]map[string][]lsp.Diagnostic{}
+	m.lsp.diagsByLine = map[string]map[int]int{}
+	m.lsp.diagWorst = map[string]int{}
 	m.lsp.pullDiagSeq = map[string]int{}
 
 	// Mark running servers as "stopping" while they shut down so the status bar
@@ -505,6 +547,26 @@ func (m *Model) syncLSP() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+const maxIncrementalDidChangeOps = 64
+
+func sendDidChange(c *lsp.Client, b *buffer.Buffer, prevVersion int) {
+	if c.SupportsIncrementalSync() {
+		if deltas, ok := b.ChangesSince(prevVersion); ok && len(deltas) > 0 && len(deltas) <= maxIncrementalDidChangeOps {
+			changes := make([]lsp.ContentChange, len(deltas))
+			for i, d := range deltas {
+				r := lsp.Range{
+					Start: lsp.Position{Line: d.StartLine, Character: d.StartUTF16},
+					End:   lsp.Position{Line: d.EndLine, Character: d.EndUTF16},
+				}
+				changes[i] = lsp.ContentChange{Range: &r, Text: d.Text}
+			}
+			c.DidChangeIncremental(b.Path, b.Version, changes)
+			return
+		}
+	}
+	c.DidChange(b.Path, b.Version, b.Text())
+}
+
 func (m *Model) syncTab(t *tab) tea.Cmd {
 	specs := lsp.ServersForFile(t.buf.Path)
 	if len(specs) == 0 {
@@ -541,7 +603,7 @@ func (m *Model) syncTab(t *tab) tea.Cmd {
 				t.lspSynced, t.lspVersion = true, t.buf.Version
 				opened = true
 			case t.lspVersion != t.buf.Version:
-				c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
+				sendDidChange(c, t.buf, t.lspVersion)
 				t.lspVersion = t.buf.Version
 				changed = true
 			}
@@ -556,7 +618,7 @@ func (m *Model) syncTab(t *tab) tea.Cmd {
 				t.auxSynced[spec.Name] = t.buf.Version
 				opened = true
 			case v != t.buf.Version:
-				c.DidChange(t.buf.Path, t.buf.Version, t.buf.Text())
+				sendDidChange(c, t.buf, v)
 				t.auxSynced[spec.Name] = t.buf.Version
 				changed = true
 			}
@@ -576,6 +638,8 @@ func (m *Model) syncTab(t *tab) tea.Cmd {
 func (m *Model) closeLSP(t *tab) {
 	delete(m.lsp.diags, t.bufKey)
 	delete(m.lsp.diagsByServer, t.bufKey)
+	delete(m.lsp.diagsByLine, t.bufKey)
+	delete(m.lsp.diagWorst, t.bufKey)
 	m.lsp.cancelReq("inlay:" + t.bufKey)
 	for i, spec := range lsp.ServersForFile(t.buf.Path) {
 		m.lsp.cancelReq("pulldiag:" + spec.Name + ":" + t.bufKey)
@@ -654,6 +718,54 @@ func (m Model) serverStatus(width int) string {
 type diag struct {
 	col, severity int
 	msg           string
+}
+
+// worstDiagSeverityAt returns the most severe diagnostic severity (1=Error,
+// 2=Warning, ...) on line of the active buffer in O(1) without allocations
+// when indexed via setDiagnostics (falling back to a scan if tests mutated
+// m.lsp.diags directly).
+func (m Model) worstDiagSeverityAt(line int) int {
+	if m.lsp == nil || m.buf == nil || line < 0 || line >= m.buf.LineCount() {
+		return 0
+	}
+	if byLine, ok := m.lsp.diagsByLine[m.bufKey]; ok {
+		return byLine[line]
+	}
+	worst := 0
+	for _, d := range m.lsp.diags[m.bufKey] {
+		if d.Range.Start.Line != line {
+			continue
+		}
+		sev := d.Severity
+		if sev == 0 {
+			sev = lsp.SeverityError
+		}
+		if worst == 0 || sev < worst {
+			worst = sev
+		}
+	}
+	return worst
+}
+
+// worstDiagSeverityForTab returns the worst diagnostic severity across t's file.
+func (m Model) worstDiagSeverityForTab(t *tab) int {
+	if m.lsp == nil || t == nil {
+		return 0
+	}
+	if sev, ok := m.lsp.diagWorst[t.bufKey]; ok {
+		return sev
+	}
+	worst := 0
+	for _, d := range m.lsp.diags[t.bufKey] {
+		sev := d.Severity
+		if sev == 0 {
+			sev = lsp.SeverityError
+		}
+		if worst == 0 || sev < worst {
+			worst = sev
+		}
+	}
+	return worst
 }
 
 // diagnosticsAt returns the diagnostics starting on line of the open buffer,

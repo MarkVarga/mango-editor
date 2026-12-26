@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -130,5 +131,34 @@ func TestRequestCancellationEnqueuesCancelNotification(t *testing.T) {
 	params := cancelMsg["params"].(map[string]any)
 	if params["id"] != 1 {
 		t.Fatalf("cancel id = %v, want 1", params["id"])
+	}
+}
+
+func TestParseTextDocumentSync(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want int
+	}{
+		{"default", `{"capabilities":{}}`, SyncFull},
+		{"number full", `{"capabilities":{"textDocumentSync":1}}`, SyncFull},
+		{"number incremental", `{"capabilities":{"textDocumentSync":2}}`, SyncIncremental},
+		{"object incremental", `{"capabilities":{"textDocumentSync":{"openClose":true,"change":2}}}`, SyncIncremental},
+		{"object none", `{"capabilities":{"textDocumentSync":{"change":0}}}`, SyncNone},
+	}
+	for _, tc := range cases {
+		if got := parseTextDocumentSync(json.RawMessage(tc.raw)); got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestDidChangeIncrementalDoesNotCoalesce(t *testing.T) {
+	c := &Client{wake: make(chan struct{}, 1), done: make(chan struct{}), syncKind: SyncIncremental}
+	r := Range{Start: Position{Line: 0, Character: 0}, End: Position{Line: 0, Character: 0}}
+	c.DidChangeIncremental("a.go", 2, []ContentChange{{Range: &r, Text: "a"}})
+	c.DidChangeIncremental("a.go", 3, []ContentChange{{Range: &r, Text: "b"}})
+	if len(c.queue) != 2 {
+		t.Fatalf("queue length = %d, want 2 (incremental changes must not overwrite each other)", len(c.queue))
 	}
 }

@@ -164,3 +164,14 @@ func TestLineSpansLexesOneLine(t *testing.T) {
 		})
 	}
 }
+
+func TestCompiledStyleCacheInvalidatesOnThemeChange(t *testing.T) {
+	defer SetStyle("mango-midnight-dusk")
+	SetStyle("mango-midnight-dusk")
+	dark := Highlight("a.go", "package main")[0][0].Style.GetForeground()
+	SetStyle("mango-sunlit-parchment")
+	light := Highlight("a.go", "package main")[0][0].Style.GetForeground()
+	if dark == light {
+		t.Fatalf("expected keyword color to change when switching themes: both %v", dark)
+	}
+}

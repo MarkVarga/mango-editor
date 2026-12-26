@@ -265,3 +265,25 @@ func TestMaybePollGitStatusThrottlesAndAvoidsOverlap(t *testing.T) {
 		t.Fatal("expected poll after gitStatusPollInterval to start refresh")
 	}
 }
+
+func TestGitRelPathFastPathMatchesGitRelPath(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "pkg")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fp := filepath.Join(sub, "util.go")
+	if err := os.WriteFile(fp, []byte("package pkg\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewModel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.applyGitStatus(gitStatusMsg{seq: 1, ok: true, root: dir, status: git.RepoStatus{Root: dir, Branch: "main"}})
+	got, ok := m.gitRelPath(fp)
+	want, wantOK := git.RelPath(dir, fp)
+	if ok != wantOK || got != want {
+		t.Fatalf("gitRelPath = (%q, %v), want (%q, %v)", got, ok, want, wantOK)
+	}
+}

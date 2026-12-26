@@ -126,6 +126,9 @@ func (m *Model) dropStaleRequests() {
 	case m.status == actionWaiting && m.editorMovedFrom(m.actionWant):
 		m.actionSeq++
 		m.status = ""
+		if m.lsp != nil {
+			m.lsp.cancelReq("codeaction")
+		}
 	}
 	if h := m.hover; h != nil && (h.tab != m.tab || m.buf == nil || h.version != m.buf.Version || m.focus != focusEditor) {
 		m.hover = nil // the box describes text that is no longer in view

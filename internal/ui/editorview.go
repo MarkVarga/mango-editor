@@ -74,20 +74,22 @@ func (m *Model) scrollToCursor() {
 	if m.cfg.WordWrap {
 		m.lft = 0
 		tw := m.textWidth()
-		for m.top < m.cur.Line {
-			rows := 0
-			for ln := m.top; ln < m.cur.Line; ln++ {
-				ch, _ := m.wrappedLineLayout(ln, tw)
-				rows += len(ch)
-				if rows >= h {
-					break
-				}
-			}
-			_, curSub := m.wrappedLineLayout(m.cur.Line, tw)
-			if rows+curSub < h {
+		_, curSub := m.wrappedLineLayout(m.cur.Line, tw)
+		// Walk backward from m.cur.Line-1 down to m.top counting wrapped rows
+		// in a single O(viewport) pass instead of re-laying out from m.top on
+		// every increment.
+		rows := curSub + 1
+		minTop := m.cur.Line
+		for ln := m.cur.Line - 1; ln >= m.top; ln-- {
+			ch, _ := m.wrappedLineLayout(ln, tw)
+			if rows+len(ch) > h {
 				break
 			}
-			m.top++
+			rows += len(ch)
+			minTop = ln
+		}
+		if m.top < minTop {
+			m.top = minTop
 		}
 		return
 	}
@@ -415,20 +417,20 @@ func (m Model) renderJumpCells(ln int, cells []cell, w int, base lipgloss.Style)
 
 // lineMarker is the gutter's first cell: the worst diagnostic on the line.
 func (m Model) lineMarker(line int, isCurLine bool) string {
-	ds := m.diagnosticsAt(line)
-	if len(ds) == 0 {
+	sev := m.worstDiagSeverityAt(line)
+	if sev == 0 {
 		if isCurLine {
 			return activeLineStyle.Render(" ")
 		}
 		return editorBgStyle.Render(" ")
 	}
-	if ds[0].severity <= lsp.SeverityError {
+	if sev <= lsp.SeverityError {
 		if isCurLine {
 			return lipgloss.NewStyle().Background(activeLineStyle.GetBackground()).Foreground(tabErrorFg).Render("●")
 		}
 		return errorMark
 	}
-	if ds[0].severity == lsp.SeverityWarning {
+	if sev == lsp.SeverityWarning {
 		if isCurLine {
 			return lipgloss.NewStyle().Background(activeLineStyle.GetBackground()).Foreground(tabWarnFg).Render("●")
 		}

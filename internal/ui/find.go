@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -578,12 +579,13 @@ func (m Model) applyFindMatchCells(cells []cell, line []rune, ln int) {
 	if m.find == nil || len(m.find.matches) == 0 {
 		return
 	}
-	// Map each rune index on ln to its match level (1=other, 2=current).
+	// Binary-search the sorted matches slice for the first match on ln.
+	startIdx := sort.Search(len(m.find.matches), func(i int) bool {
+		return m.find.matches[i].line >= ln
+	})
 	var marks []uint8
-	for i, mt := range m.find.matches {
-		if mt.line < ln {
-			continue
-		}
+	for i := startIdx; i < len(m.find.matches); i++ {
+		mt := m.find.matches[i]
 		if mt.line > ln {
 			break
 		}

@@ -2,12 +2,21 @@ package ui
 
 import (
 	"context"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/MarkVarga/mango-editor/internal/config"
 	"github.com/MarkVarga/mango-editor/internal/git"
 )
+
+const blameDebounce = 150 * time.Millisecond
+
+type blameDebounceMsg struct {
+	seq  int
+	path string
+	line int
+}
 
 type blameMsg struct {
 	seq  int
@@ -23,11 +32,19 @@ type blameState struct {
 	info git.BlameInfo
 }
 
+func (m *Model) cancelBlame() {
+	if m.blameCancel != nil {
+		m.blameCancel()
+		m.blameCancel = nil
+	}
+}
+
 func (m *Model) toggleGitBlame() tea.Cmd {
 	m.cfg.GitBlame = !m.cfg.GitBlame
 	if m.recordState {
 		_ = config.Save(m.cfg)
 	}
+	m.cancelBlame()
 	if !m.cfg.GitBlame {
 		m.blame = blameState{}
 		m.blameSeq++
@@ -40,7 +57,9 @@ func (m *Model) toggleGitBlame() tea.Cmd {
 }
 
 // syncBlame requests an async `git blame -L` whenever inline blame is enabled
-// and the cursor moves to a new line or file inside a Git repository.
+// and the cursor moves to a new line or file inside a Git repository. Initial
+// blame after toggling on runs immediately; subsequent line moves are
+// debounced and cancel any superseded `git blame` subprocess.
 func (m *Model) syncBlame() tea.Cmd {
 	if !m.cfg.GitBlame || m.gitRoot == "" || m.buf == nil || m.workspace != wsEditor {
 		return nil
@@ -50,12 +69,37 @@ func (m *Model) syncBlame() tea.Cmd {
 	if m.blame.path == path && m.blame.line == line {
 		return nil
 	}
+	initial := m.blame.path == ""
+	m.cancelBlame()
 	m.blameSeq++
 	seq := m.blameSeq
-	root := m.gitRoot
 	m.blame = blameState{path: path, line: line}
+	if initial {
+		return m.dispatchBlame(seq, path, line)
+	}
+	return tea.Tick(blameDebounce, func(time.Time) tea.Msg {
+		return blameDebounceMsg{seq: seq, path: path, line: line}
+	})
+}
+
+func (m *Model) runBlameDebounce(msg blameDebounceMsg) tea.Cmd {
+	if msg.seq != m.blameSeq || !m.cfg.GitBlame || m.gitRoot == "" || m.buf == nil || m.workspace != wsEditor {
+		return nil
+	}
+	if m.buf.Path != msg.path || m.cur.Line != msg.line {
+		return nil
+	}
+	return m.dispatchBlame(msg.seq, msg.path, msg.line)
+}
+
+func (m *Model) dispatchBlame(seq int, path string, line int) tea.Cmd {
+	m.cancelBlame()
+	ctx, cancel := context.WithTimeout(context.Background(), git.DefaultTimeout)
+	m.blameCancel = cancel
+	root := m.gitRoot
 	return func() tea.Msg {
-		info, err := git.BlameLine(context.Background(), root, path, line+1)
+		defer cancel()
+		info, err := git.BlameLine(ctx, root, path, line+1)
 		return blameMsg{seq: seq, path: path, line: line, info: info, err: err}
 	}
 }

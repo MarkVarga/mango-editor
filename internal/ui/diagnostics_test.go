@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
@@ -125,5 +127,52 @@ func TestProjectDiagnosticsPalettePreviewAndJump(t *testing.T) {
 	}
 	if m.diagPop == nil {
 		t.Fatal("expected floating diagnostic popup after jumping from palette")
+	}
+}
+
+func TestDiagPopupShowsRuffSourceCodeAndCachesLayout(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"app.py": "import os\nprint(1)\n",
+	})
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	m = openFile(t, m, dir, "app.py")
+
+	m.lsp.setDiagnostics("ruff", m.bufKey, []lsp.Diagnostic{
+		{
+			Range:    lsp.Range{Start: lsp.Position{Line: 0, Character: 7}, End: lsp.Position{Line: 0, Character: 9}},
+			Severity: lsp.SeverityWarning,
+			Source:   "Ruff",
+			Code:     json.RawMessage(`"F401"`),
+			Message:  "`os` imported but unused",
+		},
+	})
+
+	// O(1) line index & tab worst severity should reflect Warning (2).
+	if got := m.worstDiagSeverityAt(0); got != lsp.SeverityWarning {
+		t.Fatalf("worstDiagSeverityAt(0) = %d, want %d", got, lsp.SeverityWarning)
+	}
+	if got := m.worstDiagSeverityForTab(m.tab); got != lsp.SeverityWarning {
+		t.Fatalf("worstDiagSeverityForTab = %d, want %d", got, lsp.SeverityWarning)
+	}
+
+	m = press(t, m, "ctrl+k", "e")
+	if m.diagPop == nil {
+		t.Fatal("expected diagPop open")
+	}
+	lines := m.diagPop.lines(80, 15)
+	plain := ansi.Strip(strings.Join(lines, "\n"))
+	if !strings.Contains(plain, "[Warning] Ruff (F401)") {
+		t.Fatalf("expected Ruff source and code in diagnostic popup:\n%s", plain)
+	}
+	firstPtr := &m.diagPop.cacheContent[0]
+	_ = m.diagPop.lines(80, 15)
+	if &m.diagPop.cacheContent[0] != firstPtr {
+		t.Fatal("expected diagPopup layout cache to be reused on identical width")
+	}
+
+	// Clearing ruff diagnostics clears the O(1) line index too.
+	m.lsp.clearServerDiagnostics("ruff", m.bufKey)
+	if got := m.worstDiagSeverityAt(0); got != 0 {
+		t.Fatalf("worstDiagSeverityAt(0) after clear = %d, want 0", got)
 	}
 }

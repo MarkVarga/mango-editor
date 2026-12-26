@@ -2,9 +2,11 @@ package ui
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -34,6 +36,8 @@ type fileDiag struct {
 	pos      buffer.Pos
 	endCol   int
 	severity int
+	source   string
+	code     string
 	msg      string // first-line sanitized summary
 	fullMsg  string // full sanitized multi-line message
 }
@@ -48,6 +52,11 @@ type diagPopup struct {
 	total int // total diagnostics in file
 	top   int // vertical scroll offset
 	sel   popupSelection
+
+	cacheInner   int
+	cacheContent []string
+	cachePlain   [][]rune
+	cacheWidth   int
 }
 
 // diagEntry is one diagnostic in the project-wide diagnostics palette (Ctrl+K E).
@@ -58,6 +67,8 @@ type diagEntry struct {
 	col      int // rune col
 	endCol   int // rune col
 	severity int
+	source   string
+	code     string
 	msg      string
 	fullMsg  string
 	preview  []previewLine
@@ -205,6 +216,37 @@ func wrapDiagText(s string, width int) []string {
 	return out
 }
 
+func formatDiagCode(raw json.RawMessage) string {
+	raw = []byte(strings.TrimSpace(string(raw)))
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return sanitizeSingleLine(s)
+	}
+	var n int64
+	if json.Unmarshal(raw, &n) == nil {
+		return strconv.FormatInt(n, 10)
+	}
+	return ""
+}
+
+func formatDiagOrigin(source, code string) string {
+	source = sanitizeSingleLine(source)
+	code = sanitizeSingleLine(code)
+	switch {
+	case source != "" && code != "":
+		return source + " (" + code + ")"
+	case source != "":
+		return source
+	case code != "":
+		return "(" + code + ")"
+	default:
+		return ""
+	}
+}
+
 func sortedFileDiags(b *buffer.Buffer, ds []lsp.Diagnostic) []fileDiag {
 	if len(ds) == 0 {
 		return nil
@@ -226,6 +268,8 @@ func sortedFileDiags(b *buffer.Buffer, ds []lsp.Diagnostic) []fileDiag {
 			pos:      buffer.Pos{Line: line, Col: col},
 			endCol:   endCol,
 			severity: d.Severity,
+			source:   sanitizeSingleLine(d.Source),
+			code:     formatDiagCode(d.Code),
 			msg:      cleanDiagLine(d.Message),
 			fullMsg:  cleanDiagMultiline(d.Message),
 		})
@@ -353,9 +397,8 @@ func (m *Model) handleDiagTransientKey(stroke, text string) (bool, tea.Cmd) {
 		return false, nil
 	}
 	if m.diagPop != nil {
-		content := m.diagPop.contentLines(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
+		content, plain, _ := m.diagPop.rendered(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
 		rows := max(1, min(diagPopupMaxRows, len(content)))
-		plain := stripPopupLines(content)
 		if stroke == "enter" {
 			if !m.diagPop.sel.active {
 				m.diagPop.sel.enterCursor(plain, m.diagPop.top)
@@ -403,7 +446,7 @@ func (m *Model) scrollDiagPopup(stroke string) {
 	if m.diagPop == nil {
 		return
 	}
-	content := m.diagPop.contentLines(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
+	content, _, _ := m.diagPop.rendered(max(1, min(diagPopupMaxW, m.editorWidth()-2)))
 	rows := max(1, min(diagPopupMaxRows, len(content)))
 	switch stroke {
 	case "up", "ctrl+p":
@@ -425,6 +468,9 @@ func (p *diagPopup) contentLines(inner int) []string {
 			out = append(out, "")
 		}
 		header := renderSeverityBadge(d.severity, "["+severityName(d.severity)+"]")
+		if origin := formatDiagOrigin(d.source, d.code); origin != "" {
+			header += " " + wkDimStyle.Render(origin)
+		}
 		out = append(out, " "+header)
 		wrapped := wrapDiagText(d.fullMsg, max(1, inner-2))
 		for _, w := range wrapped {
@@ -434,12 +480,29 @@ func (p *diagPopup) contentLines(inner int) []string {
 	return out
 }
 
+func (p *diagPopup) rendered(maxInner int) ([]string, [][]rune, int) {
+	if p.cacheContent != nil && p.cacheInner == maxInner {
+		return p.cacheContent, p.cachePlain, p.cacheWidth
+	}
+	content := p.contentLines(maxInner)
+	plain := stripPopupLines(content)
+	contentW := 1
+	for _, l := range content {
+		contentW = max(contentW, ansi.StringWidth(l)+1)
+	}
+	p.cacheInner = maxInner
+	p.cacheContent = content
+	p.cachePlain = plain
+	p.cacheWidth = contentW
+	return content, plain, contentW
+}
+
 func (p *diagPopup) lines(editorW, room int) []string {
 	if room < 3 || editorW < 12 || len(p.items) == 0 {
 		return nil
 	}
 	maxInner := max(1, min(diagPopupMaxW, editorW-2))
-	content := p.contentLines(maxInner)
+	content, plain, contentW := p.rendered(maxInner)
 	if len(content) == 0 {
 		return nil
 	}
@@ -460,15 +523,7 @@ func (p *diagPopup) lines(editorW, room int) []string {
 		foot = fmt.Sprintf(" %d-%d of %d · Enter focus · Ctrl+C copy ", top+1, top+rows, len(content))
 	}
 
-	var plain [][]rune
-	if p.sel.active {
-		plain = stripPopupLines(content)
-	}
-
-	inner := max(ansi.StringWidth(title), ansi.StringWidth(foot))
-	for _, l := range content {
-		inner = max(inner, ansi.StringWidth(l)+1)
-	}
+	inner := max(ansi.StringWidth(title), ansi.StringWidth(foot), contentW)
 	inner = max(1, min(inner, maxInner))
 
 	tTrunc := ansi.Truncate(title, inner, "")
@@ -663,6 +718,8 @@ func (m *Model) openDiagPalette() {
 				col:      col,
 				endCol:   endCol,
 				severity: d.Severity,
+				source:   sanitizeSingleLine(d.Source),
+				code:     formatDiagCode(d.Code),
 				msg:      cleanDiagLine(d.Message),
 				fullMsg:  cleanDiagMultiline(d.Message),
 				preview:  buildDiagPreview(fileLines, line, col, endCol),
@@ -791,7 +848,11 @@ func (dp *diagPalette) lines(editorW, maxBody int) []string {
 	var prevLines []previewLine
 	if len(dp.items) > 0 && dp.sel >= 0 && dp.sel < len(dp.items) && maxBody >= 12 {
 		selItem = &dp.items[dp.sel]
-		detailLines = wrapDiagText(selItem.fullMsg, max(1, inner-2))
+		detailText := selItem.fullMsg
+		if origin := formatDiagOrigin(selItem.source, selItem.code); origin != "" {
+			detailText = origin + ": " + detailText
+		}
+		detailLines = wrapDiagText(detailText, max(1, inner-2))
 		if len(detailLines) > 3 {
 			detailLines = detailLines[:3]
 		}

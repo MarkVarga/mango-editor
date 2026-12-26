@@ -92,6 +92,10 @@ const FormatEnvVar = "MANGO_FAKE_FORMAT"
 // didChange ("change <version>") to, in arrival order.
 const CompletionCountFile = "MANGO_FAKE_COMPLETION_LOG"
 
+// CancelLogFile, when set, names a file the fake server appends one line
+// ("cancel <id>") to for every $/cancelRequest notification it receives.
+const CancelLogFile = "MANGO_FAKE_CANCEL_LOG"
+
 // DefOtherFile is the file (next to the requested one) that "other" and
 // "many" point into.
 const DefOtherFile = "other.go"
@@ -191,7 +195,12 @@ func run(mode string) {
 				ID json.RawMessage `json:"id"`
 			}
 			json.Unmarshal(m.Params, &p)
-			appendLog(fmt.Sprintf("cancel %s", strings.TrimSpace(string(p.ID))))
+			if out := os.Getenv(CancelLogFile); out != "" {
+				if f, err := os.OpenFile(out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+					f.WriteString(fmt.Sprintf("cancel %s\n", strings.TrimSpace(string(p.ID))))
+					f.Close()
+				}
+			}
 		case m.Method == "textDocument/didChange":
 			var p struct {
 				TextDocument struct {

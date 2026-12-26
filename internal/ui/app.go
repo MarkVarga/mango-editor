@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/MarkVarga/mango-editor/internal/config"
 	"github.com/MarkVarga/mango-editor/internal/filetree"
 	"github.com/MarkVarga/mango-editor/internal/git"
+	"github.com/MarkVarga/mango-editor/internal/highlight"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
 	"github.com/MarkVarga/mango-editor/internal/theme"
 )
@@ -32,9 +34,10 @@ const (
 // embedded active tab) are shared between copies, which is fine: Bubble Tea
 // only keeps the latest copy.
 type Model struct {
-	root        string
-	tree        *filetree.Tree
-	cfg         config.Config
+	root          string
+	tree          *filetree.Tree
+	treeRootCanon string // canonicalized tree.Root.Path for zero-syscall gitRelPath
+	cfg           config.Config
 	recordState bool // true in production CLI; false in hermetic tests
 
 	treeSel, treeTop int
@@ -55,13 +58,17 @@ type Model struct {
 	lsp *lspManager
 
 	gitRoot          string          // top-level git work tree path; "" if not a git repo
+	gitRootCanon     string          // canonicalized gitRoot for zero-syscall gitRelPath
 	gitStatus        git.RepoStatus  // latest async branch + file/dir status snapshot
 	gitSeq           int             // monotonic counter to drop stale gitStatusMsg
 	gitDirty         bool            // trigger an async git status refresh in Update()
 	gitStatusPending bool            // true while a git status subprocess is in flight
 	gitStatusLast    time.Time       // last git status refresh timestamp
-	blame     blameState      // latest async inline git blame for cursor line
-	blameSeq  int             // monotonic counter to drop stale blameMsg
+	blame            blameState         // latest async inline git blame for cursor line
+	blameSeq         int                // monotonic counter to drop stale blameMsg
+	blameCancel      context.CancelFunc // cancels in-flight git blame subprocess
+	searchGlobCache  []string           // cached workspace glob pool for Ctrl+K /
+	searchGlobAt     time.Time          // timestamp of searchGlobCache
 	workspace workspaceKind   // active full-bleed top-level workspace tab (Editor / Git / Agents)
 	gitView   *gitWorkspace   // Magit-inspired Git workspace state
 	agentView *agentWorkspace // Agents & Terminals embedded PTY workspace state
@@ -163,7 +170,7 @@ func NewModel(root string) (Model, error) {
 	if !cfg.ShowFileTree {
 		initFocus = focusEditor
 	}
-	m := Model{root: tree.Root.Path, tree: tree, treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, meowNormal: cfg.ModalMode == "meow", recordState: true, lsp: newLSPManager(tree.Root.Path), arkaw: arkaw.New(arkaw.ParseMode(cfg.ArkawMode)), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
+	m := Model{root: tree.Root.Path, tree: tree, treeRootCanon: git.CanonicalPath(tree.Root.Path), treeVisible: cfg.ShowFileTree, otherPane: splitPane{tabIdx: -1}, focus: initFocus, cfg: cfg, meowNormal: cfg.ModalMode == "meow", recordState: true, lsp: newLSPManager(tree.Root.Path), arkaw: arkaw.New(arkaw.ParseMode(cfg.ArkawMode)), clip: systemClipboard{}, width: 80, height: 24, defTimeout: defaultDefTimeout, refTimeout: defaultRefTimeout, hoverTimeout: defaultHoverTimeout, renameTimeout: defaultRenameTimeout, sigTimeout: defaultSigTimeout, actionTimeout: defaultActionTimeout, formatTimeout: defaultFormatTimeout, compTimeout: defaultCompTimeout}
 	m.activate(-1)
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
@@ -246,12 +253,27 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resizeAgentSessions()
 		return m, nil
 	case highlightMsg:
+		var cmds []tea.Cmd
 		for _, t := range m.tabs { // the tab may be in the background by now
 			if t.buf == msg.buf && msg.version == t.buf.Version {
-				t.rehighlight()
+				if t.buf.LineCount() > asyncHighlightLineThreshold {
+					cmds = append(cmds, rehighlightAsyncCmd(t))
+				} else {
+					t.rehighlight()
+				}
 				if t.gitGutterVersion != t.buf.Version {
 					t.recomputeGitGutter()
 				}
+			}
+		}
+		return m, tea.Batch(cmds...)
+	case highlightDoneMsg:
+		for _, t := range m.tabs {
+			if t.buf == msg.buf && msg.version == t.buf.Version {
+				t.spans = msg.spans
+				t.spansStart = msg.spansStart
+				t.spansWindowed = msg.spansWindowed
+				t.spansVersion = msg.version
 			}
 		}
 		return m, nil
@@ -305,6 +327,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case gitStashesMsg:
 		m.applyGitStashes(msg)
 		return m, nil
+	case blameDebounceMsg:
+		return m, m.runBlameDebounce(msg)
 	case blameMsg:
 		m.applyBlame(msg)
 		return m, nil
@@ -354,6 +378,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case quickOpenFilesMsg:
 		m.applyQuickOpenFiles(msg)
+		return m, nil
+	case searchGlobPoolMsg:
+		m.applySearchGlobPool(msg)
 		return m, nil
 	case projectSearchMsg:
 		m.applyProjectSearch(msg)
@@ -652,7 +679,10 @@ func (m *Model) OpenFile(path string) error {
 
 // highlightDelay is how long typing must pause before the whole file is
 // re-tokenized; meanwhile the previous spans stay on screen.
-const highlightDelay = 150 * time.Millisecond
+const (
+	highlightDelay              = 150 * time.Millisecond
+	asyncHighlightLineThreshold = 500
+)
 
 // highlightMsg asks to re-highlight buf if it is still at version.
 type highlightMsg struct {
@@ -660,8 +690,56 @@ type highlightMsg struct {
 	version int
 }
 
+// highlightDoneMsg delivers asynchronously computed syntax spans for larger files.
+type highlightDoneMsg struct {
+	buf           *buffer.Buffer
+	version       int
+	spans         [][]highlight.Span
+	spansStart    int
+	spansWindowed bool
+}
+
 func scheduleHighlight(b *buffer.Buffer, version int) tea.Cmd {
 	return tea.Tick(highlightDelay, func(time.Time) tea.Msg { return highlightMsg{buf: b, version: version} })
+}
+
+func rehighlightAsyncCmd(t *tab) tea.Cmd {
+	b := t.buf
+	ver := b.Version
+	path := b.Path
+	n := b.LineCount()
+	if n > highlight.LargeFileLines {
+		lo := max(0, t.top-highlight.WindowContextLines)
+		hi := min(n, max(t.top+80+highlight.WindowContextLines, lo+1))
+		var sb strings.Builder
+		sb.Grow((hi - lo) * 48)
+		for i := lo; i < hi; i++ {
+			if i > lo {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString(string(b.Line(i)))
+		}
+		text := sb.String()
+		return func() tea.Msg {
+			return highlightDoneMsg{
+				buf:           b,
+				version:       ver,
+				spans:         highlight.Highlight(path, text),
+				spansStart:    lo,
+				spansWindowed: true,
+			}
+		}
+	}
+	text := b.Text()
+	return func() tea.Msg {
+		return highlightDoneMsg{
+			buf:           b,
+			version:       ver,
+			spans:         highlight.Highlight(path, text),
+			spansStart:    0,
+			spansWindowed: false,
+		}
+	}
 }
 
 func (m *Model) save() {
@@ -874,8 +952,10 @@ func (m Model) render() string {
 	editorLines = m.overlayLSPStatus(editorLines, totalW)
 	editorLines = m.overlayConfirmPrompt(editorLines, totalW)
 	editorLines = m.overlayHelp(editorLines, totalW)
-	for i, l := range editorLines { // a column narrower than the gutter must not push the screen wider
-		editorLines[i] = padRight(l, totalW)
+	if m.gutterWidth() >= totalW { // a column at or narrower than the gutter (tw clamped to 1) must not push the screen wider
+		for i, l := range editorLines {
+			editorLines[i] = padRight(l, totalW)
+		}
 	}
 	sep := separatorStyle.Render("│")
 	for i := 0; i < h; i++ {

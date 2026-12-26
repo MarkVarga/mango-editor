@@ -2,6 +2,7 @@
 package highlight
 
 import (
+	"path/filepath"
 	"strings"
 	"sync"
 	"unicode"
@@ -73,11 +74,71 @@ const (
 	WindowContextLines = 120
 )
 
+// compiledStyle caches Chroma TokenType -> Lip Gloss style conversions for
+// one Chroma style so Highlight never rebuilds lipgloss.Style per token.
+type compiledStyle struct {
+	style *chroma.Style
+	mu    sync.RWMutex
+	cache map[chroma.TokenType]lipgloss.Style
+}
+
+func newCompiledStyle(st *chroma.Style) *compiledStyle {
+	return &compiledStyle{
+		style: st,
+		cache: make(map[chroma.TokenType]lipgloss.Style, 64),
+	}
+}
+
+func (cs *compiledStyle) get(tt chroma.TokenType) lipgloss.Style {
+	cs.mu.RLock()
+	st, ok := cs.cache[tt]
+	cs.mu.RUnlock()
+	if ok {
+		return st
+	}
+	st = toLipgloss(cs.style.Get(tt))
+	cs.mu.Lock()
+	cs.cache[tt] = st
+	cs.mu.Unlock()
+	return st
+}
+
+const maxCachedLexers = 256
+
 var (
 	styleMu         sync.RWMutex
 	activeStyleName = theme.MangoMidnightDusk.Name
 	activeCustom    *chroma.Style
+	activeCompiled  *compiledStyle
+
+	lexerCacheMu sync.RWMutex
+	lexerCache   = map[string]chroma.Lexer{}
 )
+
+func matchLexer(filename string) chroma.Lexer {
+	key := strings.ToLower(filepath.Ext(filename))
+	if key == "" {
+		key = filepath.Base(filename)
+	}
+	lexerCacheMu.RLock()
+	lex, ok := lexerCache[key]
+	lexerCacheMu.RUnlock()
+	if ok {
+		return lex
+	}
+	lex = lexers.Match(filename)
+	if lex == nil {
+		lex = lexers.Fallback
+	}
+	lex = chroma.Coalesce(lex)
+	lexerCacheMu.Lock()
+	if len(lexerCache) >= maxCachedLexers {
+		clear(lexerCache)
+	}
+	lexerCache[key] = lex
+	lexerCacheMu.Unlock()
+	return lex
+}
 
 func init() {
 	for _, p := range theme.All() {
@@ -215,6 +276,7 @@ func SetStyle(name string) {
 	styleMu.Lock()
 	activeStyleName = p.Name
 	activeCustom = nil
+	activeCompiled = newCompiledStyle(styles.Get(p.Name))
 	styleMu.Unlock()
 }
 
@@ -225,6 +287,7 @@ func SetPalette(p theme.Palette) {
 	styleMu.Lock()
 	activeStyleName = p.Name
 	activeCustom = st
+	activeCompiled = newCompiledStyle(st)
 	styleMu.Unlock()
 }
 
@@ -235,15 +298,23 @@ func StyleName() string {
 	return activeStyleName
 }
 
-func activeChromaStyle() *chroma.Style {
+func activeCompiledStyle() *compiledStyle {
 	styleMu.RLock()
-	st := activeCustom
-	name := activeStyleName
+	cs := activeCompiled
 	styleMu.RUnlock()
-	if st != nil {
-		return st
+	if cs != nil {
+		return cs
 	}
-	return styles.Get(name)
+	styleMu.Lock()
+	defer styleMu.Unlock()
+	if activeCompiled == nil {
+		st := activeCustom
+		if st == nil {
+			st = styles.Get(activeStyleName)
+		}
+		activeCompiled = newCompiledStyle(st)
+	}
+	return activeCompiled
 }
 
 // Highlight tokenizes the whole text (so multi-line constructs work) and
@@ -252,12 +323,8 @@ func Highlight(filename, text string) [][]Span {
 	if len(text) > MaxBytes {
 		return nil
 	}
-	lexer := lexers.Match(filename)
-	if lexer == nil {
-		lexer = lexers.Fallback
-	}
-	lexer = chroma.Coalesce(lexer)
-	style := activeChromaStyle()
+	lexer := matchLexer(filename)
+	cs := activeCompiledStyle()
 
 	out := make([][]Span, strings.Count(text, "\n")+1)
 	it, err := lexer.Tokenise(nil, text)
@@ -269,7 +336,7 @@ func Highlight(filename, text string) [][]Span {
 	line, col := 0, 0
 	openQuote := false // an unterminated string started on this line
 	for _, tok := range toks {
-		st := toLipgloss(style.Get(tok.Type))
+		st := cs.get(tok.Type)
 		base := kindOf(tok.Type)
 		if tok.Type == chroma.Error && (tok.Value == "\"" || tok.Value == "'" || tok.Value == "`") {
 			openQuote = true // the lexer gives a lone opening quote no string token

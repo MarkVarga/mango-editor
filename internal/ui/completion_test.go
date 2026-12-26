@@ -1392,6 +1392,8 @@ func TestIncompleteCompletionBurstDebouncedToSingleReissue(t *testing.T) {
 }
 
 func TestCancelRequestSentWhenCompletionDismissed(t *testing.T) {
+	cancelLog := filepath.Join(t.TempDir(), "cancel.log")
+	t.Setenv(lsptest.CancelLogFile, cancelLog)
 	m, cmd, logPath := compFixture(t, "slow", compSrc)
 	m = pumpScript(t, m, cmd, step{when: ready})
 	m, c := at(1, 4, "P")(m)
@@ -1415,7 +1417,7 @@ func TestCancelRequestSentWhenCompletionDismissed(t *testing.T) {
 
 	// Leaving the word cancels the in-flight completion and sends $/cancelRequest.
 	m = pressNoRun(m, "space")
-	lines := waitLog(t, logPath, "cancel ", 1)
+	lines := waitLog(t, cancelLog, "cancel ", 1)
 	foundCancel := false
 	for _, l := range lines {
 		if strings.HasPrefix(l, "cancel ") {
@@ -1424,6 +1426,6 @@ func TestCancelRequestSentWhenCompletionDismissed(t *testing.T) {
 		}
 	}
 	if !foundCancel {
-		t.Fatalf("expected $/cancelRequest in server log, got %q", lines)
+		t.Fatalf("expected $/cancelRequest in cancel log, got %q", lines)
 	}
 }
