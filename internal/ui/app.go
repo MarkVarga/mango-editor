@@ -38,7 +38,7 @@ type Model struct {
 	tree          *filetree.Tree
 	treeRootCanon string // canonicalized tree.Root.Path for zero-syscall gitRelPath
 	cfg           config.Config
-	recordState bool // true in production CLI; false in hermetic tests
+	recordState   bool // true in production CLI; false in hermetic tests
 
 	treeSel, treeTop int
 	treeVisible      bool              // whether the left file tree sidebar is visible (Ctrl+K B)
@@ -57,22 +57,22 @@ type Model struct {
 
 	lsp *lspManager
 
-	gitRoot          string          // top-level git work tree path; "" if not a git repo
-	gitRootCanon     string          // canonicalized gitRoot for zero-syscall gitRelPath
-	gitStatus        git.RepoStatus  // latest async branch + file/dir status snapshot
-	gitSeq           int             // monotonic counter to drop stale gitStatusMsg
-	gitDirty         bool            // trigger an async git status refresh in Update()
-	gitStatusPending bool            // true while a git status subprocess is in flight
-	gitStatusLast    time.Time       // last git status refresh timestamp
+	gitRoot          string             // top-level git work tree path; "" if not a git repo
+	gitRootCanon     string             // canonicalized gitRoot for zero-syscall gitRelPath
+	gitStatus        git.RepoStatus     // latest async branch + file/dir status snapshot
+	gitSeq           int                // monotonic counter to drop stale gitStatusMsg
+	gitDirty         bool               // trigger an async git status refresh in Update()
+	gitStatusPending bool               // true while a git status subprocess is in flight
+	gitStatusLast    time.Time          // last git status refresh timestamp
 	blame            blameState         // latest async inline git blame for cursor line
 	blameSeq         int                // monotonic counter to drop stale blameMsg
 	blameCancel      context.CancelFunc // cancels in-flight git blame subprocess
 	searchGlobCache  []string           // cached workspace glob pool for Ctrl+K /
 	searchGlobAt     time.Time          // timestamp of searchGlobCache
-	workspace workspaceKind   // active full-bleed top-level workspace tab (Editor / Git / Agents)
-	gitView   *gitWorkspace   // Magit-inspired Git workspace state
-	agentView *agentWorkspace // Agents & Terminals embedded PTY workspace state
-	arkaw     *arkaw.Manager  // ARKAW Mode (Agents Running Keep AWake) inhibitor
+	workspace        workspaceKind      // active full-bleed top-level workspace tab (Editor / Git / Agents)
+	gitView          *gitWorkspace      // Magit-inspired Git workspace state
+	agentView        *agentWorkspace    // Agents & Terminals embedded PTY workspace state
+	arkaw            *arkaw.Manager     // ARKAW Mode (Agents Running Keep AWake) inhibitor
 
 	defTimeout      time.Duration   // how long F12 waits for the server
 	defSeq          int             // number of the newest F12 request
