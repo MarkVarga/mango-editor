@@ -183,11 +183,13 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		for pos.Col < len(line) && isMeowWordRune(line[pos.Col]) {
 			pos.Col++
 		}
-		if meow {
+		if ps.visual {
+			ps.selecting = true
+		} else if meow {
 			ps.anchor = start
 			ps.selecting = true
-			ps.visual = false
-		} else if !ps.selecting {
+		} else {
+			ps.selecting = false
 			ps.anchor = pos
 		}
 		ps.cur = pos
@@ -213,11 +215,13 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		for pos.Col > 0 && isMeowWordRune(line[pos.Col-1]) {
 			pos.Col--
 		}
-		if meow {
+		if ps.visual {
+			ps.selecting = true
+		} else if meow {
 			ps.anchor = end
 			ps.selecting = true
-			ps.visual = false
-		} else if !ps.selecting {
+		} else {
+			ps.selecting = false
 			ps.anchor = pos
 		}
 		ps.cur = pos
@@ -375,7 +379,6 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 				ps.cur = buffer.Pos{Line: cur.Line, Col: len(plain[cur.Line])}
 				ps.selecting = true
 			}
-			ps.visual = false
 			keepVisible()
 			return true, ""
 		}

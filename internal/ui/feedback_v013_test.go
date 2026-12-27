@@ -352,6 +352,18 @@ func TestMeowFocusedHoverNavigationAndCtrlNP(t *testing.T) {
 	if !m.hover.sel.selecting {
 		t.Fatalf("expected 'J' in Meow focused hover to extend selection, got %+v", m.hover.sel)
 	}
+	// Explicit visual select mode ('v'): 'e', 'w', 'b', 'j' keep extending from the original anchor.
+	m = pressNoRun(m, "g", "0", "v")
+	anchor := m.hover.sel.anchor
+	m = pressNoRun(m, "e", "e")
+	if !m.hover.sel.selecting || !m.hover.sel.visual || m.hover.sel.anchor != anchor {
+		t.Fatalf("expected 'e' in visual mode to keep anchor %+v and extend selection, got %+v", anchor, m.hover.sel)
+	}
+	curAfterE := m.hover.sel.cur
+	m = pressNoRun(m, "j")
+	if !m.hover.sel.selecting || !m.hover.sel.visual || m.hover.sel.anchor != anchor || m.hover.sel.cur.Line <= curAfterE.Line {
+		t.Fatalf("expected 'j' in visual mode to extend selection from %+v, got %+v", anchor, m.hover.sel)
+	}
 	if m.cur != origBufCur || m.buf.Text() != defSrc {
 		t.Fatalf("buffer touched while navigating focused hover")
 	}
