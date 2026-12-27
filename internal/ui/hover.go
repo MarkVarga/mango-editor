@@ -328,6 +328,7 @@ func (m *Model) collapseHover() {
 	}
 	m.hover.top = 0
 	m.hover.sel.selecting = false
+	m.hover.sel.visual = false
 	m.hover.invalidateCache()
 	content, plain, _, _ := m.hover.rendered(m.editorWidth(), m.hoverExt())
 	m.hover.total = len(content)

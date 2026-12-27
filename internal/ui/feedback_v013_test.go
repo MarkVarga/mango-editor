@@ -334,6 +334,24 @@ func TestMeowFocusedHoverNavigationAndCtrlNP(t *testing.T) {
 	if m.hover == nil || !m.hover.focused || !m.hover.sel.selecting {
 		t.Fatalf("expected x in Meow focused hover to select line: %+v", m.hover)
 	}
+	// Pressing j/k after e/w/x in Meow focused hover clears selection and moves without selecting lines.
+	m = pressNoRun(m, "e")
+	if !m.hover.sel.selecting {
+		t.Fatalf("expected 'e' in Meow focused hover to select word: %+v", m.hover.sel)
+	}
+	m = pressNoRun(m, "j")
+	if m.hover.sel.selecting {
+		t.Fatalf("expected 'j' after 'e' in Meow focused hover to clear selection, got %+v", m.hover.sel)
+	}
+	m = pressNoRun(m, "k")
+	if m.hover.sel.selecting {
+		t.Fatalf("expected 'k' in Meow focused hover to move without selecting, got %+v", m.hover.sel)
+	}
+	// Uppercase J still extends selection in Meow focused hover.
+	m = pressNoRun(m, "J")
+	if !m.hover.sel.selecting {
+		t.Fatalf("expected 'J' in Meow focused hover to extend selection, got %+v", m.hover.sel)
+	}
 	if m.cur != origBufCur || m.buf.Text() != defSrc {
 		t.Fatalf("buffer touched while navigating focused hover")
 	}

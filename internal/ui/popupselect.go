@@ -16,6 +16,7 @@ import (
 type popupSelection struct {
 	active    bool
 	selecting bool
+	visual    bool // true when selection was explicitly toggled via 'v'
 	cur       buffer.Pos
 	anchor    buffer.Pos
 }
@@ -127,6 +128,7 @@ func (ps *popupSelection) enterCursor(plain [][]rune, top int) {
 	}
 	ps.active = true
 	ps.selecting = false
+	ps.visual = false
 	line := max(0, min(top, len(plain)-1))
 	col := 0
 	for col < len(plain[line]) && plain[line][col] == ' ' {
@@ -184,6 +186,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		if meow {
 			ps.anchor = start
 			ps.selecting = true
+			ps.visual = false
 		} else if !ps.selecting {
 			ps.anchor = pos
 		}
@@ -213,6 +216,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		if meow {
 			ps.anchor = end
 			ps.selecting = true
+			ps.visual = false
 		} else if !ps.selecting {
 			ps.anchor = pos
 		}
@@ -223,6 +227,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 	if stroke == "ctrl+a" {
 		ps.active = true
 		ps.selecting = true
+		ps.visual = false
 		ps.anchor = buffer.Pos{Line: 0, Col: 0}
 		last := len(plain) - 1
 		ps.cur = buffer.Pos{Line: last, Col: len(plain[last])}
@@ -233,6 +238,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 	if stroke == "ctrl+c" || stroke == "y" || text == "y" {
 		if s := ps.selectedText(plain); s != "" {
 			ps.selecting = false
+			ps.visual = false
 			return true, s
 		}
 		return true, plainPopupAllText(plain)
@@ -243,8 +249,10 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		if !ps.active {
 			ensureCursor()
 			ps.selecting = true
+			ps.visual = true
 		} else {
 			ps.selecting = !ps.selecting
+			ps.visual = ps.selecting
 			ps.anchor = ps.cur
 		}
 		keepVisible()
@@ -273,6 +281,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 	if stroke == "esc" {
 		if ps.selecting {
 			ps.selecting = false
+			ps.visual = false
 			ps.anchor = ps.cur
 			return true, ""
 		}
@@ -287,42 +296,36 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		key = text
 	}
 
+	// Plain non-extending movement clears transient (non-'v') selections —
+	// matching Meow's main-editor behavior where h/j/k/l move without
+	// extending a prior w/e/b/x selection while H/J/K/L extend it.
+	movePlain := func(dir string) {
+		if ps.selecting && !ps.visual {
+			ps.selecting = false
+		}
+		ps.moveCursor(dir, plain, rows)
+		if !ps.selecting {
+			ps.anchor = ps.cur
+		}
+		keepVisible()
+	}
+
 	// Movement keys inside active cursor mode.
 	switch key {
 	case "left", "right", "up", "down", "home", "end", "pgup", "pgdown":
-		ps.moveCursor(key, plain, rows)
-		if !ps.selecting {
-			ps.anchor = ps.cur
-		}
-		keepVisible()
+		movePlain(key)
 		return true, ""
 	case "ctrl+n", "j":
-		ps.moveCursor("down", plain, rows)
-		if !ps.selecting {
-			ps.anchor = ps.cur
-		}
-		keepVisible()
+		movePlain("down")
 		return true, ""
 	case "ctrl+p", "k":
-		ps.moveCursor("up", plain, rows)
-		if !ps.selecting {
-			ps.anchor = ps.cur
-		}
-		keepVisible()
+		movePlain("up")
 		return true, ""
 	case "h":
-		ps.moveCursor("left", plain, rows)
-		if !ps.selecting {
-			ps.anchor = ps.cur
-		}
-		keepVisible()
+		movePlain("left")
 		return true, ""
 	case "l":
-		ps.moveCursor("right", plain, rows)
-		if !ps.selecting {
-			ps.anchor = ps.cur
-		}
-		keepVisible()
+		movePlain("right")
 		return true, ""
 	case "H", "J", "K", "L":
 		if !ps.selecting {
@@ -334,18 +337,10 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		keepVisible()
 		return true, ""
 	case "0", "^":
-		ps.moveCursor("home", plain, rows)
-		if !ps.selecting {
-			ps.anchor = ps.cur
-		}
-		keepVisible()
+		movePlain("home")
 		return true, ""
 	case "$":
-		ps.moveCursor("end", plain, rows)
-		if !ps.selecting {
-			ps.anchor = ps.cur
-		}
-		keepVisible()
+		movePlain("end")
 		return true, ""
 	case "w", "e":
 		popupWordNext()
@@ -363,6 +358,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 		return true, ""
 	case "g":
 		ps.selecting = false
+		ps.visual = false
 		ps.anchor = ps.cur
 		return true, ""
 	}
@@ -379,6 +375,7 @@ func (ps *popupSelection) handleKey(stroke, text string, plain [][]rune, top *in
 				ps.cur = buffer.Pos{Line: cur.Line, Col: len(plain[cur.Line])}
 				ps.selecting = true
 			}
+			ps.visual = false
 			keepVisible()
 			return true, ""
 		}
