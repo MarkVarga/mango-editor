@@ -98,6 +98,16 @@
 
 ---
 
+## `v0.14.0` — Mentor Mode, Floating AI Chat & Live Agent Popups, Undoable Auto-Reload, Markdown Math & Tables & 10 New Themes *(released)*
+- [x] **Mentor Mode (`Mentor → Marks`, `Alt+M` / `Ctrl+K m`)**: hands-on guided coding and codebase onboarding with ordered Marks, gutter glyphs (`◆`/`✓`), anchored & off-screen connector wires, live line-drift tracking & fuzzy re-anchoring, progressive hints (`h`), per-mark isolated streaming chat (`i`), one-key code review (`r` with live unsaved buffer + LSP diagnostics), split cleanup (`Ctrl+K m c` / `x` / `R`), and embedded portable Agent Skill installer (`mg --install-mentor-skill` + Command Palette).
+- [x] **Floating AI Chat (`Alt+G` / `Ctrl+K A`) & Live Agent Sessions Popup (`Alt+Shift+G` / `Ctrl+K S`)**: ephemeral AI Chat reusing installed CLI subscriptions (`claude`, `codex`, `opencode`, `agy`) or HTTP APIs (Ollama, OpenAI, Anthropic) with `t` handoff to Tab 3, plus floating/pinnable in-editor PTY popups for running Tab 3 agent sessions; supports background streaming on `Esc`, unfocused scrolling (`Alt+J`/`Alt+K` + hover wheel), `z` expand (auto-compacts on unfocus), smart copy (`y` reply / `Y` code block), multi-line paste, `Up`/`Down` prompt history, and frozen output browse/select (`v`/`f` with arrows & Meow mode).
+- [x] **Undoable Auto-Reload, Changed-Line Highlight & File Tree Auto-Refresh**: automatic external reload across all open tabs (including unsaved buffers) as a single atomic `Ctrl+Z`-recoverable undo step with a 3-second changed-line highlight and automatic file tree refresh when files are created, renamed, or deleted outside Mango.
+- [x] **Markdown Preview LaTeX Math & Unicode Tables (`Ctrl+K v m`)**: pure-Go recursive-descent LaTeX-to-Unicode math renderer (`$...$` / `$$...$$`) and aligned Unicode tables.
+- [x] **10 New Curated Dark & Light Themes (12 Total)**: Quietude, Clarity, Ink, Canopy, and Optic Dark/Light pairs alongside Midnight Dusk and Sunlit Parchment (`Ctrl+K t`).
+- [x] **Editor Polish**: Vim-style thin bar cursor (`│`) in standard & Meow `INSERT` mode with block cursor only in Meow `NORMAL`/`BEACON` mode, Meow single-char `d` delete fix, and strict two-stage `Ctrl+Q` quit order (unsaved files → running agents).
+
+---
+
 ## `v1.0.0` — Stable Daily-Driver Release
 - Zero known data-loss bugs (atomic save, external-modification guard, unsaved-change protection everywhere).
 - Stable `Ctrl+K` keymap and stable config schema (SemVer compatibility promise for `1.x`).
