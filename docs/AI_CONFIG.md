@@ -5,8 +5,11 @@ Mango Editor is designed to be **safely configurable by AI coding agents** (Clau
 ## Discovery Commands (for AI Agents)
 
 ```bash
-mg --config-path     # Prints the exact path to config.json for this OS
-mg --config-schema   # Prints the machine-readable JSON Schema with bounds & blocked fields
+mg --config-path           # Prints the exact path to config.json for this OS
+mg --config-schema         # Prints the machine-readable JSON Schema with bounds & blocked fields
+mg --mentor-path           # Prints the local Mentor guides directory for the current project
+mg --mentor-schema         # Prints the JSON Schema for Mentor guide files
+mg --install-mentor-skill  # Installs the portable mango-mentor SKILL.md for detected AI CLIs
 ```
 
 When a user asks an agent to customize Mango (e.g., *"switch to light theme"*, *"make the sidebar narrower"*, *"hide line numbers"*, *"enable format on save"*, *"change accent color to #FF8800"*):
@@ -22,7 +25,7 @@ Every option is strictly validated and clamped on load so extreme or malformed v
 
 | Key | Type | Allowed Values / Bounds | Default | Effect |
 | :--- | :--- | :--- | :--- | :--- |
-| `theme` | `string` | `"mango-midnight-dusk"`, `"mango-sunlit-parchment"`, `"dark"`, `"light"` | `"mango-midnight-dusk"` | Active editor & syntax theme |
+| `theme` | `string` | `"mango-midnight-dusk"`, `"mango-sunlit-parchment"`, `"mango-quietude-slate"`, `"mango-quietude-alabaster"`, `"mango-clarity-noir"`, `"mango-clarity-paper"`, `"mango-ink-graphite"`, `"mango-ink-vellum"`, `"mango-canopy-moss"`, `"mango-canopy-oat"`, `"mango-optic-obsidian"`, `"mango-optic-daylight"` (plus short aliases `"dark"`, `"light"`, `"quietude"`, `"clarity"`, `"ink"`, `"canopy"`, `"optic"`) | `"mango-midnight-dusk"` | Active editor & syntax theme |
 | `tabWidth` | `int` | `1` – `16` (clamped) | `4` | Tab stop width & LSP formatting width |
 | `formatOnSave` | `bool` | `true` / `false` | `false` | Auto-format with LSP on `Ctrl+S` |
 | `showFileTree` | `bool` | `true` / `false` | `true` | Start with file tree visible (`Ctrl+K v b` toggles live) |
@@ -31,6 +34,7 @@ Every option is strictly validated and clamped on load so extreme or malformed v
 | `highlightActiveLine` | `bool` | `true` / `false` | `true` | Highlight current cursor line background |
 | `showWelcomeLogo` | `bool` | `true` / `false` | `true` | Show TrueColor half-block logo on Welcome Screen |
 | `customColors` | `object` | Whitelisted semantic tokens → strict `#RRGGBB` hex | *(none)* | Fine-tune individual theme colors (`accent`, `background`, `foreground`, `keyword`, `type`, `function`, `string`, `number`, `comment`, `error`, `warning`, etc.) |
+| `mentor` | `object` | `{ backend, model, baseURL, apiKey, apiKeyEnv, persona }` | auto-detect | Mentor & AI Chat backend configuration (auto-detects `claude`, `codex`, `opencode`, `agy` or Ollama/OpenAI/Anthropic HTTP) |
 
 ---
 
