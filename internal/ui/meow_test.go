@@ -298,3 +298,149 @@ func TestMeowMulticursorFindThingsAndOperators(t *testing.T) {
 		t.Fatalf("after multicursor o:\ngot:  %q\nwant: %q", got, want)
 	}
 }
+
+func TestFileTreeHJKLAndFolderCollapseExpandInMeowMode(t *testing.T) {
+	m, dir := newTestModel(t, map[string]string{
+		"alpha/child1.go": "package alpha\n",
+		"alpha/child2.go": "package alpha\n",
+		"beta/sub.go":     "package beta\n",
+		"root.txt":        "hello\n",
+	})
+	// Enable Meow mode and focus the file tree.
+	m.toggleMeowMode()
+	m.focus = focusTree
+	m.treeSel = 0 // "alpha" dir (dirs sort before files)
+
+	// j moves down to "beta", k moves back up to "alpha".
+	m = press(t, m, "j")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "beta" {
+		t.Fatalf("after j: selected %q, want beta", got)
+	}
+	m = press(t, m, "k")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "alpha" {
+		t.Fatalf("after k: selected %q, want alpha", got)
+	}
+
+	// l expands "alpha", second l enters its first child ("child1.go").
+	m = press(t, m, "l")
+	vis := m.tree.Visible()
+	if !vis[0].Expanded || vis[m.treeSel].Name != "alpha" {
+		t.Fatalf("after first l: expanded=%v sel=%q", vis[0].Expanded, vis[m.treeSel].Name)
+	}
+	m = press(t, m, "l")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "child1.go" {
+		t.Fatalf("after second l: selected %q, want child1.go", got)
+	}
+
+	// j moves to child2.go; h jumps to parent "alpha"; second h collapses "alpha".
+	m = press(t, m, "j")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "child2.go" {
+		t.Fatalf("after j inside folder: selected %q, want child2.go", got)
+	}
+	m = press(t, m, "h")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "alpha" || !m.tree.Visible()[m.treeSel].Expanded {
+		t.Fatalf("after first h: sel=%q expanded=%v", m.tree.Visible()[m.treeSel].Name, m.tree.Visible()[m.treeSel].Expanded)
+	}
+	m = press(t, m, "h")
+	if m.tree.Visible()[m.treeSel].Expanded {
+		t.Fatal("after second h: expected alpha to collapse")
+	}
+
+	// Ctrl+N / Ctrl+P + Tab & Ctrl+F / Ctrl+B collapse/expand workflow.
+	m = press(t, m, "ctrl+n") // beta
+	if got := m.tree.Visible()[m.treeSel].Name; got != "beta" {
+		t.Fatalf("after ctrl+n: selected %q, want beta", got)
+	}
+	m = press(t, m, "tab") // expand beta
+	if !m.tree.Visible()[m.treeSel].Expanded {
+		t.Fatal("expected Tab to expand beta")
+	}
+	m = press(t, m, "ctrl+f") // enter sub.go
+	if got := m.tree.Visible()[m.treeSel].Name; got != "sub.go" {
+		t.Fatalf("after ctrl+f on expanded dir: selected %q, want sub.go", got)
+	}
+	// Tab on a child file collapses its parent folder and moves selection to parent.
+	m = press(t, m, "tab")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "beta" || m.tree.Visible()[m.treeSel].Expanded {
+		t.Fatalf("after Tab on child file: sel=%q expanded=%v", got, m.tree.Visible()[m.treeSel].Expanded)
+	}
+	// Ctrl+F expands again, Ctrl+B collapses it.
+	m = press(t, m, "ctrl+f")
+	if !m.tree.Visible()[m.treeSel].Expanded {
+		t.Fatal("expected ctrl+f to expand beta")
+	}
+	m = press(t, m, "ctrl+b")
+	if m.tree.Visible()[m.treeSel].Expanded {
+		t.Fatal("expected ctrl+b to collapse beta")
+	}
+
+	// G jumps to last entry (root.txt), l opens it in the editor!
+	m = press(t, m, "G")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "root.txt" {
+		t.Fatalf("after G: selected %q, want root.txt", got)
+	}
+	m = press(t, m, "l")
+	if m.focus != focusEditor || m.buf == nil || m.buf.Path != filepath.Join(dir, "root.txt") {
+		t.Fatalf("after l on file: focus=%v buf=%v", m.focus, m.buf)
+	}
+
+	// Return to tree, g jumps back to first entry ("alpha").
+	m.focus = focusTree
+	m = press(t, m, "g")
+	if got := m.tree.Visible()[m.treeSel].Name; got != "alpha" {
+		t.Fatalf("after g: selected %q, want alpha", got)
+	}
+}
+
+func TestMeowDeleteSingleCharWithoutSelection(t *testing.T) {
+	src := "abc\ndef\n"
+	m, dir := newTestModel(t, map[string]string{"a.txt": src})
+	m = openFile(t, m, dir, "a.txt")
+	m.toggleMeowMode()
+
+	// Without selection, d deletes the character under the cursor and yanks it.
+	m = press(t, m, "d")
+	if got := m.buf.Text(); got != "bc\ndef\n" {
+		t.Fatalf("after first d without selection: text=%q, want %q", got, "bc\ndef\n")
+	}
+	if m.cur != (buffer.Pos{Line: 0, Col: 0}) {
+		t.Fatalf("after first d: cur=%+v, want {0 0}", m.cur)
+	}
+	if m.localClip != "a" {
+		t.Fatalf("after first d: localClip=%q, want %q", m.localClip, "a")
+	}
+
+	// Pressing d again deletes the next char; each d is its own undo step.
+	m = press(t, m, "d")
+	if got := m.buf.Text(); got != "c\ndef\n" {
+		t.Fatalf("after second d: text=%q, want %q", got, "c\ndef\n")
+	}
+	m = press(t, m, "u")
+	if got := m.buf.Text(); got != "bc\ndef\n" {
+		t.Fatalf("after u: text=%q, want %q", got, "bc\ndef\n")
+	}
+
+	// d at EOL deletes the newline (joining lines).
+	m = press(t, m, "$", "d")
+	if got := m.buf.Text(); got != "bcdef\n" {
+		t.Fatalf("after $ d at EOL: text=%q, want %q", got, "bcdef\n")
+	}
+
+	// d at EOF is a clean no-op.
+	m = press(t, m, "G", "d")
+	if got := m.buf.Text(); got != "bcdef\n" {
+		t.Fatalf("after G d at EOF: text=%q, want %q", got, "bcdef\n")
+	}
+
+	// Multi-cursor d without selection deletes char under every cursor and yanks all of them.
+	m2, dir2 := newTestModel(t, map[string]string{"b.txt": "1foo\n2bar\n3baz\n"})
+	m2 = openFile(t, m2, dir2, "b.txt")
+	m2.toggleMeowMode()
+	m2 = press(t, m2, "ctrl+alt+down", "ctrl+alt+down", "d")
+	if got := m2.buf.Text(); got != "foo\nbar\nbaz\n" {
+		t.Fatalf("after multicursor d without selection: text=%q, want %q", got, "foo\nbar\nbaz\n")
+	}
+	if m2.localClip != "1\n2\n3" {
+		t.Fatalf("after multicursor d without selection: localClip=%q, want %q", m2.localClip, "1\n2\n3")
+	}
+}

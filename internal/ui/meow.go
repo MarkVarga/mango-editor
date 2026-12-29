@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -734,7 +737,26 @@ func (m *Model) meowDelete(yank bool) (bool, tea.Cmd) {
 	var cmd tea.Cmd
 	if m.hasMultiCursor() {
 		if yank {
-			cmd = m.copyMultiSelection()
+			cs := m.allCursors()
+			slices.SortStableFunc(cs, func(a, b cursorState) int {
+				as, _, _ := a.bounds()
+				bs, _, _ := b.bounds()
+				if as.Line != bs.Line {
+					return cmp.Compare(as.Line, bs.Line)
+				}
+				return cmp.Compare(as.Col, bs.Col)
+			})
+			var parts []string
+			for _, c := range cs {
+				if s, e, ok := c.bounds(); ok {
+					parts = append(parts, m.buf.TextRange(s, e))
+				} else if next := bufNextPos(m.buf, c.cur); next != c.cur {
+					parts = append(parts, m.buf.TextRange(c.cur, next))
+				}
+			}
+			if len(parts) > 0 {
+				cmd = m.copyText(strings.Join(parts, "\n"))
+			}
 		}
 		edited := m.editAllCursors(func(b *buffer.Buffer, c cursorState) (buffer.Pos, cursorState, bool) {
 			s, e, hasSel := c.bounds()
@@ -759,16 +781,15 @@ func (m *Model) meowDelete(yank bool) (bool, tea.Cmd) {
 		m.buf.Atomic(func() { edited = m.deleteSelection() })
 		return edited, cmd
 	}
-	next := bufNextPos(m.buf, m.cur)
-	if next != m.cur {
+	start := m.cur
+	next := bufNextPos(m.buf, start)
+	if next != start {
 		if yank {
-			m.anchor = m.cur
-			m.cur = next
-			m.selecting = true
-			cmd = m.copySelection()
-			m.clearSelection()
+			cmd = m.copyText(m.buf.TextRange(start, next))
 		}
-		m.cur = m.buf.DeleteRange(m.cur, next)
+		m.buf.Atomic(func() {
+			m.cur = m.buf.DeleteRange(start, next)
+		})
 		return true, cmd
 	}
 	return false, nil

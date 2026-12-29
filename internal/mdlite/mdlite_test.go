@@ -243,3 +243,194 @@ func TestRenderPythonProseKeepsCharacters(t *testing.T) {
 	eq(t, plain(Render(md("[a](https://x/f(y))"), 80, "")), []string{"a"})
 	eq(t, plain(Render(md("see [a](https://x/y) now"), 80, "")), []string{"see a now"})
 }
+
+func TestRenderTableBasicAndAlignments(t *testing.T) {
+	src := strings.Join([]string{
+		"| Name | Role | Score |",
+		"| :--- | :---: | ---: |",
+		"| Alice | Admin | 100 |",
+		"| Bob | Editor | 9 |",
+	}, "\n")
+	raw := Render(md(src), 80, "")
+	got := plain(raw)
+	want := []string{
+		"┌───────┬────────┬───────┐",
+		"│ Name  │  Role  │ Score │",
+		"├───────┼────────┼───────┤",
+		"│ Alice │ Admin  │   100 │",
+		"│ Bob   │ Editor │     9 │",
+		"└───────┴────────┴───────┘",
+	}
+	eq(t, got, want)
+	// Header row should be styled (bold).
+	if !strings.Contains(raw[1], "\x1b") {
+		t.Fatalf("expected styled header row, got %q", raw[1])
+	}
+}
+
+func TestRenderTableWrappingAndWaterFill(t *testing.T) {
+	src := strings.Join([]string{
+		"| Metric | Measurement |",
+		"| :--- | :--- |",
+		"| **Binary size** | **14 MB** stripped (`-ldflags=\"-s -w\"`), zero deps |",
+		"| **Startup** | ~10-25 ms desktop |",
+	}, "\n")
+	got := plain(Render(md(src), 44, ""))
+	for _, l := range got {
+		if w := ansi.StringWidth(l); w > 44 {
+			t.Fatalf("table line exceeds width 44 (%d): %q", w, l)
+		}
+	}
+	joined := strings.Join(got, "\n")
+	// Short column "Binary size" should stay unwrapped on a single line.
+	if !strings.Contains(joined, "│ Binary size │") {
+		t.Fatalf("expected narrow column to keep natural width without wrapping:\n%s", joined)
+	}
+	// Multi-line body rows should be separated by a horizontal divider.
+	if strings.Count(joined, "├") < 2 {
+		t.Fatalf("expected row separator between wrapped body rows:\n%s", joined)
+	}
+}
+
+func TestRenderTableEscapesCodeSpansBRAndEdgeCases(t *testing.T) {
+	// Outer pipes omitted, escaped pipe, pipe inside code span, <br> break, short & extra cells.
+	src := strings.Join([]string{
+		"Col A | Col B",
+		"---|---",
+		"a \\| b | `x | y`",
+		"line1<br>line2 | only1 | ignored_extra",
+		"short_row",
+	}, "\n")
+	got := plain(Render(md(src), 80, ""))
+	joined := strings.Join(got, "\n")
+	if !strings.Contains(joined, "a | b") || !strings.Contains(joined, "x | y") {
+		t.Fatalf("expected escaped pipe and code-span pipe preserved:\n%s", joined)
+	}
+	if !strings.Contains(joined, "line1") || !strings.Contains(joined, "line2") {
+		t.Fatalf("expected <br> split across cell lines:\n%s", joined)
+	}
+	if strings.Contains(joined, "ignored_extra") {
+		t.Fatalf("extra cell beyond header column count should be dropped:\n%s", joined)
+	}
+	// Non-table line "short_row" has no pipe, so it ends the table and becomes a paragraph below.
+	if !strings.HasSuffix(joined, "\nshort_row") {
+		t.Fatalf("expected non-pipe line to end table cleanly:\n%s", joined)
+	}
+
+	// Header-only table (no body rows) should not render an empty separator divider.
+	hdrOnly := plain(Render(md("| Solo |\n| --- |"), 40, ""))
+	eq(t, hdrOnly, []string{
+		"┌──────┐",
+		"│ Solo │",
+		"└──────┘",
+	})
+}
+
+func TestRenderTableNarrowAndWideRunesWidthInvariant(t *testing.T) {
+	src := "| 名前 | 説明 | 値 |\n|---|---|---|\n| 日本語 | とても長いテキスト | 123 |"
+	for _, width := range []int{60, 24, 16, 10, 6} {
+		lines := Render(md(src), width, "")
+		if len(lines) == 0 {
+			t.Fatalf("width %d: empty output", width)
+		}
+		for _, l := range lines {
+			if w := ansi.StringWidth(l); w > width {
+				t.Fatalf("width %d: line exceeds maxWidth (%d): %q", width, w, ansi.Strip(l))
+			}
+		}
+	}
+}
+
+func TestRenderMathInlineAndBlock(t *testing.T) {
+	// Exact review-log blockquote with inline LaTeX math and bullet items.
+	reviewSrc := strings.Join([]string{
+		"- **Sharpened Round 2 Answer:**",
+		`  > Let $N$ be text length and $\text{step} = \text{max\_chars} - \text{overlap}$. There are roughly $N / \text{step}$ chunks, and because Python strings are immutable, each slice copies up to ` + "`max_chars`" + ` characters. So both time and space complexity are $O\!\left(\frac{N \cdot \text{max\_chars}}{\text{max\_chars} - \text{overlap}}\right)$.`,
+		"  > - In normal RAG usage (10–20% overlap), that factor is a small constant → **$O(N)$** time and space.",
+		`  > - In the worst case (` + "`overlap = max_chars - 1`" + `, so ` + "`step = 1`" + `), it degrades to **$O(N \cdot \text{max\_chars})$** and bloats the vector index.`,
+	}, "\n")
+	got := strings.Join(plain(RenderDocument(reviewSrc, 200)), "\n")
+	for _, want := range []string{
+		"Let N be text length and step = max_chars - overlap.",
+		"roughly N / step chunks",
+		"O((N · max_chars) / (max_chars - overlap)).",
+		"  - In normal RAG usage (10–20% overlap), that factor is a small constant → O(N) time and space.",
+		"  - In the worst case (overlap = max_chars - 1, so step = 1), it degrades to O(N · max_chars)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("rendered review math missing %q:\n%s", want, got)
+		}
+	}
+	for _, bad := range []string{`\text`, `\frac`, `\cdot`, `\left`, `\right`, `$N$`, `$O(N)$`} {
+		if strings.Contains(got, bad) {
+			t.Fatalf("raw LaTeX %q leaked into rendered output:\n%s", bad, got)
+		}
+	}
+
+	// Greek letters, superscripts, subscripts, roots, blackboard bold, sums, \(...\), and display blocks.
+	cases := []struct {
+		in, want string
+	}{
+		{`$E = mc^2$`, "E = mc²"},
+		{`$x_i + y_{n+1} \le \infty$`, "xᵢ + yₙ₊₁ ≤ ∞"},
+		{`$\alpha + \beta \to \gamma$`, "α + β → γ"},
+		{`$\sqrt{a^2 + b^2} \in \mathbb{R}$`, "√(a² + b²) ∈ ℝ"},
+		{`$\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$`, "∑ᵢ₌₁ⁿ i = (n(n + 1)) / 2"},
+		{`\(\frac{1}{2} \neq \frac{2}{3}\)`, "1/2 ≠ 2/3"},
+		{`\[a^2 + b^2 = c^2\]`, "  a² + b² = c²"},
+	}
+	for _, tc := range cases {
+		res := strings.Join(plain(Render(md(tc.in), 80, "")), "\n")
+		if res != tc.want {
+			t.Errorf("Render(%q) = %q, want %q", tc.in, res, tc.want)
+		}
+	}
+
+	// Multi-line $$...$$ display math block with \\ line break.
+	blockSrc := "Formula:\n\n$$\n\\begin{aligned}\n\\Delta x &= x_2 - x_1 \\\\\ny &= \\frac{1}{1 + e^{-x}}\n\\end{aligned}\n$$\n\nDone."
+	rawBlock := RenderDocument(blockSrc, 80)
+	plainBlock := plain(rawBlock)
+	eq(t, plainBlock, []string{
+		"Formula:",
+		"",
+		"  Δ x = x₂ - x₁",
+		"  y = 1 / (1 + e^(-x))",
+		"",
+		"Done.",
+	})
+	if !strings.Contains(rawBlock[2], "\x1b") {
+		t.Fatalf("expected display math block to be styled, got %q", rawBlock[2])
+	}
+}
+
+func TestRenderMathPreservesCurrencyShellAndCodeSpans(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{`Costs $5 and $10 today.`, "Costs $5 and $10 today."},
+		{`Range is $5-$10 per seat.`, "Range is $5-$10 per seat."},
+		{`Export $PATH:$HOME in shell.`, "Export $PATH:$HOME in shell."},
+		{"Literal `$N$` stays raw.", "Literal $N$ stays raw."},
+		{`Escaped \$N\$ stays raw.`, "Escaped $N$ stays raw."},
+		{`Unclosed $$ stays text`, "Unclosed $$ stays text"},
+	}
+	for _, tc := range cases {
+		res := strings.Join(plain(Render(md(tc.in), 80, "")), "\n")
+		if res != tc.want {
+			t.Errorf("Render(%q) = %q, want %q", tc.in, res, tc.want)
+		}
+	}
+
+	// Math inside GFM table cells and narrow-width invariant.
+	tbl := "| Metric | Complexity |\n| --- | --- |\n| Chunking | $O(N \\cdot K)$ |\n"
+	lines := RenderDocument(tbl, 40)
+	joined := strings.Join(plain(lines), "\n")
+	if !strings.Contains(joined, "O(N · K)") {
+		t.Fatalf("expected math rendered inside table cell:\n%s", joined)
+	}
+	for _, l := range lines {
+		if w := ansi.StringWidth(l); w > 40 {
+			t.Fatalf("line exceeds width 40 (%d): %q", w, ansi.Strip(l))
+		}
+	}
+}

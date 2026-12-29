@@ -49,14 +49,31 @@ const (
 	kRule
 	kQuote
 	kCode
+	kTable
+	kMath
 )
+
+type tableAlign int
+
+const (
+	alignLeft tableAlign = iota
+	alignCenter
+	alignRight
+)
+
+type tableBlock struct {
+	header []string
+	aligns []tableAlign
+	rows   [][]string
+}
 
 type block struct {
 	kind        kind
 	lines       []string
-	ext         string // code: extension used for coloring
-	indent      int    // list: leading spaces
-	marker      string // list: "-", "1."
+	ext         string      // code: extension used for coloring
+	indent      int         // list: leading spaces
+	marker      string      // list: "-", "1."
+	table       *tableBlock // table: parsed GFM pipe table
 	blankBefore bool
 }
 
@@ -66,14 +83,17 @@ type outLine struct {
 }
 
 var (
-	reHeading = regexp.MustCompile(`^#{1,6}\s+(.*?)(?:\s+#+)?\s*$`)
-	reList    = regexp.MustCompile(`^(\s*)([-*+]|\d+[.)])\s+(\S.*)$`)
-	reLink    = regexp.MustCompile(`!?\[([^\]]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)`)
-	reBold1   = regexp.MustCompile(`\*\*(.+?)\*\*`)
-	reBold2   = regexp.MustCompile(`__(.+?)__`)
-	reItalic  = regexp.MustCompile(`\*([^\s*](?:[^*]*[^\s*])?)\*`)
-	rePlace   = regexp.MustCompile(`\x{E000}(\d+)\x{E001}`)
-	headStyle = lipgloss.NewStyle().Bold(true)
+	reHeading        = regexp.MustCompile(`^#{1,6}\s+(.*?)(?:\s+#+)?\s*$`)
+	reList           = regexp.MustCompile(`^(\s*)([-*+]|\d+[.)])\s+(\S.*)$`)
+	reLink           = regexp.MustCompile(`!?\[([^\]]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)`)
+	reBold1          = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	reBold2          = regexp.MustCompile(`__(.+?)__`)
+	reItalic         = regexp.MustCompile(`\*([^\s*](?:[^*]*[^\s*])?)\*`)
+	rePlace          = regexp.MustCompile(`\x{E000}(\d+)\x{E001}`)
+	reTableDelim     = regexp.MustCompile(`^:?-+:?$`)
+	reTableBR        = regexp.MustCompile(`(?i)<br\s*/?>`)
+	headStyle        = lipgloss.NewStyle().Bold(true)
+	tableBorderStyle = lipgloss.NewStyle().Faint(true)
 )
 
 // Render turns hover parts into styled lines, each at most maxWidth cells.
@@ -249,6 +269,67 @@ func classify(text, fileLang string) []block {
 			blocks = append(blocks, b)
 			continue
 		}
+		if strings.HasPrefix(trimmed, "$$") {
+			if len(trimmed) >= 4 && strings.HasSuffix(trimmed, "$$") {
+				blocks = append(blocks, block{kind: kMath, lines: []string{strings.TrimSpace(trimmed[2 : len(trimmed)-2])}, blankBefore: hadBlank})
+				i++
+				continue
+			}
+			// Multi-line $$ ... $$ block: only consume as math block if a closing $$ exists.
+			endIdx := -1
+			for j := i + 1; j < len(lines); j++ {
+				if strings.HasSuffix(strings.TrimSpace(lines[j]), "$$") {
+					endIdx = j
+					break
+				}
+			}
+			if endIdx >= 0 {
+				var ml []string
+				if first := strings.TrimSpace(trimmed[2:]); first != "" {
+					ml = append(ml, first)
+				}
+				for j := i + 1; j < endIdx; j++ {
+					ml = append(ml, lines[j])
+				}
+				endTrim := strings.TrimSpace(lines[endIdx])
+				if lastPart := strings.TrimSpace(strings.TrimSuffix(endTrim, "$$")); lastPart != "" {
+					ml = append(ml, lastPart)
+				}
+				blocks = append(blocks, block{kind: kMath, lines: ml, blankBefore: hadBlank})
+				i = endIdx + 1
+				continue
+			}
+		}
+		if strings.HasPrefix(trimmed, `\[`) {
+			if len(trimmed) >= 4 && strings.HasSuffix(trimmed, `\]`) {
+				blocks = append(blocks, block{kind: kMath, lines: []string{strings.TrimSpace(trimmed[2 : len(trimmed)-2])}, blankBefore: hadBlank})
+				i++
+				continue
+			}
+			endIdx := -1
+			for j := i + 1; j < len(lines); j++ {
+				if strings.HasSuffix(strings.TrimSpace(lines[j]), `\]`) {
+					endIdx = j
+					break
+				}
+			}
+			if endIdx >= 0 {
+				var ml []string
+				if first := strings.TrimSpace(trimmed[2:]); first != "" {
+					ml = append(ml, first)
+				}
+				for j := i + 1; j < endIdx; j++ {
+					ml = append(ml, lines[j])
+				}
+				endTrim := strings.TrimSpace(lines[endIdx])
+				if lastPart := strings.TrimSpace(strings.TrimSuffix(endTrim, `\]`)); lastPart != "" {
+					ml = append(ml, lastPart)
+				}
+				blocks = append(blocks, block{kind: kMath, lines: ml, blankBefore: hadBlank})
+				i = endIdx + 1
+				continue
+			}
+		}
 		if hadBlank && indentWidth(line) >= 4 && (lb == nil || lb.kind != kList) {
 			b := block{kind: kCode, ext: fileLang, blankBefore: true}
 			for i < len(lines) {
@@ -296,6 +377,37 @@ func classify(text, fileLang string) []block {
 			blocks = append(blocks, block{kind: kList, lines: []string{m[3]}, indent: len(m[1]), marker: m[2], blankBefore: hadBlank})
 			continue
 		}
+		if i < len(lines) {
+			if hdr, ok := splitTableRow(line); ok {
+				if aligns, ok := parseTableSeparator(lines[i]); ok && len(hdr) == len(aligns) {
+					tb := &tableBlock{header: hdr, aligns: aligns}
+					i++ // consume separator row
+					for i < len(lines) {
+						rt := strings.TrimSpace(lines[i])
+						if rt == "" || strings.HasPrefix(rt, "```") || strings.HasPrefix(rt, "~~~") ||
+							reHeading.MatchString(rt) || isRule(rt) || strings.HasPrefix(rt, ">") ||
+							reList.MatchString(lines[i]) {
+							break
+						}
+						row, ok := splitTableRow(lines[i])
+						if !ok {
+							break
+						}
+						if len(row) < len(hdr) {
+							padded := make([]string, len(hdr))
+							copy(padded, row)
+							row = padded
+						} else if len(row) > len(hdr) {
+							row = row[:len(hdr)]
+						}
+						tb.rows = append(tb.rows, row)
+						i++
+					}
+					blocks = append(blocks, block{kind: kTable, table: tb, blankBefore: hadBlank})
+					continue
+				}
+			}
+		}
 		if lb != nil && !hadBlank && (lb.kind == kPara || lb.kind == kList || lb.kind == kQuote) {
 			lb.lines = append(lb.lines, trimmed)
 			continue
@@ -312,6 +424,10 @@ func layout(b block, w int) []outLine {
 		return []outLine{{rule: true}}
 	case kCode:
 		return codeLines(b.lines, b.ext, w)
+	case kTable:
+		return layoutTable(b.table, w)
+	case kMath:
+		return layoutMath(b.lines, w)
 	case kHead:
 		return wrapLines(inline(b.lines[0]), w, "", "", &headStyle)
 	case kQuote:
@@ -331,6 +447,19 @@ func layout(b block, w int) []outLine {
 			if strings.TrimSpace(l) == "" {
 				flush()
 				out = append(out, outLine{})
+				continue
+			}
+			if m := reList.FindStringSubmatch(l); m != nil {
+				flush()
+				first := prefix + strings.Repeat(" ", len(m[1])) + m[2] + " "
+				if ansi.StringWidth(first) > w-1 {
+					first = prefix + m[2] + " "
+				}
+				rest := strings.Repeat(" ", ansi.StringWidth(first))
+				if ansi.StringWidth(first) > w-1 {
+					first, rest = prefix, prefix
+				}
+				out = append(out, wrapLines(inline(m[3]), w, first, rest, nil)...)
 				continue
 			}
 			para = append(para, l)
@@ -497,9 +626,25 @@ func inline(s string) string {
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
+		case c == '\\' && i+1 < len(s) && (s[i+1] == '(' || s[i+1] == '['):
+			if content, end, ok := findDelimMathEnd(s, i); ok {
+				sb.WriteString(hold(renderMath(content)))
+				i = end
+				continue
+			}
+			sb.WriteString(hold(s[i+1 : i+2]))
+			i += 2
 		case c == '\\' && i+1 < len(s) && isPunct(s[i+1]):
 			sb.WriteString(hold(s[i+1 : i+2]))
 			i += 2
+		case c == '$':
+			if content, end, ok := findInlineMathEnd(s, i); ok {
+				sb.WriteString(hold(renderMath(content)))
+				i = end
+				continue
+			}
+			sb.WriteByte(c)
+			i++
 		case c == '`':
 			n := 1
 			for i+n < len(s) && s[i+n] == '`' {

@@ -54,3 +54,67 @@ func TestMarkdownPreviewToggleRenderScrollAndExit(t *testing.T) {
 		t.Fatal("preview navigation should not dirty buffer")
 	}
 }
+
+func TestMarkdownPreviewRendersTables(t *testing.T) {
+	src := strings.Join([]string{
+		"# Table Demo",
+		"",
+		"| Key | Action | Count |",
+		"| :--- | :--- | ---: |",
+		"| `j` / `k` | Move down / up | 2 |",
+		"| `h` / `l` | Collapse / Expand folder | 2 |",
+		"",
+	}, "\n")
+	m, dir := newTestModel(t, map[string]string{"TABLE.md": src})
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	m = openFile(t, m, dir, "TABLE.md")
+	m = press(t, m, "ctrl+k", "v", "m")
+	if !m.tab.mdPreview {
+		t.Fatal("expected mdPreview active")
+	}
+	v := viewText(m)
+	for _, want := range []string{"┌", "┼", "┘", "Key", "Action", "Count", "Move down / up", "Collapse / Expand folder"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("markdown preview table missing %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "| :--- |") {
+		t.Fatalf("raw markdown table separator leaked into preview:\n%s", v)
+	}
+}
+
+func TestMarkdownPreviewRendersMath(t *testing.T) {
+	src := strings.Join([]string{
+		"# Complexity",
+		"",
+		`> Both time and space are $O\!\left(\frac{N \cdot \text{max\_chars}}{\text{max\_chars} - \text{overlap}}\right)$.`,
+		"> - Normal case → **$O(N)$**",
+		"",
+		"$$",
+		`f(x) = \sqrt{x^2 + 1}`,
+		"$$",
+		"",
+	}, "\n")
+	m, dir := newTestModel(t, map[string]string{"MATH.md": src})
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	m = openFile(t, m, dir, "MATH.md")
+	m = press(t, m, "ctrl+k", "v", "m")
+	if !m.tab.mdPreview {
+		t.Fatal("expected mdPreview active")
+	}
+	v := viewText(m)
+	for _, want := range []string{
+		"O((N · max_chars) / (max_chars - overlap)).",
+		"- Normal case → O(N)",
+		"f(x) = √(x² + 1)",
+	} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("markdown preview math missing %q:\n%s", want, v)
+		}
+	}
+	for _, bad := range []string{`\frac`, `\text`, `\left`, `\cdot`, `$O(N)$`} {
+		if strings.Contains(v, bad) {
+			t.Fatalf("raw LaTeX %q leaked into preview:\n%s", bad, v)
+		}
+	}
+}
