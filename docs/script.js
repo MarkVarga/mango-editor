@@ -163,6 +163,21 @@
       ]
     },
     {
+      group: "Mentor Mode (Ctrl+K m) & AI Chat",
+      items: [
+        ["Alt+M / Ctrl+K m m", "Toggle Mentor Mark popup / Marks list"],
+        ["Alt+C / Ctrl+K m a", "Ask Mentor chat (auto-attaches file & LSP context)"],
+        ["Alt+G / Ctrl+K A", "Ephemeral AI Chat popup (Esc pin while streaming, t → Agents)"],
+        ["Alt+Shift+G / Ctrl+K S", "Agent Sessions & AI Chat picker (live Tab 3 PTY in Editor)"],
+        ["Alt+J / Alt+K", "Scroll pinned Mentor / AI Chat popup without leaving editor"],
+        ["Ctrl+K m n / p", "Next / Previous Mentor mark"],
+        ["Ctrl+K m d / l", "Toggle mark done / Open Marks list"],
+        ["Ctrl+K m c / x / R", "Clear done chats / Clear all chats / Reset done marks"],
+        ["Ctrl+K m b / s", "Select AI backend / Switch Mentor guide"],
+        ["v / y / Y / z (in popup)", "Browse & select output / Copy reply / Copy code block / Expand"]
+      ]
+    },
+    {
       group: "Agents Tab (Alt+3)",
       items: [
         ["Ctrl+K Tab", "Sessions switcher popup (1–9)"],

@@ -2,8 +2,8 @@
   <img src="docs/assets/logo.png" alt="Mango Editor Logo" width="180" />
   <h1>Mango Editor (<code>mg</code>)</h1>
   <p>
-    <strong>A fast, zero-cgo terminal code editor in Go</strong><br/>
-    Multi-server LSP · Declarative <code>Ctrl+K</code> Which-Key · Crash-safe atomic saves · Custom Dark &amp; Light themes
+    <strong>A fast, keyboard-first terminal IDE in pure Go (<code>CGO_ENABLED=0</code>)</strong><br/>
+    Mentor Mode &amp; AI Chat · Embedded PTY Agents · Multi-server LSP · Magit-style Git · Opt-in Meow Mode · 12 Curated Themes
   </p>
 
   <p>
@@ -25,17 +25,33 @@
   <img src="docs/assets/demo.gif" alt="Mango Editor Interactive Demo — Multi-Server LSP &amp; Linter Picker, WYSIWYG Which-Key, Markdown Preview, Magit-Inspired Git Workspace, Embedded PTY Agents, and Live Dark/Light Themes" width="900" />
 </div>
 
-### What's New in `v0.13.0`
+### What's New in `v0.14.0`
 
+<div align="center">
+  <img src="docs/assets/v0.14.0-features.gif" alt="Mango Editor v0.14.0 Feature Demo — Mentor Mode Marks &amp; Anchored Wires, Ephemeral AI Chat &amp; Live Agent Popups, Undoable Auto-Reload with Changed-Line Highlight, Markdown Preview LaTeX Math &amp; Unicode Tables, and 12 Curated Themes" width="920" />
+</div>
+
+<details>
+<summary><strong>Preview the 10 New Curated Dark &amp; Light Themes (v0.14.0)</strong></summary>
+<br/>
+<div align="center">
+  <img src="docs/assets/v0.14.0-themes.png" alt="Mango Editor v0.14.0 — 10 New Curated Dark and Light Themes" width="920" />
+</div>
+</details>
+
+<details>
+<summary><strong>Earlier Release Demos (v0.13.0)</strong></summary>
+<br/>
 <div align="center">
   <img src="docs/assets/v0.13.0-features.gif" alt="Mango Editor v0.13.0 Feature Demo — Typographic Welcome Screen, Multicursor &amp; Inlay Hints, Opt-in Meow Mode with 1-9 Step Hints, Fuzzy Command Palette, Go to Symbol, Regex/Glob/Project Replace, Soft Word Wrap, Inline Git Blame, Clickable LSP Pill &amp; Git Stash" width="900" />
 </div>
+</details>
 
 ---
 
 ## Why Mango?
 
-**Mango (`mg`)** brings modern IDE ergonomics — multi-server LSP intelligence, fuzzy search with live previews, and a discoverable `Ctrl+K` Which-Key command menu — into a single, dependency-free Go binary that launches instantaneously on Linux, macOS, Windows, and even Android/Termux.
+**Mango (`mg`)** brings modern IDE ergonomics — multi-server LSP intelligence, a Magit-inspired Git workspace, embedded PTY coding agents, guided **Mentor Mode**, pinnable **AI Chat**, and a discoverable `Ctrl+K` Which-Key menu — into a single, dependency-free Go binary (`CGO_ENABLED=0`) that launches in milliseconds on Linux, macOS, Windows, and Android/Termux. Use familiar shortcuts out of the box or flip on **Meow modal editing** (`Ctrl+K v k`) with Vim-style bar/block cursors.
 
 ### Footprint & Performance
 

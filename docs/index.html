@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#19161d" id="theme-color-meta" />
-  <title>Mango Editor (mg) — Fast, Zero-Modal Terminal IDE in Pure Go</title>
-  <meta name="description" content="A fast, zero-modal terminal IDE for code, Git, and AI coding agents — written in pure Go (CGO_ENABLED=0) with multi-server LSP, Magit-style Git, embedded PTY/VT terminals, and ARKAW Mode." />
+  <title>Mango Editor (mg) — Fast, Keyboard-First Terminal IDE in Pure Go</title>
+  <meta name="description" content="A fast, pure-Go (CGO_ENABLED=0) terminal IDE for code, Git, AI coding agents, and hands-on Mentor Mode — with familiar shortcuts + opt-in Meow modal editing, multi-server LSP, Magit-style Git, embedded PTY terminals, undoable auto-reload, and 12 curated themes." />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -65,14 +65,16 @@
         </div>
 
         <h1 class="hero-title">
-          Code, Git, and AI Agents.<br />
-          <span class="accent-text">One fast, zero-modal terminal IDE.</span>
+          Code, Git, AI &amp; Mentor Mode.<br />
+          <span class="accent-text">One fast terminal IDE in pure Go.</span>
         </h1>
 
         <p class="hero-sub">
-          Familiar shortcuts (<code>Ctrl+S/Z/Y/C/X/V</code>), a live <code>Ctrl+K</code> Which-Key menu,
-          multi-server LSP, Magit-inspired Git, and pure-Go embedded PTY terminals with
-          <strong>ARKAW keep-awake</strong> — in a single ~14 MB static binary that starts in milliseconds.
+          Familiar shortcuts (<code>Ctrl+S/Z/Y/C/X/V</code>) with opt-in <strong>Meow modal editing</strong>,
+          a live <code>Ctrl+K</code> Which-Key menu, multi-server LSP, Magit-inspired Git,
+          <strong>Mentor Mode</strong> &amp; pinnable <strong>AI Chat</strong>, embedded PTY terminals with
+          <strong>ARKAW keep-awake</strong>, undoable auto-reload, and <strong>12 curated Dark &amp; Light themes</strong> —
+          in a single ~14 MB static binary that starts in milliseconds.
         </p>
 
         <!-- Install Command Bar -->
@@ -83,7 +85,7 @@
 
         <div class="hero-cta">
           <a href="https://github.com/MarkVarga/mango-editor/releases/latest" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
-            Download v0.14.0 Binaries
+            Download Latest Binaries
           </a>
           <a href="#workspaces" class="btn btn-secondary">Explore 3-Tab Workspace</a>
           <a href="https://github.com/MarkVarga/mango-editor" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">
@@ -100,23 +102,26 @@
               <span class="dot dot-g"></span>
             </div>
             <div class="media-switcher" role="tablist" aria-label="Preview mode">
-              <button type="button" class="media-tab is-active" data-src="assets/v0.13.0-features.gif" data-alt="Mango Editor v0.13.0 feature demo showing Typographic Welcome Screen, Multicursor &amp; Inlay Hints, Opt-in Meow Mode with 1-9 Step Hints, Fuzzy Command Palette, Go to Symbol, Regex/Glob/Project Replace, Soft Word Wrap, Inline Git Blame, Clickable LSP Pill &amp; Git Stash">
-                ✨ What's New (v0.13.0)
+              <button type="button" class="media-tab is-active" data-src="assets/v0.14.0-features.gif" data-alt="Mango Editor latest feature demo showing Mentor Mode marks with anchored connector wires, ephemeral AI Chat with background streaming and output browse/select, undoable auto-reload with changed-line highlight and file tree auto-refresh, Markdown Preview LaTeX math and Unicode tables, and 12 handcrafted themes">
+                ✨ What's New (Latest)
+              </button>
+              <button type="button" class="media-tab" data-src="assets/v0.14.0-themes.png" data-alt="Mango Editor 10 new curated Dark and Light themes gallery: Quietude, Clarity, Ink, Canopy, and Optic">
+                🎨 10 New Themes
+              </button>
+              <button type="button" class="media-tab" data-src="assets/v0.14.0-mentor.png" data-alt="Mango Editor Mentor Mode anchored mark popup with progressive hints and isolated per-mark chat">
+                ◆ Mentor Mode
               </button>
               <button type="button" class="media-tab" data-src="assets/demo.gif" data-alt="Mango Editor interactive demo showing Multi-Server LSP &amp; Linter Picker, WYSIWYG Which-Key, Markdown Preview, Magit-Inspired Git Workspace, Embedded PTY Agents, and Live Dark/Light Themes">
                 ▶ Full Overview
               </button>
-              <button type="button" class="media-tab" data-src="assets/preview-themes.png" data-alt="Mango Editor side-by-side Midnight Dusk Dark and Sunlit Parchment Light themes">
-                Dark &amp; Light Themes
-              </button>
             </div>
-            <span class="media-hint">Alt+1/2/3 · Ctrl+K</span>
+            <span class="media-hint">Alt+1/2/3 · Alt+M/G · Ctrl+K</span>
           </div>
           <div class="media-body">
             <img
               id="heroPreview"
-              src="assets/v0.13.0-features.gif"
-              alt="Mango Editor v0.13.0 feature demo showing Typographic Welcome Screen, Multicursor &amp; Inlay Hints, Opt-in Meow Mode with 1-9 Step Hints, Fuzzy Command Palette, Go to Symbol, Regex/Glob/Project Replace, Soft Word Wrap, Inline Git Blame, Clickable LSP Pill &amp; Git Stash"
+              src="assets/v0.14.0-features.gif"
+              alt="Mango Editor v0.14.0 feature demo showing Mentor Mode marks with anchored connector wires, ephemeral AI Chat with background streaming and output browse/select, undoable auto-reload with changed-line highlight and file tree auto-refresh, Markdown Preview LaTeX math and Unicode tables, and 12 handcrafted themes"
             />
           </div>
         </div>
@@ -176,38 +181,41 @@
           <div class="ws-panel is-active" data-ws-panel="editor" role="tabpanel">
             <div class="feature-grid">
               <article class="feature-card">
-                <div class="feature-tag tag-accent">Ctrl+K l S · Alt+Shift+→</div>
-                <h3>Syntax-Tree Smart Select</h3>
+                <div class="feature-tag tag-accent">Ctrl+K m · Alt+M</div>
+                <h3>Mentor Mode (Guided Coding)</h3>
                 <p>
-                  Enter transient <code>SELECT</code> mode to expand (<code>→</code>/<code>+</code>) and shrink (<code>←</code>/<code>-</code>)
-                  selections along the AST via LSP <code>textDocument/selectionRange</code>, with an instant pure-Go structural fallback.
-                  Press <code>Ctrl+C</code> to copy and exit in one keystroke.
+                  Learn or write code by hand with ordered <strong>Marks</strong> placed by the portable <code>mango-mentor</code> skill
+                  (<code>mg --install-mentor-skill</code>). Gutter glyphs (<code>◆</code>/<code>✓</code>), anchored connector wires,
+                  progressive hints (<code>h</code>), isolated per-mark chat (<code>i</code>), one-key code review (<code>r</code>),
+                  and live line-drift tracking — pinned compactly while you code.
                 </p>
               </article>
               <article class="feature-card">
-                <div class="feature-tag tag-type">Multi-Server LSP</div>
-                <h3>Full IDE Intelligence</h3>
+                <div class="feature-tag tag-type">Multi-Server LSP &amp; Meow</div>
+                <h3>IDE Intelligence &amp; Modal Ergonomics</h3>
                 <p>
-                  Run multiple servers per file (e.g. <code>tsserver</code> + <code>eslint</code>, <code>biome</code>, or <code>ruff</code>) with interactive
-                  LSP (<code>Ctrl+K l c</code>), Formatter (<code>Ctrl+K l f</code>), and Linter (<code>Ctrl+K l l</code>) pickers, automatic Mason installs,
-                  related-extension scope (<code>Ctrl+A</code>), snippets with tabstops, expandable hover (<code>Ctrl+K i</code> → <code>e</code> / <code>Enter</code>),
-                  on-demand parameter hints (<code>Ctrl+P</code>), go-to-definition, references, multi-file rename, code actions, and formatting.
+                  Run multiple LSP servers per file with interactive LSP, Formatter, and Linter pickers, inlay hints, snippets,
+                  expandable hover, Smart Select (<code>Ctrl+K l S</code>), Multicursor (<code>Ctrl+D</code> / <code>Alt+Click</code>),
+                  Markdown Preview with <strong>LaTeX math &amp; Unicode tables</strong>, and opt-in <strong>Meow Mode</strong> with
+                  Vim-style thin bar (<code>│</code>) in insert/standard mode and block cursor in normal mode.
                 </p>
               </article>
               <article class="feature-card">
-                <div class="feature-tag tag-comment">Ctrl+K j</div>
-                <h3>Jump Mode &amp; Navigation</h3>
+                <div class="feature-tag tag-comment">Ctrl+K j · Ctrl+K Space</div>
+                <h3>Jump Mode, Search &amp; Command Palette</h3>
                 <p>
-                  2-letter home-row labels on every visible word — append <code>j</code> to jump or <code>s</code> to select inclusively.
-                  Plus fuzzy Quick Open (<code>Ctrl+K p</code>), Project Search (<code>Ctrl+K /</code>), Split Panes, and In-App Project Switcher (<code>Ctrl+K P</code>).
+                  2-letter home-row labels on every visible word (<code>Ctrl+K j</code>), fuzzy Command Palette (<code>Ctrl+K Space</code>),
+                  Quick Open (<code>Ctrl+K p</code>), Regex/Glob Project Search &amp; Replace (<code>Ctrl+K /</code>),
+                  Go to Symbol (<code>Ctrl+K o</code>), Split Panes, and In-App Project Switcher (<code>Ctrl+K P</code>).
                 </p>
               </article>
               <article class="feature-card">
-                <div class="feature-tag tag-warn">Hardened Buffer</div>
-                <h3>Fast &amp; Crash-Safe</h3>
+                <div class="feature-tag tag-warn">Undoable Auto-Reload</div>
+                <h3>AI-Ready &amp; Crash-Safe Buffer</h3>
                 <p>
-                  Viewport-scoped syntax highlighting keeps 25k+ line files instantaneous. Sticky visual column across tabs &amp; CJK/emoji,
-                  crash-safe atomic saves (temp + <code>Sync</code> + <code>Rename</code>), and external disk-change guards.
+                  External edits (AI chat, agents, git, formatters) auto-reload across all open tabs with a 3-second changed-line highlight
+                  and full <code>Ctrl+Z</code> undo recovery, while the file tree auto-refreshes new/deleted files. Plus viewport highlighting
+                  for 28k+ line files and atomic crash-safe saves.
                 </p>
               </article>
             </div>
@@ -272,11 +280,13 @@
                 </p>
               </article>
               <article class="feature-card">
-                <div class="feature-tag tag-type">Ctrl+K Inside Terminals</div>
-                <h3>Zero-Friction Switching</h3>
+                <div class="feature-tag tag-type">Alt+G · Alt+Shift+G</div>
+                <h3>Floating AI Chat &amp; Live Agent Popups</h3>
                 <p>
-                  <code>Ctrl+K</code> Which-Key works right inside running terminals (<code>Ctrl+K Ctrl+K</code> sends literal <code>0x0b</code>).
-                  Flip sessions with the <code>Ctrl+K Tab</code> popup switcher or toggle sidebar focus with <code>Ctrl+K b</code>.
+                  Open ephemeral <strong>AI Chat</strong> (<code>Alt+G</code>) right over your code, pin it while streaming (<code>Esc</code>),
+                  scroll unfocused (<code>Alt+J/K</code> or hover wheel), expand (<code>z</code>), smart-copy (<code>y</code>/<code>Y</code>),
+                  traverse &amp; select output (<code>v</code>), hand off to Tab 3 (<code>t</code>), or pull any running Tab 3 agent into an
+                  in-editor popup (<code>Alt+Shift+G</code>).
                 </p>
               </article>
               <article class="feature-card">
@@ -298,10 +308,12 @@
       <div class="container">
         <div class="section-head">
           <p class="eyebrow">Design System</p>
-          <h2>Two Handcrafted Themes — Try Them Live</h2>
+          <h2>12 Curated Dark &amp; Light Themes</h2>
           <p class="section-sub">
-            This site uses the exact hex palettes from <code>internal/theme/theme.go</code>.
-            Click either card (or press <kbd>t</kbd>) to switch the entire page immediately — just like <code>Ctrl+K t</code> in Mango.
+            Switch live anytime with <code>Ctrl+K t</code> across 6 paired Dark &amp; Light palettes:
+            <strong>Midnight Dusk / Sunlit Parchment</strong>, <strong>Quietude</strong>, <strong>Clarity</strong>,
+            <strong>Ink</strong>, <strong>Canopy</strong>, and <strong>Optic</strong>.
+            Click either signature card below (or press <kbd>t</kbd>) to preview this page live.
           </p>
         </div>
 
@@ -341,6 +353,24 @@
               <span class="swatch" style="--sw:#1C1B18"><span>#1C1B18</span></span>
             </div>
           </button>
+        </div>
+
+        <div class="media-frame" style="margin-top: 2rem;">
+          <div class="media-chrome">
+            <div class="media-dots" aria-hidden="true">
+              <span class="dot dot-r"></span>
+              <span class="dot dot-y"></span>
+              <span class="dot dot-g"></span>
+            </div>
+            <span class="media-hint">10 New Themes in v0.14.0 · Quietude · Clarity · Ink · Canopy · Optic</span>
+          </div>
+          <div class="media-body">
+            <img
+              src="assets/v0.14.0-themes.png"
+              alt="Gallery of Mango Editor v0.14.0's 10 new curated Dark and Light themes: Quietude Slate & Alabaster, Clarity Noir & Paper, Ink Graphite & Vellum, Canopy Moss & Oat, and Optic Obsidian & Daylight"
+              loading="lazy"
+            />
+          </div>
         </div>
       </div>
     </section>
@@ -400,17 +430,18 @@ go install github.com/MarkVarga/mango-editor/cmd/mg@v0.14.0</code></pre>
 
           <div class="code-card">
             <h3>CLI Quickstart</h3>
-            <pre><code>mg                  <span class="tok-comment"># Welcome Screen (Recent Projects &amp; Files)</span>
-mg .                <span class="tok-comment"># Open current directory</span>
-mg main.go:42       <span class="tok-comment"># Open file directly at line 42</span>
-mg --config-path    <span class="tok-comment"># Print path to config.json</span>
-mg --version        <span class="tok-comment"># Print version</span></code></pre>
+            <pre><code>mg                        <span class="tok-comment"># Welcome Screen (Recent Projects &amp; Files)</span>
+mg .                      <span class="tok-comment"># Open current directory</span>
+mg main.go:42             <span class="tok-comment"># Open file directly at line 42</span>
+mg --install-mentor-skill <span class="tok-comment"># Install mango-mentor skill for detected AI CLIs</span>
+mg --config-path          <span class="tok-comment"># Print path to config.json</span>
+mg --version              <span class="tok-comment"># Print version</span></code></pre>
           </div>
         </div>
 
         <div class="release-banner">
           <div>
-            <h3>Prebuilt Static Binaries (<code>v0.14.0</code>)</h3>
+            <h3>Prebuilt Static Binaries (<code>Latest</code>)</h3>
             <p>
               Pre-compiled for <strong>Linux</strong>, <strong>macOS</strong>, and <strong>Windows</strong>
               (<code>amd64</code> &amp; <code>arm64</code>) with SHA-256 <code>checksums.txt</code>.
