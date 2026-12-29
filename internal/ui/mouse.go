@@ -14,6 +14,10 @@ import (
 const mouseWheelLines = 3
 
 func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if m.themePick != nil {
+		m.handleThemePickerClick(msg.X, msg.Y, msg.Button)
+		return m, nil
+	}
 	if m.welcome != nil {
 		return m, nil
 	}
@@ -99,6 +103,10 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	default:
 		return m, nil
 	}
+	if m.themePick != nil {
+		m.handleThemePickerWheel(delta)
+		return m, nil
+	}
 	if m.helpOpen {
 		m.scrollHelp(delta)
 		return m, nil
@@ -115,7 +123,7 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		m.handleAgentMouseWheel(msg.X, delta)
 		return m, nil
 	default:
-		m.handleEditorMouseWheel(msg.X, delta)
+		m.handleEditorMouseWheel(msg.X, msg.Y-m.workspaceBarHeight(), delta)
 		return m, nil
 	}
 }
@@ -169,7 +177,7 @@ func (m *Model) handleWorkspaceBarClick(x int) tea.Cmd {
 func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton, mod tea.KeyMod) (tea.Model, tea.Cmd) {
 	// Ignore clicks while a blocking modal is open.
 	if m.treeOp != nil || m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil || m.lintPick != nil || m.projectPick != nil || m.diagList != nil ||
-		m.search != nil || m.quick != nil || m.rename != nil || m.themePick != nil {
+		m.search != nil || m.quick != nil || m.rename != nil || m.themePick != nil || m.mentorPick != nil {
 		return m, nil
 	}
 	m.chordArmed = false
@@ -179,6 +187,28 @@ func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton, mod tea
 	m.comp = nil
 	m.actions = nil
 	m.pick = nil
+
+	if m.mentorPop != nil {
+		editorX := x
+		inEditorCol := true
+		if m.treeVisible {
+			tw := m.treeWidth()
+			if x <= tw {
+				inEditorCol = false
+			} else {
+				editorX = x - tw - 1
+			}
+		}
+		if inEditorCol && m.mentorPop.contains(editorX, bodyY) {
+			if btn == tea.MouseLeft {
+				m.mentorPop.focused = true
+			}
+			return m, nil
+		}
+		if m.mentorPop.focused {
+			m.unfocusMentorPopup(false)
+		}
+	}
 
 	// File tree column.
 	if m.treeVisible {
@@ -435,7 +465,27 @@ func runeColAtVisual(line []rune, targetVis int) int {
 	return len(line)
 }
 
-func (m *Model) handleEditorMouseWheel(x, delta int) {
+func (m *Model) handleEditorMouseWheel(x, bodyY, delta int) {
+	if m.mentorPop != nil {
+		if m.mentorPop.focused {
+			m.scrollMentorPopup(delta)
+			return
+		}
+		editorX := x
+		inEditorCol := true
+		if m.treeVisible {
+			tw := m.treeWidth()
+			if x <= tw {
+				inEditorCol = false
+			} else {
+				editorX = x - tw - 1
+			}
+		}
+		if inEditorCol && m.mentorPop.contains(editorX, bodyY) {
+			m.scrollMentorPopup(delta)
+			return
+		}
+	}
 	if m.treeVisible && x < m.treeWidth() {
 		m.treeTop += delta
 		maxTop := max(0, len(m.tree.Visible())-m.bodyHeight())

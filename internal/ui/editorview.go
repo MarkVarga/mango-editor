@@ -3,8 +3,10 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
@@ -23,12 +25,14 @@ const controlPlaceholder = '·'
 func isInvisible(r rune) bool { return unicode.IsControl(r) || r == 0xFEFF }
 
 var (
-	gutterStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
-	errorMark   = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("●")
-	warnMark    = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("●")
-	cursorStyle = lipgloss.NewStyle().Reverse(true)
-	selectionBg = lipgloss.Color("#264F78") // VS Code's dark-theme selection
-	hintStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Italic(true)
+	gutterStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	errorMark              = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("●")
+	warnMark               = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("●")
+	cursorStyle            = lipgloss.NewStyle().Reverse(true)
+	selectionBg            = lipgloss.Color("#264F78") // VS Code's dark-theme selection
+	hintStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Italic(true)
+	reloadFlashStyle       = lipgloss.NewStyle().Background(lipgloss.Color("#1E3A2F"))
+	reloadFlashGutterStyle = lipgloss.NewStyle().Background(lipgloss.Color("#1E3A2F")).Foreground(lipgloss.Color("114")).Bold(true)
 )
 
 func runeCells(r rune) int {
@@ -160,6 +164,98 @@ func lineCells(line []rune, spans []highlight.Span, cursorCol, selFrom, selTo in
 	return cells
 }
 
+// editorUsesBlockCursor reports whether the active editor cursor should render
+// as a Vim-style solid block (only in Meow NORMAL/BEACON mode) rather than a
+// thin vertical bar cursor (standard editing and Meow INSERT mode).
+func (m Model) editorUsesBlockCursor() bool {
+	return m.meowEnabled() && m.meowNormal
+}
+
+// editorCursor returns the terminal hardware bar cursor (│) for the active
+// editor pane whenever the editor is focused in non-Meow or Meow INSERT mode.
+// In Meow NORMAL/BEACON mode, nil is returned so the solid themed block cell
+// renders without a duplicate hardware cursor.
+func (m Model) editorCursor() *tea.Cursor {
+	if m.workspace != wsEditor || m.welcome != nil || m.editorUsesBlockCursor() {
+		return nil
+	}
+	if m.focus != focusEditor || m.buf == nil || m.tab == nil || m.tab.mdPreview {
+		return nil
+	}
+	if m.helpOpen || m.treeHelp || m.themePick != nil || m.treeOp != nil ||
+		m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil || m.lintPick != nil ||
+		m.projectPick != nil || m.cmdPal != nil || m.mentorPick != nil ||
+		(m.mentorPop != nil && m.mentorPop.focused) || m.symPick != nil ||
+		m.jump != nil || m.diagList != nil || m.search != nil || m.quick != nil ||
+		m.find != nil || m.rename != nil || m.actions != nil || m.pick != nil ||
+		m.lspPopOpen || (m.hover != nil && m.hover.focused) || m.hunkPop != nil ||
+		m.chordArmed || m.quitArmed || m.closeArmed || m.overwriteArmed ||
+		m.quitAgentsConfirmOpen() {
+		return nil
+	}
+	if m.cur.Line < m.top || m.cur.Line >= m.buf.LineCount() {
+		return nil
+	}
+
+	totalW := m.totalEditorWidth()
+	bodyH := m.bodyHeight()
+	paneX, paneY, paneW, paneH := m.activePaneRect(totalW, bodyH)
+	gw := m.gutterWidth()
+	tw := max(1, paneW-gw)
+
+	var relRow, relCol int
+	if m.cfg.WordWrap {
+		row := 0
+		for ln := m.top; ln < m.cur.Line && row < paneH; ln++ {
+			ch, _ := m.wrappedLineLayout(ln, tw)
+			row += len(ch)
+		}
+		chunks, curSub := m.wrappedLineLayout(m.cur.Line, tw)
+		relRow = row + curSub
+		if curSub >= 0 && curSub < len(chunks) {
+			for i, c := range chunks[curSub] {
+				if c.cursor {
+					relCol = i
+					break
+				}
+			}
+		}
+	} else {
+		relRow = m.cur.Line - m.top
+		line := m.buf.Line(m.cur.Line)
+		vc := visualCol(line, m.cur.Col) + m.inlayCellsBefore(line, m.cur.Line, m.cur.Col)
+		relCol = vc - m.lft
+	}
+	if relRow < 0 || relRow >= paneH || relCol < 0 || relCol >= tw {
+		return nil
+	}
+
+	editorRelX := paneX + gw + relCol
+	bodyRelY := paneY + relRow
+	if m.mentorPop != nil && m.mentorPop.contains(editorRelX, bodyRelY) {
+		return nil
+	}
+
+	screenX := editorRelX
+	if m.treeVisible {
+		screenX += m.treeWidth() + 1
+	}
+	screenY := m.workspaceBarHeight() + bodyRelY
+	if screenX < 0 || screenX >= m.width || screenY < 0 || screenY >= m.height {
+		return nil
+	}
+
+	c := tea.NewCursor(screenX, screenY)
+	c.Shape = tea.CursorBar
+	c.Blink = true
+	if bg := cursorStyle.GetBackground(); bg != nil {
+		if _, noColor := bg.(lipgloss.NoColor); !noColor {
+			c.Color = bg
+		}
+	}
+	return c
+}
+
 // renderEditor returns exactly h lines, each editorWidth() cells wide.
 func (m Model) renderEditor(h int) []string {
 	return m.renderEditorWithWidth(h, m.editorWidth())
@@ -187,6 +283,7 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 	if m.focus == focusEditor {
 		bracketA, bracketB, hasBracket = matchingBracket(m.buf, m.cur)
 	}
+	now := time.Now()
 	row := 0
 	for ln := m.top; row < h; ln++ {
 		if ln >= m.buf.LineCount() {
@@ -196,9 +293,13 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		}
 		isCurLine := ln == m.cur.Line && m.focus == focusEditor
 		hlLine := isCurLine && m.cfg.HighlightActiveLine
+		flashed := m.tab.isReloadFlashed(ln, now)
 		gStyle := gutterStyle
 		baseStyle := editorBgStyle
-		if hlLine {
+		if flashed {
+			gStyle = reloadFlashGutterStyle
+			baseStyle = reloadFlashStyle
+		} else if hlLine {
 			gStyle = gutterActiveStyle
 			baseStyle = activeLineStyle
 		}
@@ -210,7 +311,7 @@ func (m Model) renderEditorWithWidth(h, w int) []string {
 		}
 		spans := m.tab.lineSpans(ln)
 		cursorCol := -1
-		if isCurLine {
+		if isCurLine && m.editorUsesBlockCursor() {
 			cursorCol = m.cur.Col
 		}
 		selFrom, selTo := m.selectionOnLine(ln)
@@ -415,16 +516,11 @@ func (m Model) renderJumpCells(ln int, cells []cell, w int, base lipgloss.Style)
 	return sb.String()
 }
 
-// lineMarker is the gutter's first cell: the worst diagnostic on the line.
+// lineMarker is the gutter's first cell: the worst diagnostic on the line,
+// or a Mentor mark glyph (◆ todo / ✓ done) when no error/warning is present.
 func (m Model) lineMarker(line int, isCurLine bool) string {
 	sev := m.worstDiagSeverityAt(line)
-	if sev == 0 {
-		if isCurLine {
-			return activeLineStyle.Render(" ")
-		}
-		return editorBgStyle.Render(" ")
-	}
-	if sev <= lsp.SeverityError {
+	if sev > 0 && sev <= lsp.SeverityError {
 		if isCurLine {
 			return lipgloss.NewStyle().Background(activeLineStyle.GetBackground()).Foreground(tabErrorFg).Render("●")
 		}
@@ -435,6 +531,18 @@ func (m Model) lineMarker(line int, isCurLine bool) string {
 			return lipgloss.NewStyle().Background(activeLineStyle.GetBackground()).Foreground(tabWarnFg).Render("●")
 		}
 		return warnMark
+	}
+	if mk := m.mentorGutterMarkAt(line); mk != nil {
+		if mk.Status == "done" {
+			if isCurLine {
+				return mentorDoneStyle.Background(activeLineStyle.GetBackground()).Render("✓")
+			}
+			return mentorDoneMark
+		}
+		if isCurLine {
+			return mentorTodoStyle.Background(activeLineStyle.GetBackground()).Render("◆")
+		}
+		return mentorTodoMark
 	}
 	if isCurLine {
 		return activeLineStyle.Render(" ")

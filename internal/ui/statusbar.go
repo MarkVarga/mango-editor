@@ -37,6 +37,11 @@ func (m Model) renderStatus() string {
 		meowPart = mb
 		badgeW += lipgloss.Width(mb)
 	}
+	mentorPart := ""
+	if mnb := m.mentorStatusBadge(); mnb != "" && m.width >= 44 {
+		mentorPart = mnb
+		badgeW += lipgloss.Width(mnb)
+	}
 	branchPart := ""
 	if b := m.gitBranchLabel(); b != "" && m.width >= 40 {
 		bw := lipgloss.Width(b)
@@ -89,5 +94,5 @@ func (m Model) renderStatus() string {
 	if rw > 0 && leftBudget > 1 && lipgloss.Width(left) >= leftBudget {
 		left = strings.TrimRight(truncate(left, leftBudget-1), " ") + " "
 	}
-	return badge + meowPart + branchPart + statusStyle.Render(truncate(left, leftBudget)) + rightStyled
+	return badge + meowPart + mentorPart + branchPart + statusStyle.Render(truncate(left, leftBudget)) + rightStyled
 }

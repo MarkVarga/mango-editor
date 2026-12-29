@@ -180,6 +180,8 @@ func (m *Model) requestSwitchProject(target string) tea.Cmd {
 // resets Git state for targetDir.
 func (m *Model) switchProject(targetDir string) tea.Cmd {
 	m.saveWorkspaceSession()
+	m.cancelMentorStream()
+	m.flushMentorState()
 	tree, err := filetree.New(targetDir)
 	if err != nil {
 		m.status = "switch project failed: " + err.Error()
@@ -208,6 +210,10 @@ func (m *Model) switchProject(targetDir string) tea.Cmd {
 	m.treeRootCanon = git.CanonicalPath(tree.Root.Path)
 	m.treeSel = 0
 	m.treeTop = 0
+	m.mentor = nil
+	m.mentorPop = nil
+	m.mentorPick = nil
+	m.ensureMentorWorkspace()
 	if m.treeVisible {
 		m.focus = focusTree
 	} else {

@@ -73,6 +73,9 @@ type Model struct {
 	gitView          *gitWorkspace      // Magit-inspired Git workspace state
 	agentView        *agentWorkspace    // Agents & Terminals embedded PTY workspace state
 	arkaw            *arkaw.Manager     // ARKAW Mode (Agents Running Keep AWake) inhibitor
+	mentor           *mentorWorkspace   // Mentor Mode (Mentor -> Marks) state
+	mentorPop        *mentorPopup       // open Mark instructions/hints popup; nil when closed
+	mentorPick       *mentorPicker      // open Marks list / Guide switcher modal; nil when closed
 
 	defTimeout      time.Duration   // how long F12 waits for the server
 	defSeq          int             // number of the newest F12 request
@@ -175,6 +178,7 @@ func NewModel(root string) (Model, error) {
 	if mi, err := newMasonInstaller(); err == nil {
 		m.lsp.installer = mi
 	}
+	m.ensureMentorWorkspace()
 	return m, nil
 }
 
@@ -205,6 +209,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if icmd := m.syncInlayHints(); icmd != nil {
 		cmd = tea.Batch(cmd, icmd)
 	}
+	m.syncMentor()
 	return m, cmd
 }
 
@@ -279,10 +284,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case diskCheckMsg:
 		m.checkActiveDisk()
+		m.pollMentorGuides()
+		treeCmd := m.pollTreeRefresh()
 		if m.arkaw != nil {
 			_ = m.arkaw.Tick(time.Now())
 		}
-		return m, tea.Batch(scheduleDiskCheck(), m.maybePollGitStatus())
+		return m, tea.Batch(scheduleDiskCheck(), treeCmd, m.maybePollGitStatus())
 	case agentEventMsg:
 		m.syncArkawWithAgents()
 		if m.agentView != nil && len(m.agentView.sessions) > 0 {
@@ -304,6 +311,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.agentView.ticking = false
 		}
 		return m, nil
+	case mentorChatEventMsg:
+		return m, m.handleMentorChatEvent(msg)
 	case gitStatusMsg:
 		m.applyGitStatus(msg)
 		return m, nil
@@ -470,6 +479,28 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.handleCommandPaletteKey("", msg.Content)
 			return m, nil
 		}
+		if m.mentorPick != nil {
+			m.handleMentorPickerKey("", msg.Content)
+			return m, nil
+		}
+		if m.mentorPop != nil && m.mentorPop.focused {
+			if m.mentorPop.mode == mentorModeAgent && m.mentorPop.typing {
+				if s, _ := m.findAgentSessionByID(m.mentorPop.agentSessionID); s != nil {
+					m.mentorPop.agentScroll = 0
+					_ = s.Paste(msg.Content)
+					m.syncArkawWithAgents()
+				}
+			} else if m.mentorPop.mode != mentorModeAgent {
+				if m.mentorPop.input == nil {
+					m.mentorPop.input = newMentorChatInput("")
+				}
+				m.mentorPop.typing = true
+				insertMentorChatText(m.mentorPop.input, msg.Content)
+				m.mentorPop.histActive = false
+				m.mentorPop.histDraft = ""
+			}
+			return m, nil
+		}
 		if m.symPick != nil {
 			return m, m.handleSymbolPickerKey("", msg.Content)
 		}
@@ -573,6 +604,28 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.handleCommandPaletteKey("", msg.Content)
 			return m, nil
 		}
+		if m.mentorPick != nil {
+			m.handleMentorPickerKey("", msg.Content)
+			return m, nil
+		}
+		if m.mentorPop != nil && m.mentorPop.focused {
+			if m.mentorPop.mode == mentorModeAgent && m.mentorPop.typing {
+				if s, _ := m.findAgentSessionByID(m.mentorPop.agentSessionID); s != nil {
+					m.mentorPop.agentScroll = 0
+					_ = s.Paste(msg.Content)
+					m.syncArkawWithAgents()
+				}
+			} else if m.mentorPop.mode != mentorModeAgent {
+				if m.mentorPop.input == nil {
+					m.mentorPop.input = newMentorChatInput("")
+				}
+				m.mentorPop.typing = true
+				insertMentorChatText(m.mentorPop.input, msg.Content)
+				m.mentorPop.histActive = false
+				m.mentorPop.histDraft = ""
+			}
+			return m, nil
+		}
 		if m.symPick != nil {
 			return m, m.handleSymbolPickerKey("", msg.Content)
 		}
@@ -666,6 +719,7 @@ func (m *Model) OpenFile(path string) error {
 	}
 	t := &tab{buf: b, ec: config.ResolveEditorConfig(path), bufKey: lsp.Canonical(path)}
 	t.rehighlight()
+	m.reanchorMentorTab(t)
 	at := m.active + 1
 	m.tabs = append(m.tabs[:at], append([]*tab{t}, m.tabs[at:]...)...)
 	m.activate(at)
@@ -795,6 +849,7 @@ func (m *Model) saveForce() {
 		m.gitDirty = true
 	}
 	m.status = "saved " + m.relPath(m.buf.Path)
+	m.flushMentorState()
 	m.notifySaved()
 }
 
@@ -887,8 +942,18 @@ func (m Model) View() tea.View {
 	if m.cfg.MouseEnabled {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
-	v.Cursor = m.agentCursor()
+	v.Cursor = m.viewCursor()
 	return v
+}
+
+func (m Model) viewCursor() *tea.Cursor {
+	if m.workspace == wsAgents {
+		return m.agentCursor()
+	}
+	if m.workspace == wsEditor {
+		return m.editorCursor()
+	}
+	return nil
 }
 
 func (m Model) render() string {
@@ -946,6 +1011,8 @@ func (m Model) render() string {
 	editorLines = m.overlayProjectPicker(editorLines, totalW)
 	editorLines = m.overlaySymbolPicker(editorLines, totalW)
 	editorLines = m.overlayCommandPalette(editorLines, totalW)
+	editorLines = m.overlayMentorPopup(editorLines, totalW)
+	editorLines = m.overlayMentorPicker(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)
 	editorLines = m.overlayWhichKey(editorLines, totalW)
@@ -970,10 +1037,14 @@ func (m Model) render() string {
 	return sb.String()
 }
 
+func (m Model) quitAgentsConfirmOpen() bool {
+	return m.agentView != nil && m.agentView.confirm != nil && m.agentView.confirm.kind == "quit"
+}
+
 // confirmPopupVisible reports whether overlayConfirmPrompt has enough room to
 // render a centered modal so the status bar can avoid repeating the prompt.
 func (m Model) confirmPopupVisible() bool {
-	if !m.quitArmed && !m.closeArmed && !m.overwriteArmed {
+	if !m.quitArmed && !m.closeArmed && !m.overwriteArmed && !m.quitAgentsConfirmOpen() {
 		return false
 	}
 	w := m.totalEditorWidth()
@@ -987,6 +1058,9 @@ func (m Model) confirmPopupVisible() bool {
 // closing a dirty tab, or saving over an externally modified file, so narrow
 // screens never truncate the warning.
 func (m Model) overlayConfirmPrompt(lines []string, w int) []string {
+	if m.quitAgentsConfirmOpen() {
+		return m.overlayAgentConfirm(lines, w, m.agentView.confirm)
+	}
 	if (!m.quitArmed && !m.closeArmed && !m.overwriteArmed) || w < 22 || len(lines) < 7 {
 		return lines
 	}

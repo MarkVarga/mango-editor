@@ -156,6 +156,8 @@ func (m Model) renderWorkspaceBar() string {
 // Close releases background OS resources (child PTYs, ARKAW wake locks) on exit.
 func (m Model) Close() {
 	m.saveWorkspaceSession()
+	m.cancelMentorStream()
+	m.flushMentorState()
 	if m.agentView != nil {
 		m.agentView.stopAll()
 	}

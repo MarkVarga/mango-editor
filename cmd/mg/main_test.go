@@ -1,8 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/MarkVarga/mango-editor/internal/mentor"
 )
 
 func TestParseTarget(t *testing.T) {
@@ -25,5 +29,23 @@ func TestParseTarget(t *testing.T) {
 		if p != tc.wantPath || l != tc.wantLine {
 			t.Errorf("parseTarget(%q) = (%q, %d), want (%q, %d)", tc.in, p, l, tc.wantPath, tc.wantLine)
 		}
+	}
+}
+
+func TestMentorCLIHelpers(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("MANGO_CONFIG_DIR", cfgDir)
+
+	proj := t.TempDir()
+	dir, err := mentor.GuidesDir(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(dir, cfgDir) {
+		t.Fatalf("GuidesDir(%q) = %q, expected under %q", proj, dir, cfgDir)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(mentor.SchemaJSON()), &schema); err != nil {
+		t.Fatalf("invalid mentor schema JSON: %v", err)
 	}
 }

@@ -209,6 +209,50 @@ func (b *Buffer) Reload() error {
 	return nil
 }
 
+// ReloadUndoable re-reads b.Path from disk and applies any text change as a
+// single undoable edit so Ctrl+Z can recover prior buffer contents (including
+// unsaved edits). The reloaded buffer is marked clean against the new disk
+// state.
+func (b *Buffer) ReloadUndoable(cur Pos) (changed bool, err error) {
+	data, err := os.ReadFile(b.Path)
+	if err != nil {
+		return false, err
+	}
+	if err := validateText(data); err != nil {
+		return false, err
+	}
+	newCRLF := bytes.Contains(data, []byte("\r\n"))
+	rawLines := strings.Split(string(data), "\n")
+	for i, l := range rawLines {
+		rawLines[i] = strings.TrimSuffix(l, "\r")
+	}
+	newText := strings.Join(rawLines, "\n")
+	oldText := b.Text()
+	if oldText == newText {
+		b.crlf = newCRLF
+		b.recordDiskState(data)
+		b.markSaved()
+		return false, nil
+	}
+	beforeCur := b.Clamp(cur)
+	endPos := Pos{Line: len(b.lines) - 1, Col: len(b.lines[len(b.lines)-1])}
+	b.hist.broken = true
+	b.rawDelete(Pos{0, 0}, endPos)
+	b.rawInsert(Pos{0, 0}, newText)
+	afterCur := b.Clamp(beforeCur)
+	b.crlf = newCRLF
+	b.record(kindAtomic, op{
+		at:     Pos{0, 0},
+		del:    oldText,
+		ins:    newText,
+		before: beforeCur,
+		after:  afterCur,
+	})
+	b.recordDiskState(data)
+	b.markSaved()
+	return true, nil
+}
+
 // SetCRLF overrides the line ending mode used by Save (true = CRLF, false = LF).
 func (b *Buffer) SetCRLF(crlf bool) { b.crlf = crlf }
 

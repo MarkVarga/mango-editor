@@ -145,6 +145,15 @@ var leaderCommands = []leaderCmd{
 	// Sub-menus & Workspace
 	{key: "l", group: "Menus & Workspace", label: "+LSP & Tools"},
 	{key: "v", group: "Menus & Workspace", label: "+View & Splits"},
+	{key: "m", group: "Menus & Workspace", label: "+Mentor"},
+	{key: "A", group: "Menus & Workspace", label: "AI Chat (Alt+G)", run: func(m *Model) tea.Cmd {
+		m.openMentorGenericChat()
+		return nil
+	}},
+	{key: "S", group: "Menus & Workspace", label: "Agent sessions (Alt+Shift+G)", run: func(m *Model) tea.Cmd {
+		m.openAgentSessionsPicker()
+		return nil
+	}},
 	{key: "P", group: "Menus & Workspace", label: "Switch project", run: func(m *Model) tea.Cmd {
 		m.openProjectPicker()
 		return nil
@@ -160,7 +169,7 @@ var leaderCommands = []leaderCmd{
 	}},
 }
 
-var leaderSubmenuOrder = []string{"l", "v"}
+var leaderSubmenuOrder = []string{"l", "v", "m"}
 
 var leaderSubmenus = map[string]leaderSubmenu{
 	"l": {
@@ -255,6 +264,63 @@ var leaderSubmenus = map[string]leaderSubmenu{
 			}},
 			{key: "w", label: "ARKAW keep-awake mode", run: func(m *Model) tea.Cmd {
 				m.cycleArkawMode()
+				return nil
+			}},
+		},
+	},
+	"m": {
+		title: "Mentor (Marks)",
+		cmds: []leaderCmd{
+			{key: "m", label: "Open mark / list (Alt+M)", run: func(m *Model) tea.Cmd {
+				m.toggleMentorAtCursor()
+				return nil
+			}},
+			{key: "r", label: "Reopen last mark (Alt+Shift+M)", run: func(m *Model) tea.Cmd {
+				m.reopenLastMentorMark()
+				return nil
+			}},
+			{key: "a", label: "Ask Mentor chat (Alt+C)", run: func(m *Model) tea.Cmd {
+				m.openMentorFreeformChat()
+				return nil
+			}},
+			{key: "l", label: "List all marks", run: func(m *Model) tea.Cmd {
+				m.openMentorPicker(mentorPickMarks)
+				return nil
+			}},
+			{key: "n", label: "Next mark", run: func(m *Model) tea.Cmd {
+				m.stepMentorMark(1, false)
+				return nil
+			}},
+			{key: "p", label: "Previous mark", run: func(m *Model) tea.Cmd {
+				m.stepMentorMark(-1, false)
+				return nil
+			}},
+			{key: "d", label: "Toggle mark done", run: func(m *Model) tea.Cmd {
+				m.toggleCurrentMentorMarkDone()
+				return nil
+			}},
+			{key: "s", label: "Switch / clear guide", run: func(m *Model) tea.Cmd {
+				m.openMentorPicker(mentorPickGuides)
+				return nil
+			}},
+			{key: "b", label: "Chat backend (CLI / API)", run: func(m *Model) tea.Cmd {
+				m.openMentorBackendPicker()
+				return nil
+			}},
+			{key: "c", label: "Clear done marks' chats", run: func(m *Model) tea.Cmd {
+				m.clearMentorChats(true)
+				return nil
+			}},
+			{key: "x", label: "Clear all chats", run: func(m *Model) tea.Cmd {
+				m.clearMentorChats(false)
+				return nil
+			}},
+			{key: "R", label: "Reset done marks", run: func(m *Model) tea.Cmd {
+				m.resetMentorDoneMarks()
+				return nil
+			}},
+			{key: "q", label: "Close Mentor popup", run: func(m *Model) tea.Cmd {
+				m.closeMentorPopup(true)
 				return nil
 			}},
 		},
@@ -697,9 +763,11 @@ func (m Model) overlayTreeHelp(lines []string, w int) []string {
 	foot := " Press any key or Esc to close "
 
 	entries := [][2]string{
-		{"↑/↓", "Move selection"},
-		{"Enter / →", "Open file / Expand"},
-		{"←", "Collapse / Parent"},
+		{"↑/↓ / j/k", "Move (or Ctrl+P/N)"},
+		{"→ / l / C-f", "Open file / Expand"},
+		{"← / h / C-b", "Collapse / Parent"},
+		{"Enter / Tab", "Open / Toggle folder"},
+		{"g / G", "First / Last entry"},
 		{"a", "New file"},
 		{"A", "New folder"},
 		{"r / F2", "Rename"},
@@ -779,6 +847,8 @@ func helpModalLines() []string {
 	body = append(body, "")
 	body = append(body, " "+wkGroupStyle.Render("File Tree (when focused)"))
 	treeCmds := [][2]string{
+		{"↑/↓ / j/k / C-n/p", "Move selection (g/G top/bottom)"},
+		{"→/l / ←/h / Tab", "Expand / Collapse / Toggle folder (C-f/C-b)"},
 		{"a / A", "New file / New folder"},
 		{"r / F2", "Rename file or folder"},
 		{"m", "Move file/folder (with Tab suggestions)"},

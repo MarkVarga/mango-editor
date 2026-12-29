@@ -23,18 +23,26 @@ func (m Model) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	stroke := k.Keystroke()
+	// Stage 2 quit confirmation (Active Agents Running) works across all workspaces.
+	if m.agentView != nil && m.agentView.confirm != nil && m.agentView.confirm.kind == "quit" {
+		return m, m.handleAgentConfirmKey(stroke)
+	}
+	// Stage 1 quit confirmation (Unsaved Changes) works across all workspaces.
 	if m.quitArmed {
-		if stroke == "esc" {
+		switch stroke {
+		case "esc":
 			m.quitArmed = false
 			m.status = ""
 			return m, nil
-		}
-		if stroke == "ctrl+s" && m.workspace != wsEditor {
+		case "ctrl+q":
+			return m, m.requestQuit()
+		case "ctrl+s":
 			m.quitArmed = false
+			m.status = ""
 			return m, m.saveCmd()
-		}
-		if stroke != "ctrl+q" {
+		default:
 			m.quitArmed = false
+			m.status = ""
 		}
 	}
 	if m.helpOpen { // full shortcuts modal: focused & scrollable; Esc/q closes
@@ -95,6 +103,12 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.cmdPal != nil { // Command Palette modal: takes every key
 		return m, m.handleCommandPaletteKey(stroke, k.Text)
+	}
+	if m.mentorPick != nil { // Mentor Marks / Guides picker modal: takes every key
+		return m, m.handleMentorPickerKey(stroke, k.Text)
+	}
+	if m.mentorPop != nil && m.mentorPop.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" {
+		return m, m.handleMentorPopupKey(k)
 	}
 	if m.symPick != nil { // Symbol picker modal: takes every key
 		return m, m.handleSymbolPickerKey(stroke, k.Text)
@@ -255,6 +269,43 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.startSmartSelect()
 		}
 		return m, nil
+	case "alt+m":
+		m.toggleMentorAtCursor()
+		return m, nil
+	case "alt+M", "alt+shift+m":
+		m.reopenLastMentorMark()
+		return m, nil
+	case "alt+c":
+		m.openMentorFreeformChat()
+		return m, nil
+	case "alt+g":
+		m.openMentorGenericChat()
+		return m, nil
+	case "alt+G", "alt+shift+g":
+		m.openAgentSessionsPicker()
+		return m, nil
+	case "alt+j":
+		if m.mentorPop != nil && !m.mentorPop.focused {
+			m.scrollMentorPopup(3)
+			return m, nil
+		}
+	case "alt+k":
+		if m.mentorPop != nil && !m.mentorPop.focused {
+			m.scrollMentorPopup(-3)
+			return m, nil
+		}
+	case "alt+pgdown":
+		if m.mentorPop != nil && !m.mentorPop.focused {
+			_, _, maxBody := m.mentorPopupDimensions(m.totalEditorWidth(), m.bodyHeight())
+			m.scrollMentorPopup(max(1, maxBody-2))
+			return m, nil
+		}
+	case "alt+pgup":
+		if m.mentorPop != nil && !m.mentorPop.focused {
+			_, _, maxBody := m.mentorPopupDimensions(m.totalEditorWidth(), m.bodyHeight())
+			m.scrollMentorPopup(-max(1, maxBody-2))
+			return m, nil
+		}
 	case "ctrl+pgdown", "ctrl+tab":
 		m.nextTab(1)
 		return m, nil
@@ -279,7 +330,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.focus == focusTree {
 				return m, m.refreshTree()
 			}
-			if m.buf != nil && m.tab.diskWarned {
+			if m.buf != nil {
 				m.reloadActive()
 			}
 			return m, nil
@@ -339,23 +390,31 @@ func (m *Model) treeKey(stroke, text string) tea.Cmd {
 	case "d", "delete":
 		m.openTreeDelete()
 		return nil
-	case "up", "ctrl+p":
+	case "G", "shift+g", "shift+G":
+		m.treeSel = len(nodes) - 1
+	case "home", "g":
+		m.treeSel = 0
+	case "end":
+		m.treeSel = len(nodes) - 1
+	case "up", "ctrl+p", "k":
 		m.treeSel = max(0, m.treeSel-1)
-	case "down", "ctrl+n":
+	case "down", "ctrl+n", "j":
 		m.treeSel = min(len(nodes)-1, m.treeSel+1)
 	case "pgup":
 		m.treeSel = max(0, m.treeSel-m.bodyHeight())
 	case "pgdown":
 		m.treeSel = min(len(nodes)-1, m.treeSel+m.bodyHeight())
-	case "enter", "right":
+	case "enter", "right", "l", "ctrl+f":
 		if !n.IsDir {
 			m.OpenFile(n.Path)
 		} else if !n.Expanded || stroke == "enter" {
 			if err := m.tree.Toggle(n); err != nil {
 				m.status = err.Error()
 			}
+		} else if m.treeSel+1 < len(nodes) && nodes[m.treeSel+1].Depth > n.Depth {
+			m.treeSel++
 		}
-	case "left":
+	case "left", "h", "ctrl+b":
 		if n.IsDir && n.Expanded {
 			m.tree.Toggle(n)
 			break
@@ -365,6 +424,26 @@ func (m *Model) treeKey(stroke, text string) tea.Cmd {
 				m.treeSel = i
 				break
 			}
+		}
+	case "tab":
+		if n.IsDir {
+			if err := m.tree.Toggle(n); err != nil {
+				m.status = err.Error()
+			}
+		} else {
+			for i := m.treeSel - 1; i >= 0; i-- {
+				if nodes[i].Depth < n.Depth {
+					m.treeSel = i
+					if err := m.tree.Toggle(nodes[i]); err != nil {
+						m.status = err.Error()
+					}
+					break
+				}
+			}
+		}
+	default:
+		if text == "G" {
+			m.treeSel = len(nodes) - 1
 		}
 	}
 	m.scrollTree()

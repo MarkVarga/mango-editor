@@ -17,11 +17,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/MarkVarga/mango-editor/internal/config"
+	"github.com/MarkVarga/mango-editor/internal/mentor"
 	"github.com/MarkVarga/mango-editor/internal/ui"
 )
 
 // version is overridden at release build time via -ldflags "-X main.version=vX.Y.Z".
-var version = "v0.13.3"
+var version = "v0.14.0"
 
 const usageText = `Mango Editor (mg) — terminal code editor
 
@@ -31,6 +32,10 @@ Usage:
   mg <file>[:line]    Open a file directly (optionally at 1-based line)
   mg --config-path    Print path to config.json and exit
   mg --config-schema  Print JSON Schema of safe configurable options and exit
+  mg --mentor-path    Print local Mentor guides directory for cwd (or [dir]) and exit
+  mg --mentor-schema  Print JSON Schema for Mentor guide files and exit
+  mg --install-mentor-skill [dir]
+                      Install the mango-mentor skill for detected AI CLIs (or to [dir])
   mg --version, -v    Print version and exit
   mg --help, -h       Show this help
 `
@@ -75,6 +80,42 @@ func main() {
 			return
 		case "--config-schema":
 			fmt.Print(config.SchemaJSON())
+			return
+		case "--mentor-path":
+			projectDir := ""
+			if len(os.Args) > 2 {
+				projectDir = os.Args[2]
+			} else {
+				cwd, cwdErr := os.Getwd()
+				if cwdErr != nil {
+					fmt.Fprintln(os.Stderr, "mg:", cwdErr)
+					os.Exit(1)
+				}
+				projectDir = cwd
+			}
+			p, err := mentor.GuidesDir(projectDir)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "mg:", err)
+				os.Exit(1)
+			}
+			fmt.Println(p)
+			return
+		case "--mentor-schema":
+			fmt.Print(mentor.SchemaJSON())
+			return
+		case "--install-mentor-skill":
+			customDir := ""
+			if len(os.Args) > 2 {
+				customDir = os.Args[2]
+			}
+			targets, installErr := mentor.InstallSkill(customDir)
+			if installErr != nil {
+				fmt.Fprintln(os.Stderr, "mg:", installErr)
+				os.Exit(1)
+			}
+			for _, tgt := range targets {
+				fmt.Printf("Installed mango-mentor skill (%s): %s\n", tgt.Agent, tgt.Path)
+			}
 			return
 		}
 	}

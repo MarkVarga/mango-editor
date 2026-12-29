@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Node is a file or directory. Children is nil until a directory is loaded.
@@ -16,6 +17,7 @@ type Node struct {
 	Expanded   bool
 	Depth      int
 	Children   []*Node
+	modTime    time.Time
 }
 
 // Tree is rooted at one directory.
@@ -60,6 +62,9 @@ func load(n *Node) error {
 		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 	})
 	n.Children = children
+	if info, err := os.Stat(n.Path); err == nil {
+		n.modTime = info.ModTime()
+	}
 	return nil
 }
 
@@ -134,6 +139,31 @@ func (t *Tree) Reveal(path string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// NeedsRefresh reports whether the root or any currently expanded directory
+// has changed on disk since it was last loaded.
+func (t *Tree) NeedsRefresh() bool {
+	if t == nil || t.Root == nil {
+		return false
+	}
+	var changed func(n *Node) bool
+	changed = func(n *Node) bool {
+		info, err := os.Stat(n.Path)
+		if err != nil {
+			return true
+		}
+		if !n.modTime.IsZero() && !info.ModTime().Equal(n.modTime) {
+			return true
+		}
+		for _, c := range n.Children {
+			if c.IsDir && c.Expanded && changed(c) {
+				return true
+			}
+		}
+		return false
+	}
+	return changed(t.Root)
 }
 
 // Refresh reloads the root and every currently expanded directory from disk,

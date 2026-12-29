@@ -217,6 +217,70 @@ func TestAgentWaitingIndicatorInWorkspaceBarAndQuitGuard(t *testing.T) {
 	}
 }
 
+func TestTwoStageQuitOrderUnsavedThenRunningAgents(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX sleep test runs on Unix")
+	}
+	m, dir := newTestModel(t, map[string]string{"dirty.go": "package main\n"})
+	defer m.Close()
+	m = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 26})
+	m = openFile(t, m, dir, "dirty.go")
+
+	// Make buffer dirty AND start a running background agent session.
+	m = typeText(t, m, "// unsaved edit\n")
+	m.launchAgentSession("Sleeper", "shell", []string{"/bin/sh", "-c", "sleep 30"}, true)
+	m.workspace = wsEditor
+
+	// 1) First Ctrl+Q shows ONLY Stage 1 (Unsaved Changes), not Active Agents Running.
+	m = press(t, m, "ctrl+q")
+	if !m.quitArmed || m.quitAgentsConfirmOpen() {
+		t.Fatalf("expected stage 1 only: quitArmed=%v agentsConfirm=%v", m.quitArmed, m.quitAgentsConfirmOpen())
+	}
+	v1 := viewText(m)
+	if !strings.Contains(v1, "Unsaved Changes") || strings.Contains(v1, "Active Agents Running") {
+		t.Fatalf("expected only Unsaved Changes modal in stage 1:\n%s", v1)
+	}
+
+	// 2) Choosing Ctrl+Q (discard & quit) clears Stage 1 and advances cleanly to Stage 2 (Active Agents Running).
+	m = press(t, m, "ctrl+q")
+	if m.quitArmed || !m.quitAgentsConfirmOpen() {
+		t.Fatalf("expected stage 2 only: quitArmed=%v agentsConfirm=%v", m.quitArmed, m.quitAgentsConfirmOpen())
+	}
+	if m.workspace != wsEditor {
+		t.Fatalf("expected to stay in wsEditor during stage 2 confirmation, got %v", m.workspace)
+	}
+	v2 := viewText(m)
+	if !strings.Contains(v2, "Active Agents Running") || strings.Contains(v2, "Unsaved Changes") {
+		t.Fatalf("expected only Active Agents Running modal in stage 2:\n%s", v2)
+	}
+
+	// 3) Pressing Esc in Stage 2 stays in editor and resets the cycle completely.
+	m = press(t, m, "esc")
+	if m.quitArmed || m.quitAgentsConfirmOpen() {
+		t.Fatalf("expected both quit modals cleared on Esc: quitArmed=%v agentsConfirm=%v", m.quitArmed, m.quitAgentsConfirmOpen())
+	}
+
+	// 4) Next Ctrl+Q restarts cleanly from Stage 1 (Unsaved Changes first!).
+	m = press(t, m, "ctrl+q")
+	if !m.quitArmed || m.quitAgentsConfirmOpen() {
+		t.Fatalf("expected cycle to restart at stage 1: quitArmed=%v agentsConfirm=%v", m.quitArmed, m.quitAgentsConfirmOpen())
+	}
+
+	// 5) Ctrl+Q -> Stage 2 -> y stops running processes and exits (tea.QuitMsg).
+	m = press(t, m, "ctrl+q")
+	if !m.quitAgentsConfirmOpen() {
+		t.Fatal("expected stage 2 before confirming stop & quit")
+	}
+	next, cmd := m.Update(key("y"))
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("expected quit cmd after confirming stop of running processes")
+	}
+	if _, isQuit := cmd().(tea.QuitMsg); !isQuit {
+		t.Fatalf("expected tea.QuitMsg after confirming stage 2 quit")
+	}
+}
+
 func TestLightThemeNoUnstyledResetGapsInAgentsAndGit(t *testing.T) {
 	dir := t.TempDir()
 	m, err := NewModel(dir)

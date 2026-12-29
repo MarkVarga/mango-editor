@@ -145,3 +145,53 @@ func TestReloadUpdatesContentResetsDirtyAndRejectsInvalid(t *testing.T) {
 		t.Fatalf("buffer corrupted after failed Reload: %q", b.Text())
 	}
 }
+
+func TestReloadUndoablePreservesUndoForDirtyEdits(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(path, []byte("orig\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur := b.Insert(Pos{0, 0}, 'X') // dirty: "Xorig\n"
+	if !b.Dirty {
+		t.Fatal("expected dirty buffer")
+	}
+
+	if err := os.WriteFile(path, []byte("from-ai\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := b.ReloadUndoable(cur)
+	if err != nil || !changed {
+		t.Fatalf("ReloadUndoable: changed=%v err=%v", changed, err)
+	}
+	if b.Text() != "from-ai\n" || b.Dirty {
+		t.Fatalf("after ReloadUndoable: text=%q dirty=%v", b.Text(), b.Dirty)
+	}
+	if st, err := b.CheckDisk(); err != nil || st != DiskUnchanged {
+		t.Fatalf("after ReloadUndoable: status=%v err=%v", st, err)
+	}
+
+	// Undo restores the user's unsaved edit and marks buffer dirty without making disk stale.
+	pos, ok := b.Undo()
+	if !ok {
+		t.Fatal("expected Undo to restore unsaved edits")
+	}
+	if b.Text() != "Xorig\n" || !b.Dirty || pos != cur {
+		t.Fatalf("after Undo: text=%q dirty=%v pos=%+v (want %+v)", b.Text(), b.Dirty, pos, cur)
+	}
+	if st, err := b.CheckDisk(); err != nil || st != DiskUnchanged {
+		t.Fatalf("after Undo, CheckDisk should remain DiskUnchanged so auto-reload won't re-clobber: status=%v err=%v", st, err)
+	}
+
+	// Redo brings back the external file cleanly.
+	if _, ok := b.Redo(); !ok {
+		t.Fatal("expected Redo to re-apply reloaded content")
+	}
+	if b.Text() != "from-ai\n" || b.Dirty {
+		t.Fatalf("after Redo: text=%q dirty=%v", b.Text(), b.Dirty)
+	}
+}

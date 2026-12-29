@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/MarkVarga/mango-editor/internal/theme"
 )
 
 const (
@@ -47,6 +49,16 @@ type LinterConfig struct {
 	Mason      string   `json:"mason,omitempty"`
 }
 
+// MentorConfig configures Mango Mentor's inline per-mark chat backend and voice.
+type MentorConfig struct {
+	Backend string `json:"backend,omitempty"` // "", "auto", "claude", "codex", "opencode", "agy", "openai", "ollama", "anthropic", "custom"
+	Command string `json:"command,omitempty"` // custom headless CLI command (when backend == "custom")
+	BaseURL string `json:"baseURL,omitempty"` // OpenAI-compatible or Anthropic HTTP base URL (e.g. "http://localhost:11434/v1")
+	Model   string `json:"model,omitempty"`   // optional model name (e.g. "qwen2.5-coder:7b", "claude-sonnet-4-5")
+	APIKey  string `json:"apiKey,omitempty"`  // optional API key (falls back to OPENAI_API_KEY / ANTHROPIC_API_KEY)
+	Persona string `json:"persona,omitempty"` // optional custom mentor tone/personality override
+}
+
 // Config holds safe, validated user-configurable editor settings.
 // Every field is normalized/clamped on load so invalid or extreme values
 // (whether hand-edited or written by an AI agent) can never break the UI.
@@ -72,6 +84,7 @@ type Config struct {
 	CustomLSPs             map[string]LSPServerConfig `json:"customLSPs,omitempty"`
 	CustomFormatters       map[string]FormatterConfig `json:"customFormatters,omitempty"`
 	CustomLinters          map[string]LinterConfig    `json:"customLinters,omitempty"`
+	Mentor                 MentorConfig               `json:"mentor,omitempty"`
 }
 
 // Default returns the built-in default configuration.
@@ -183,12 +196,9 @@ func LoadFrom(dir string) (Config, error) {
 }
 
 func (c *Config) normalize() {
-	switch strings.ToLower(strings.TrimSpace(c.Theme)) {
-	case "mango-midnight-dusk", "dark", "dusk", "midnight":
-		c.Theme = "mango-midnight-dusk"
-	case "mango-sunlit-parchment", "light", "parchment", "sunlit":
-		c.Theme = "mango-sunlit-parchment"
-	default:
+	if p, ok := theme.ByName(c.Theme); ok {
+		c.Theme = p.Name
+	} else {
 		c.Theme = Default().Theme
 	}
 	if c.TabWidth < 1 {
@@ -320,6 +330,17 @@ func (c *Config) normalize() {
 			c.CustomLinters = clean
 		}
 	}
+	c.Mentor.Backend = strings.ToLower(strings.TrimSpace(c.Mentor.Backend))
+	switch c.Mentor.Backend {
+	case "", "auto", "claude", "codex", "opencode", "agy", "openai", "ollama", "anthropic", "custom":
+	default:
+		c.Mentor.Backend = "auto"
+	}
+	c.Mentor.Command = strings.TrimSpace(c.Mentor.Command)
+	c.Mentor.BaseURL = strings.TrimRight(strings.TrimSpace(c.Mentor.BaseURL), "/")
+	c.Mentor.Model = strings.TrimSpace(c.Mentor.Model)
+	c.Mentor.APIKey = strings.TrimSpace(c.Mentor.APIKey)
+	c.Mentor.Persona = strings.TrimSpace(c.Mentor.Persona)
 }
 
 // Save writes cfg atomically to Dir()/config.json.
@@ -354,7 +375,22 @@ func SchemaJSON() string {
   "properties": {
     "theme": {
       "type": "string",
-      "enum": ["mango-midnight-dusk", "mango-sunlit-parchment", "dark", "light"],
+      "enum": [
+        "mango-midnight-dusk",
+        "mango-sunlit-parchment",
+        "mango-quietude-slate",
+        "mango-quietude-alabaster",
+        "mango-clarity-noir",
+        "mango-clarity-paper",
+        "mango-ink-graphite",
+        "mango-ink-vellum",
+        "mango-canopy-moss",
+        "mango-canopy-oat",
+        "mango-optic-obsidian",
+        "mango-optic-daylight",
+        "dark",
+        "light"
+      ],
       "default": "mango-midnight-dusk",
       "description": "Color theme for editor, syntax highlighting, and UI chrome."
     },
@@ -466,6 +502,19 @@ func SchemaJSON() string {
         "comment":     { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
         "error":       { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
         "warning":     { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+      }
+    },
+    "mentor": {
+      "type": "object",
+      "description": "Mango Mentor inline chat backend and optional voice override. Defaults to auto (uses configured HTTP/Ollama endpoint if set, otherwise first installed CLI: claude -> codex -> opencode -> agy).",
+      "additionalProperties": false,
+      "properties": {
+        "backend": { "type": "string", "enum": ["", "auto", "claude", "codex", "opencode", "agy", "openai", "ollama", "anthropic", "custom"] },
+        "command": { "type": "string", "description": "Custom headless CLI command when backend is 'custom' (prompt passed on stdin)." },
+        "baseURL": { "type": "string", "description": "Base URL for OpenAI-compatible / Ollama / Anthropic HTTP streaming API." },
+        "model":   { "type": "string", "description": "Optional model identifier for HTTP or CLI backend." },
+        "apiKey":  { "type": "string", "description": "Optional API key (falls back to OPENAI_API_KEY / ANTHROPIC_API_KEY)." },
+        "persona": { "type": "string", "description": "Optional custom mentor voice/personality override." }
       }
     }
   },

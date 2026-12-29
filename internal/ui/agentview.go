@@ -536,6 +536,8 @@ func (m *Model) handleAgentConfirmKey(stroke string) tea.Cmd {
 	case "y", "Y", "enter":
 		av.confirm = nil
 		if c.kind == "quit" {
+			m.quitArmed = false
+			m.status = ""
 			m.Close()
 			return m.quitCmd()
 		}
@@ -547,8 +549,21 @@ func (m *Model) handleAgentConfirmKey(stroke string) tea.Cmd {
 			}
 		}
 		return nil
+	case "ctrl+q":
+		if c.kind == "quit" {
+			av.confirm = nil
+			m.quitArmed = false
+			m.status = ""
+			m.Close()
+			return m.quitCmd()
+		}
+		return nil
 	case "n", "N", "esc":
 		av.confirm = nil
+		if c.kind == "quit" {
+			m.quitArmed = false
+			m.status = ""
+		}
 		return nil
 	}
 	return nil
@@ -611,13 +626,19 @@ func (m *Model) handleAgentLauncherKey(stroke, text string) tea.Cmd {
 	return nil
 }
 
-// requestQuit guards against unsaved editor tabs and running agent sessions.
+// requestQuit guards against unsaved editor tabs first, then running agent
+// sessions in a strict two-stage order. Canceling either stage resets both so
+// the next Ctrl+Q restarts from stage 1.
 func (m *Model) requestQuit() tea.Cmd {
 	if m.dirtyCount() > 0 && !m.quitArmed {
 		m.quitArmed = true
 		m.status = fmt.Sprintf("%d unsaved files: Ctrl+Q again to quit, Ctrl+S to save", m.dirtyCount())
 		return nil
 	}
+	// Stage 1 resolved (discarding unsaved changes or no dirty files): clear
+	// quitArmed before checking Stage 2 so the two modals never overlap.
+	m.quitArmed = false
+	m.status = ""
 	live, _, _ := m.agentView.counts(time.Now())
 	if live > 0 {
 		av := m.ensureAgentWorkspace()
@@ -625,7 +646,6 @@ func (m *Model) requestQuit() tea.Cmd {
 			kind:  "quit",
 			count: live,
 		}
-		m.workspace = wsAgents
 		return nil
 	}
 	m.Close()
@@ -708,7 +728,7 @@ func (m Model) renderAgentWorkspace(h, w int) []string {
 	if av.rename != nil {
 		out = m.overlayAgentRename(out, w, "Rename Session", av.rename)
 	}
-	if av.confirm != nil {
+	if av.confirm != nil && av.confirm.kind != "quit" {
 		out = m.overlayAgentConfirm(out, w, av.confirm)
 	}
 	if av.picker != nil {

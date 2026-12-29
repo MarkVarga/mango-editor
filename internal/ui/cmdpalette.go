@@ -9,6 +9,7 @@ import (
 
 	"github.com/MarkVarga/mango-editor/internal/fuzzy"
 	"github.com/MarkVarga/mango-editor/internal/lsp"
+	"github.com/MarkVarga/mango-editor/internal/mentor"
 )
 
 const cmdPaletteMaxRows = 12
@@ -118,6 +119,23 @@ func buildPaletteActions() []paletteAction {
 		{group: "Workspace", label: "Switch to Editor Workspace", shortcut: "Alt+1", run: func(m *Model) tea.Cmd { return m.switchWorkspace(wsEditor) }},
 		{group: "Workspace", label: "Switch to Git Workspace", shortcut: "Alt+2", run: func(m *Model) tea.Cmd { return m.switchWorkspace(wsGit) }},
 		{group: "Workspace", label: "Switch to Agents & Terminals Workspace", shortcut: "Alt+3", run: func(m *Model) tea.Cmd { return m.switchWorkspace(wsAgents) }},
+		{group: "Mentor", label: "Toggle Mentor Mark Popup / List", shortcut: "Alt+M", run: func(m *Model) tea.Cmd { m.toggleMentorAtCursor(); return nil }},
+		{group: "Mentor", label: "Ask Mentor Chat Window", shortcut: "Alt+C", run: func(m *Model) tea.Cmd { m.openMentorFreeformChat(); return nil }},
+		{group: "Mentor", label: "Install mango-mentor Skill (AI CLIs)", shortcut: "", run: func(m *Model) tea.Cmd {
+			targets, err := mentor.InstallSkill("")
+			if err != nil {
+				m.status = "Mentor skill install failed: " + err.Error()
+				return nil
+			}
+			names := make([]string, 0, len(targets))
+			for _, tgt := range targets {
+				names = append(names, tgt.Agent)
+			}
+			m.status = "Mentor: installed skill for " + strings.Join(names, ", ")
+			return nil
+		}},
+		{group: "AI", label: "AI Chat Window (ephemeral)", shortcut: "Alt+G", run: func(m *Model) tea.Cmd { m.openMentorGenericChat(); return nil }},
+		{group: "AI", label: "Agent Sessions & AI Chat Picker", shortcut: "Alt+Shift+G", run: func(m *Model) tea.Cmd { m.openAgentSessionsPicker(); return nil }},
 	}
 	out = append(out, direct...)
 	return out

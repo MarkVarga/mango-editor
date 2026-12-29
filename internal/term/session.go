@@ -558,6 +558,52 @@ func (s *Session) renderThemed(w, h, scrollOffset int, th Theme) []string {
 	return out
 }
 
+// RenderAll returns all scrollback lines followed by all live screen lines so
+// callers can freeze a complete snapshot for cursor traversal and selection.
+func (s *Session) RenderAll() []string {
+	s.mu.Lock()
+	w := s.width
+	h := s.height
+	th := s.theme
+	s.mu.Unlock()
+
+	var out []string
+	if !s.emu.IsAltScreen() {
+		if th.enabled() {
+			sbLen := s.emu.ScrollbackLen()
+			for i := 0; i < sbLen; i++ {
+				rowIdx := i
+				out = append(out, renderThemedRow(w, func(x int) *uv.Cell {
+					return s.emu.ScrollbackCellAt(x, rowIdx)
+				}, th))
+			}
+		} else {
+			sb := s.emu.Scrollback()
+			for i := 0; i < sb.Len(); i++ {
+				out = append(out, sb.Line(i).Render())
+			}
+		}
+	}
+	if th.enabled() {
+		for y := 0; y < h; y++ {
+			rowIdx := y
+			out = append(out, renderThemedRow(w, func(x int) *uv.Cell {
+				return s.emu.CellAt(x, rowIdx)
+			}, th))
+		}
+	} else {
+		live := strings.Split(s.emu.Render(), "\n")
+		if len(live) > h {
+			live = live[:h]
+		}
+		out = append(out, live...)
+		for i := len(live); i < h; i++ {
+			out = append(out, "")
+		}
+	}
+	return out
+}
+
 // CursorState describes the embedded terminal's current cursor position,
 // visibility, shape, blink, and optional color.
 type CursorState struct {

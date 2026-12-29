@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/MarkVarga/mango-editor/internal/buffer"
@@ -48,12 +50,16 @@ type tab struct {
 	mdCacheVersion int      // buffer version mdCache was rendered for
 	mdCacheWidth   int      // wrap width mdCache was rendered for
 
-	inlayHints   map[int][]lsp.InlayHint // 0-based line -> LSP inlay hints
-	inlayVersion int                     // buffer version inlayHints was fetched for
-	inlayFrom    int                     // fetched range start (0-based line)
-	inlayTo      int                     // fetched range end (0-based line, exclusive)
-	inlaySeq     int                     // sequence for stale reply filtering
-	inlayPending bool
+	inlayHints         map[int][]lsp.InlayHint // 0-based line -> LSP inlay hints
+	inlayVersion       int                     // buffer version inlayHints was fetched for
+	inlayFrom          int                     // fetched range start (0-based line)
+	inlayTo            int                     // fetched range end (0-based line, exclusive)
+	inlaySeq           int                     // sequence for stale reply filtering
+	inlayPending       bool
+	mentorVersion      int          // last buffer version synced to Mentor line-drift tracker
+	reloadFlashLines   map[int]bool // 0-based lines modified by the most recent external auto-reload
+	reloadFlashUntil   time.Time    // when the brief reload highlight expires
+	reloadFlashVersion int          // buffer version reloadFlashLines applies to
 }
 
 // activate makes tab i the active one. Out of range (or no tabs) leaves an
@@ -90,6 +96,7 @@ func (m *Model) activate(i int) {
 		m.symPick = nil
 		m.symSeq++
 		m.cmdPal = nil
+		m.mentorPick = nil
 		m.lspPopOpen = false
 		m.meowHints = nil
 		m.endSignature()

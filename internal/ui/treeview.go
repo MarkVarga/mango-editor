@@ -40,6 +40,20 @@ func (m *Model) scrollTree() {
 // refreshTree reloads the file tree from disk while preserving expanded
 // directories and the currently selected node, then triggers a git status refresh.
 func (m *Model) refreshTree() tea.Cmd {
+	return m.refreshTreeWithStatus(true)
+}
+
+// pollTreeRefresh quietly reloads the file tree whenever any expanded directory
+// changed on disk (e.g. files created, renamed, or deleted by an AI agent or
+// external tool).
+func (m *Model) pollTreeRefresh() tea.Cmd {
+	if m.tree == nil || !m.tree.NeedsRefresh() {
+		return nil
+	}
+	return m.refreshTreeWithStatus(false)
+}
+
+func (m *Model) refreshTreeWithStatus(announce bool) tea.Cmd {
 	if m.tree == nil {
 		return nil
 	}
@@ -49,7 +63,9 @@ func (m *Model) refreshTree() tea.Cmd {
 		selectedPath = nodes[idx].Path
 	}
 	if err := m.tree.Refresh(); err != nil {
-		m.status = "refresh failed: " + err.Error()
+		if announce {
+			m.status = "refresh failed: " + err.Error()
+		}
 		return nil
 	}
 	nodes := m.tree.Visible()
@@ -73,7 +89,9 @@ func (m *Model) refreshTree() tea.Cmd {
 		m.scrollTree()
 	}
 	m.searchGlobCache = nil
-	m.status = "file tree refreshed"
+	if announce {
+		m.status = "file tree refreshed"
+	}
 	return m.refreshGitStatusCmd()
 }
 
