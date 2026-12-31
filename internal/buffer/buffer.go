@@ -298,9 +298,56 @@ func (b *Buffer) EnsureFinalNewline() bool {
 	return true
 }
 
+// resolveSavePath returns the path Save should write to. When path is a
+// symbolic link, it resolves to the link's destination so atomic rename
+// updates the target instead of replacing the symlink with a regular file.
+func resolveSavePath(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return path, nil
+		}
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return path, nil
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	// Dangling symlink: walk the link chain so saving recreates the target
+	// rather than overwriting the symlink itself.
+	cur := path
+	const maxSymlinkHops = 40
+	for range maxSymlinkHops {
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return cur, nil
+			}
+			return "", err
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			return cur, nil
+		}
+		dest, err := os.Readlink(cur)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(cur), dest)
+		}
+		cur = dest
+	}
+	return "", errors.New("too many levels of symbolic links")
+}
+
 // Save atomically writes the buffer to Path with its original line endings
 // (temp file in the same directory + sync + rename) so crashes never leave a
-// truncated file.
+// truncated file. When Path is a symbolic link, the write targets the resolved
+// destination so the symlink itself is preserved.
 func (b *Buffer) Save() error {
 	sep := "\n"
 	if b.crlf {
@@ -312,12 +359,17 @@ func (b *Buffer) Save() error {
 	}
 	data := []byte(strings.Join(parts, sep))
 
+	targetPath, err := resolveSavePath(b.Path)
+	if err != nil {
+		return err
+	}
+
 	mode := os.FileMode(0o644)
-	if info, err := os.Stat(b.Path); err == nil {
+	if info, err := os.Stat(targetPath); err == nil {
 		mode = info.Mode().Perm()
 	}
 
-	dir := filepath.Dir(b.Path)
+	dir := filepath.Dir(targetPath)
 	tmp, err := os.CreateTemp(dir, ".mango-save-*")
 	if err != nil {
 		return err
@@ -342,7 +394,7 @@ func (b *Buffer) Save() error {
 		return err
 	}
 	_ = os.Chmod(tmpPath, mode)
-	if err := os.Rename(tmpPath, b.Path); err != nil {
+	if err := os.Rename(tmpPath, targetPath); err != nil {
 		return err
 	}
 	cleanup = false

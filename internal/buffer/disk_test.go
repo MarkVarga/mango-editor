@@ -195,3 +195,186 @@ func TestReloadUndoablePreservesUndoForDirtyEdits(t *testing.T) {
 		t.Fatalf("after Redo: text=%q dirty=%v", b.Text(), b.Dirty)
 	}
 }
+
+func makeSymlinkOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable on Windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+}
+
+func TestSaveThroughSymlinkPreservesLinkAndUpdatesTarget(t *testing.T) {
+	root := t.TempDir()
+	targetDir := filepath.Join(root, "real")
+	linkDir := filepath.Join(root, "links")
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(linkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	targetPath := filepath.Join(targetDir, "target.txt")
+	if err := os.WriteFile(targetPath, []byte("hello\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Cross-directory relative symlink, plus a chained symlink pointing to it.
+	relTarget := filepath.Join("..", "real", "target.txt")
+	linkPath := filepath.Join(linkDir, "link.txt")
+	makeSymlinkOrSkip(t, relTarget, linkPath)
+
+	chainPath := filepath.Join(linkDir, "chain.txt")
+	makeSymlinkOrSkip(t, "link.txt", chainPath)
+
+	for _, tc := range []struct {
+		name     string
+		openPath string
+		wantDest string
+		insert   rune
+		wantText string
+	}{
+		{
+			name:     "direct relative symlink",
+			openPath: linkPath,
+			wantDest: relTarget,
+			insert:   'A',
+			wantText: "Ahello\n",
+		},
+		{
+			name:     "chained symlink",
+			openPath: chainPath,
+			wantDest: "link.txt",
+			insert:   'B',
+			wantText: "BAhello\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := Load(tc.openPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.Insert(Pos{0, 0}, tc.insert)
+			if err := b.Save(); err != nil {
+				t.Fatal(err)
+			}
+
+			// Symlink must still be a symlink pointing to its original destination.
+			linfo, err := os.Lstat(tc.openPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if linfo.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("%s was replaced with a regular file", tc.openPath)
+			}
+			dest, err := os.Readlink(tc.openPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if dest != tc.wantDest {
+				t.Fatalf("symlink target = %q, want %q", dest, tc.wantDest)
+			}
+
+			// Target file must have the updated content and preserved permissions.
+			got, err := os.ReadFile(targetPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.wantText {
+				t.Fatalf("target content = %q, want %q", string(got), tc.wantText)
+			}
+			if runtime.GOOS != "windows" {
+				info, err := os.Stat(targetPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode().Perm()&0o100 == 0 {
+					t.Fatalf("expected executable bit preserved on target, got %v", info.Mode().Perm())
+				}
+			}
+
+			// No leftover temp files in either directory.
+			for _, d := range []string{targetDir, linkDir} {
+				entries, err := os.ReadDir(d)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range entries {
+					if strings.HasPrefix(e.Name(), ".mango-save-") {
+						t.Fatalf("leftover temp file in %s: %s", d, e.Name())
+					}
+				}
+			}
+
+			// Disk tracking remains clean right after save.
+			if st, err := b.CheckDisk(); err != nil || st != DiskUnchanged {
+				t.Fatalf("after save: status=%v err=%v, want DiskUnchanged", st, err)
+			}
+		})
+	}
+}
+
+func TestSaveThroughDanglingSymlinkRecreatesTarget(t *testing.T) {
+	dir := t.TempDir()
+	targetPath := filepath.Join(dir, "target.txt")
+	linkPath := filepath.Join(dir, "link.txt")
+	if err := os.WriteFile(targetPath, []byte("orig\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	makeSymlinkOrSkip(t, "target.txt", linkPath)
+
+	b, err := Load(linkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the target being deleted externally while the buffer is open.
+	if err := os.Remove(targetPath); err != nil {
+		t.Fatal(err)
+	}
+	b.Insert(Pos{0, 0}, '!')
+	if err := b.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	linfo, err := os.Lstat(linkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linfo.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("dangling symlink was replaced with a regular file")
+	}
+	got, err := os.ReadFile(targetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "!orig\n" {
+		t.Fatalf("recreated target content = %q, want %q", string(got), "!orig\n")
+	}
+	if st, err := b.CheckDisk(); err != nil || st != DiskUnchanged {
+		t.Fatalf("after save: status=%v err=%v, want DiskUnchanged", st, err)
+	}
+}
+
+func TestSaveThroughSymlinkLoopReturnsErrorWithoutClobbering(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a")
+	bPath := filepath.Join(dir, "b")
+	makeSymlinkOrSkip(t, "b", a)
+	makeSymlinkOrSkip(t, "a", bPath)
+
+	buf := New(a)
+	buf.Insert(Pos{0, 0}, 'x')
+	if err := buf.Save(); err == nil {
+		t.Fatal("expected error saving through symlink loop")
+	}
+	linfo, err := os.Lstat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linfo.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("symlink loop entry was overwritten")
+	}
+}
