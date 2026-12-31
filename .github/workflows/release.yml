@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
@@ -59,6 +61,68 @@ jobs:
           done
           (cd dist && sha256sum mango-*.tar.gz mango-*.zip > checksums.txt)
 
+      - name: Generate release notes
+        env:
+          VERSION: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p dist
+          NOTES="dist/release-notes.md"
+          : > "$NOTES"
+
+          PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' "${VERSION}^" 2>/dev/null || true)"
+
+          # 1. Prefer an explicit annotated tag message when provided.
+          if [ "$(git cat-file -t "$VERSION" 2>/dev/null || true)" = "tag" ]; then
+            TAG_BODY="$(git tag -l --format='%(contents)' "$VERSION")"
+            if [ -n "$(printf '%s' "$TAG_BODY" | tr -d '[:space:]')" ]; then
+              printf '%s\n' "$TAG_BODY" > "$NOTES"
+            fi
+          fi
+
+          # 2. Otherwise build categorized notes from commits since the previous tag.
+          if [ ! -s "$NOTES" ]; then
+            RANGE="$VERSION"
+            if [ -n "$PREV_TAG" ]; then
+              RANGE="${PREV_TAG}..${VERSION}"
+            fi
+
+            FEATS=""
+            FIXES=""
+            PERF=""
+            OTHER=""
+            while IFS=$'\t' read -r hash subject; do
+              [ -z "$hash" ] && continue
+              case "$subject" in
+                "chore(release):"*) continue ;;
+                feat:*|feat\(*) FEATS="${FEATS}- ${subject} (\`${hash}\`)\n" ;;
+                fix:*|fix\(*) FIXES="${FIXES}- ${subject} (\`${hash}\`)\n" ;;
+                perf:*|perf\(*) PERF="${PERF}- ${subject} (\`${hash}\`)\n" ;;
+                *) OTHER="${OTHER}- ${subject} (\`${hash}\`)\n" ;;
+              esac
+            done < <(git log --no-merges --format='%h%x09%s' "$RANGE")
+
+            if [ -n "$FEATS" ]; then
+              printf '### Features\n%b\n' "$FEATS" >> "$NOTES"
+            fi
+            if [ -n "$FIXES" ]; then
+              printf '### Bug Fixes\n%b\n' "$FIXES" >> "$NOTES"
+            fi
+            if [ -n "$PERF" ]; then
+              printf '### Performance\n%b\n' "$PERF" >> "$NOTES"
+            fi
+            if [ -n "$OTHER" ]; then
+              printf '### Other Changes\n%b\n' "$OTHER" >> "$NOTES"
+            fi
+          fi
+
+          if [ -n "$PREV_TAG" ] && ! grep -q "compare/${PREV_TAG}\.\.\.${VERSION}" "$NOTES"; then
+            [ -s "$NOTES" ] && printf '\n' >> "$NOTES"
+            printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$REPO" "$PREV_TAG" "$VERSION" >> "$NOTES"
+          fi
+
+          cat "$NOTES"
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,4 +132,4 @@ jobs:
             dist/mango-*.zip \
             dist/checksums.txt \
             --title "Mango Editor ${GITHUB_REF_NAME}" \
-            --generate-notes
+            --notes-file dist/release-notes.md
