@@ -526,7 +526,8 @@ func (m Model) mentorPopupYielded() bool {
 		m.themePick != nil || m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil ||
 		m.lintPick != nil || m.projectPick != nil || m.symPick != nil || m.cmdPal != nil ||
 		m.mentorPick != nil || m.treeHelp || m.chordArmed || m.lspPopOpen ||
-		m.helpOpen || m.jump != nil || m.confirmPopupVisible() {
+		m.helpOpen || m.jump != nil || m.confirmPopupVisible() ||
+		m.updateModal != nil || m.notesModal != nil {
 		return true
 	}
 	if _, ok := m.pendingInstall(); ok {

@@ -79,6 +79,7 @@ type Config struct {
 	HighlightActiveLine    bool                       `json:"highlightActiveLine"`
 	ShowWelcomeLogo        bool                       `json:"showWelcomeLogo"`
 	MouseEnabled           bool                       `json:"mouseEnabled"`
+	CheckUpdates           bool                       `json:"checkUpdates"`
 	ArkawMode              string                     `json:"arkawMode,omitempty"`
 	CustomColors           map[string]string          `json:"customColors,omitempty"`
 	CustomLSPs             map[string]LSPServerConfig `json:"customLSPs,omitempty"`
@@ -105,6 +106,7 @@ func Default() Config {
 		HighlightActiveLine:    true,
 		ShowWelcomeLogo:        true,
 		MouseEnabled:           true,
+		CheckUpdates:           true,
 		ArkawMode:              "auto",
 	}
 }
@@ -472,6 +474,11 @@ func SchemaJSON() string {
       "type": "boolean",
       "default": true,
       "description": "Enable mouse click, drag selection, and scroll wheel support across all workspaces."
+    },
+    "checkUpdates": {
+      "type": "boolean",
+      "default": true,
+      "description": "Check GitHub Releases asynchronously on startup (cached 24h) and prompt when a newer version is available."
     },
     "arkawMode": {
       "type": "string",

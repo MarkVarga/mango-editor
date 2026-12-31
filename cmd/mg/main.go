@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -19,10 +20,11 @@ import (
 	"github.com/MarkVarga/mango-editor/internal/config"
 	"github.com/MarkVarga/mango-editor/internal/mentor"
 	"github.com/MarkVarga/mango-editor/internal/ui"
+	"github.com/MarkVarga/mango-editor/internal/update"
 )
 
 // version is overridden at release build time via -ldflags "-X main.version=vX.Y.Z".
-var version = "v0.14.1"
+var version = "v0.14.2"
 
 const usageText = `Mango Editor (mg) — terminal code editor
 
@@ -36,6 +38,7 @@ Usage:
   mg --mentor-schema  Print JSON Schema for Mentor guide files and exit
   mg --install-mentor-skill [dir]
                       Install the mango-mentor skill for detected AI CLIs (or to [dir])
+  mg --update         Check for a newer release and self-update mg in place
   mg --version, -v    Print version and exit
   mg --help, -h       Show this help
 `
@@ -117,6 +120,9 @@ func main() {
 				fmt.Printf("Installed mango-mentor skill (%s): %s\n", tgt.Agent, tgt.Path)
 			}
 			return
+		case "--update":
+			runCLIUpdate()
+			return
 		}
 	}
 
@@ -166,6 +172,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
 	}
+	m.SetVersion(version)
 	defer m.Close()
 	final, err := tea.NewProgram(m, tea.WithOutput(&csiSafeWriter{File: os.Stdout})).Run()
 	if fm, ok := final.(ui.Model); ok {
@@ -175,6 +182,32 @@ func main() {
 		fmt.Fprintln(os.Stderr, "mg:", err)
 		os.Exit(1)
 	}
+}
+
+func runCLIUpdate() {
+	ctx, cancel := context.WithTimeout(context.Background(), update.DownloadTimeout)
+	defer cancel()
+	rel, err := update.FetchLatest(ctx, update.LatestAPIURL())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mg: update check failed: %v\n", err)
+		os.Exit(1)
+	}
+	if !update.IsNewer(rel.TagName, version) {
+		fmt.Printf("Mango Editor %s is already up to date.\n", version)
+		return
+	}
+	fmt.Printf("Updating Mango Editor %s → %s...\n", version, rel.TagName)
+	if err := update.ApplyUpdate(ctx, rel, ""); err != nil {
+		fmt.Fprintf(os.Stderr, "mg: update failed: %v\n", err)
+		os.Exit(1)
+	}
+	if st, stErr := config.LoadState(); stErr == nil {
+		st.PendingNotesVer = rel.TagName
+		st.PendingNotesBody = strings.TrimSpace(rel.Body)
+		st.SkippedVersion = ""
+		_ = config.SaveState(st)
+	}
+	fmt.Printf("Updated to %s! Launch mg to view the release notes.\n", rel.TagName)
 }
 
 const csiSafeChunkBytes = 3072

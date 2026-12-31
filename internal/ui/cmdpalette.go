@@ -136,6 +136,8 @@ func buildPaletteActions() []paletteAction {
 		}},
 		{group: "AI", label: "AI Chat Window (ephemeral)", shortcut: "Alt+G", run: func(m *Model) tea.Cmd { m.openMentorGenericChat(); return nil }},
 		{group: "AI", label: "Agent Sessions & AI Chat Picker", shortcut: "Alt+Shift+G", run: func(m *Model) tea.Cmd { m.openAgentSessionsPicker(); return nil }},
+		{group: "Mango", label: "Check for Updates", shortcut: "", run: func(m *Model) tea.Cmd { return m.checkForUpdatesManualCmd() }},
+		{group: "Mango", label: "What's New (Release Notes)", shortcut: "", run: func(m *Model) tea.Cmd { m.openReleaseNotesModal(); return nil }},
 	}
 	out = append(out, direct...)
 	return out

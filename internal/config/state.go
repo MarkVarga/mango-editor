@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -27,12 +28,19 @@ type ProjectSession struct {
 	Active int          `json:"active"`
 }
 
-// State holds persistent MRU lists of recently opened projects/files and
-// per-project editor sessions.
+// State holds persistent MRU lists of recently opened projects/files,
+// per-project editor sessions, and update-check / release-notes metadata.
 type State struct {
-	RecentProjects []string                  `json:"recentProjects"`
-	RecentFiles    []string                  `json:"recentFiles"`
-	Sessions       map[string]ProjectSession `json:"sessions,omitempty"`
+	RecentProjects   []string                  `json:"recentProjects"`
+	RecentFiles      []string                  `json:"recentFiles"`
+	Sessions         map[string]ProjectSession `json:"sessions,omitempty"`
+	LastSeenVersion  string                    `json:"lastSeenVersion,omitempty"`
+	LastUpdateCheck  time.Time                 `json:"lastUpdateCheck,omitempty"`
+	LatestKnownTag   string                    `json:"latestKnownTag,omitempty"`
+	LatestKnownNotes string                    `json:"latestKnownNotes,omitempty"`
+	PendingNotesVer  string                    `json:"pendingNotesVersion,omitempty"`
+	PendingNotesBody string                    `json:"pendingNotesBody,omitempty"`
+	SkippedVersion   string                    `json:"skippedVersion,omitempty"`
 }
 
 // LoadState reads state.json from Dir(), pruning missing paths.

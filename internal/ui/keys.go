@@ -45,6 +45,13 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.status = ""
 		}
 	}
+	if m.notesModal != nil { // Post-update "What's New" release notes modal
+		m.handleReleaseNotesKey(stroke, k.Text)
+		return m, nil
+	}
+	if m.updateModal != nil { // Startup / manual update prompt modal
+		return m, m.handleUpdateModalKey(stroke, k.Text)
+	}
 	if m.helpOpen { // full shortcuts modal: focused & scrollable; Esc/q closes
 		m.handleHelpKey(stroke, k.Text)
 		return m, nil

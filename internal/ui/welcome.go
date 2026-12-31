@@ -395,6 +395,12 @@ func (m Model) renderWelcome() string {
 	if m.themePick != nil {
 		screen = m.overlayThemePicker(screen, width)
 	}
+	if m.updateModal != nil {
+		screen = m.overlayUpdateModal(screen, width)
+	}
+	if m.notesModal != nil {
+		screen = m.overlayReleaseNotes(screen, width)
+	}
 	if m.helpOpen {
 		screen = m.overlayHelp(screen, width)
 	}

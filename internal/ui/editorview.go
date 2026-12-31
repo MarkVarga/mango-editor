@@ -190,7 +190,7 @@ func (m Model) editorCursor() *tea.Cursor {
 		m.find != nil || m.rename != nil || m.actions != nil || m.pick != nil ||
 		m.lspPopOpen || (m.hover != nil && m.hover.focused) || m.hunkPop != nil ||
 		m.chordArmed || m.quitArmed || m.closeArmed || m.overwriteArmed ||
-		m.quitAgentsConfirmOpen() {
+		m.quitAgentsConfirmOpen() || m.updateModal != nil || m.notesModal != nil {
 		return nil
 	}
 	if m.cur.Line < m.top || m.cur.Line >= m.buf.LineCount() {

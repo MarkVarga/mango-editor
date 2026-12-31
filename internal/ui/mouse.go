@@ -14,6 +14,9 @@ import (
 const mouseWheelLines = 3
 
 func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if m.notesModal != nil || m.updateModal != nil {
+		return m, nil
+	}
 	if m.themePick != nil {
 		m.handleThemePickerClick(msg.X, msg.Y, msg.Button)
 		return m, nil
@@ -103,8 +106,22 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	default:
 		return m, nil
 	}
+	if m.notesModal != nil || m.updateModal != nil {
+		return m, nil
+	}
 	if m.themePick != nil {
 		m.handleThemePickerWheel(delta)
+		return m, nil
+	}
+	if m.notesModal != nil {
+		if delta > 0 {
+			m.handleReleaseNotesKey("down", "")
+		} else {
+			m.handleReleaseNotesKey("up", "")
+		}
+		return m, nil
+	}
+	if m.updateModal != nil {
 		return m, nil
 	}
 	if m.helpOpen {

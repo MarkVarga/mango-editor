@@ -132,6 +132,10 @@ type Model struct {
 	smartSel        *smartSelectState  // Ctrl+K S Smart Expand/Shrink Selection transient state
 	smartSelSeq     int                // monotonic counter to drop stale selectionRange replies
 	welcome         *welcomeScreen     // home dashboard when launched with no arguments
+	appVersion      string             // running Mango Editor version (e.g. "v0.14.2")
+	updateModal     *updateModal       // startup/manual update prompt & progress modal
+	notesModal      *releaseNotesModal // post-update "What's New" Markdown modal
+	updateExecPath  string             // optional executable path override for tests
 	helpOpen        bool               // Ctrl+K ? full shortcuts cheatsheet modal
 	helpTop         int                // vertical scroll offset inside help modal
 	compSeq         int                // number of the newest completion request
@@ -185,7 +189,7 @@ func NewModel(root string) (Model, error) {
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(scheduleDiskCheck(), m.initGitStatusCmd())
+	return tea.Batch(scheduleDiskCheck(), m.initGitStatusCmd(), m.startupUpdateCheckCmd())
 }
 
 // Update implements tea.Model. After every message the open buffer is
@@ -314,6 +318,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case mentorChatEventMsg:
 		return m, m.handleMentorChatEvent(msg)
+	case updateCheckMsg:
+		m.applyUpdateCheck(msg)
+		return m, nil
+	case updateApplyMsg:
+		m.applyUpdateResult(msg)
+		return m, nil
 	case gitStatusMsg:
 		m.applyGitStatus(msg)
 		return m, nil
@@ -967,6 +977,8 @@ func (m Model) render() string {
 	if m.workspace == wsGit {
 		gitLines := m.renderGitWorkspace(h, max(1, m.width))
 		gitLines = m.overlayConfirmPrompt(gitLines, max(1, m.width))
+		gitLines = m.overlayUpdateModal(gitLines, max(1, m.width))
+		gitLines = m.overlayReleaseNotes(gitLines, max(1, m.width))
 		for i := 0; i < h; i++ {
 			sb.WriteString(padRight(gitLines[i], max(1, m.width)))
 			sb.WriteByte('\n')
@@ -977,6 +989,8 @@ func (m Model) render() string {
 	if m.workspace == wsAgents {
 		agentLines := m.renderAgentWorkspace(h, max(1, m.width))
 		agentLines = m.overlayConfirmPrompt(agentLines, max(1, m.width))
+		agentLines = m.overlayUpdateModal(agentLines, max(1, m.width))
+		agentLines = m.overlayReleaseNotes(agentLines, max(1, m.width))
 		for i := 0; i < h; i++ {
 			sb.WriteString(padRight(agentLines[i], max(1, m.width)))
 			sb.WriteByte('\n')
@@ -1019,6 +1033,8 @@ func (m Model) render() string {
 	editorLines = m.overlayWhichKey(editorLines, totalW)
 	editorLines = m.overlayLSPStatus(editorLines, totalW)
 	editorLines = m.overlayConfirmPrompt(editorLines, totalW)
+	editorLines = m.overlayUpdateModal(editorLines, totalW)
+	editorLines = m.overlayReleaseNotes(editorLines, totalW)
 	editorLines = m.overlayHelp(editorLines, totalW)
 	if m.gutterWidth() >= totalW { // a column at or narrower than the gutter (tw clamped to 1) must not push the screen wider
 		for i, l := range editorLines {
