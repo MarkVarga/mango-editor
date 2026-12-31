@@ -307,3 +307,44 @@ func TestSigDebouncesContentEditsAndRetriggersOnCommaImmediately(t *testing.T) {
 		step{when: func(m Model) bool { return m.sig != nil && m.sig.help.ActiveParameter == 1 }},
 	)
 }
+
+func TestSigManualCtrlPCachesAndPreemptsBackgroundLSP(t *testing.T) {
+	m, _, cmd := sigModel(t, "one")
+	m = pumpScript(t, m, cmd, step{when: ready})
+
+	// Simulate an in-flight background inlay hint request on the active tab.
+	inlayCancelled := false
+	m.tab.inlayPending = true
+	m.tab.inlayVersion = m.buf.Version
+	m.lsp.reqCancels["inlay:"+m.tab.bufKey] = func() { inlayCancelled = true }
+
+	// First manual Ctrl+P preempts background inlay hints and sets immediate sigWaiting feedback.
+	next, reqCmd := m.Update(key("ctrl+p"))
+	m = next.(Model)
+	if !inlayCancelled || m.tab.inlayPending {
+		t.Fatalf("expected manual Ctrl+P to cancel competing inlay hint request: cancelled=%v pending=%v", inlayCancelled, m.tab.inlayPending)
+	}
+	if m.status != sigWaiting {
+		t.Fatalf("status = %q, want %q while waiting for LSP", m.status, sigWaiting)
+	}
+	m = pumpScript(t, m, reqCmd, step{when: hasSig})
+	if m.status != "" {
+		t.Fatalf("expected sigWaiting cleared on reply, got %q", m.status)
+	}
+
+	// Dismiss with Esc, then press Ctrl+P again at the same version & cursor:
+	// must reopen IMMEDIATELY from cache (0ms, no LSP command returned)!
+	next, _ = m.Update(key("esc"))
+	m = next.(Model)
+	if m.sig != nil {
+		t.Fatal("expected Esc to close signature help")
+	}
+	next, cachedCmd := m.Update(key("ctrl+p"))
+	m = next.(Model)
+	if m.sig == nil {
+		t.Fatal("expected instant cached signature help on repeated Ctrl+P")
+	}
+	if cachedCmd != nil {
+		t.Fatal("expected nil LSP cmd on cache hit")
+	}
+}

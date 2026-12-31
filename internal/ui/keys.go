@@ -107,7 +107,7 @@ func (m Model) handleKeyPress(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.mentorPick != nil { // Mentor Marks / Guides picker modal: takes every key
 		return m, m.handleMentorPickerKey(stroke, k.Text)
 	}
-	if m.mentorPop != nil && m.mentorPop.focused && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" {
+	if m.mentorPop != nil && m.mentorPop.focused && !m.mentorPopupYielded() && !m.chordArmed && !isGlobalKey(stroke) && stroke != "ctrl+k" {
 		return m, m.handleMentorPopupKey(k)
 	}
 	if m.symPick != nil { // Symbol picker modal: takes every key

@@ -21,9 +21,18 @@ import (
 const (
 	defaultSigTimeout = 10 * time.Second
 	sigDebounce       = 80 * time.Millisecond
+	sigWaiting        = "parameter hints…"
 	sigMaxWidth       = 72
 	sigMaxDocLines    = 3
 )
+
+type sigCacheEntry struct {
+	version int
+	pos     buffer.Pos
+	help    lsp.SignatureHelp
+	active  int
+	valid   bool
+}
 
 // sigDebounceMsg fires after a brief pause in typing/cursor movement inside an
 // active call so rapid edits don't flood the language server.
@@ -72,6 +81,9 @@ func (m *Model) sigServer() (c *lsp.Client, why string) {
 func (m *Model) endSignature() {
 	m.sig = nil
 	m.sigSeq++
+	if m.status == sigWaiting {
+		m.status = ""
+	}
 	if m.lsp != nil {
 		m.lsp.cancelReq("signature")
 	}
@@ -155,10 +167,35 @@ func (m *Model) validateSignature() {
 	}
 }
 
+// cancelCompetingLSPForSignature preempts lower-priority background LSP
+// requests (inlay hints, pull diagnostics, stale hover/completion) so
+// single-threaded LSP servers (e.g. pyright, tsserver) answer manual Ctrl+P
+// immediately instead of queueing it behind background work.
+func (m *Model) cancelCompetingLSPForSignature() {
+	if m.lsp == nil || m.tab == nil || m.buf == nil {
+		return
+	}
+	if m.comp == nil {
+		m.lsp.cancelReq("completion")
+	}
+	if m.hover == nil {
+		m.lsp.cancelReq("hover")
+	}
+	if m.tab.inlayPending {
+		m.lsp.cancelReq("inlay:" + m.tab.bufKey)
+		m.tab.inlayPending = false
+		m.tab.inlayVersion = -1
+	}
+	if spec, ok := lsp.ForFile(m.buf.Path); ok {
+		m.lsp.cancelReq("pulldiag:" + spec.Name + ":" + m.tab.bufKey)
+	}
+}
+
 // requestSignatureHelp asks the active file's server for signature help at the
-// cursor. Manual requests and trigger/retrigger characters fire immediately;
-// routine content edits and cursor moves are debounced so rapid typing does
-// not queue up stale requests.
+// cursor. Manual requests check the per-position cache first, preempt
+// lower-priority background LSP work, and fire immediately with status
+// feedback; routine content edits and cursor moves are debounced so rapid
+// typing does not queue up stale requests.
 func (m *Model) requestSignatureHelp(manual bool, trig lsp.SignatureHelpContext) tea.Cmd {
 	if m.buf == nil {
 		return nil
@@ -174,6 +211,23 @@ func (m *Model) requestSignatureHelp(manual bool, trig lsp.SignatureHelpContext)
 		}
 		return nil
 	}
+	if manual && m.tab != nil && m.tab.sigCache.valid &&
+		m.tab.sigCache.version == m.buf.Version && m.tab.sigCache.pos == m.cur {
+		active := m.tab.sigCache.active
+		if active < 0 || active >= len(m.tab.sigCache.help.Signatures) {
+			active = 0
+		}
+		m.sig = &signatureBox{
+			tab:    m.tab,
+			line:   m.cur.Line,
+			help:   m.tab.sigCache.help,
+			active: active,
+		}
+		if m.status == chordWaiting || m.status == sigWaiting {
+			m.status = ""
+		}
+		return nil
+	}
 	m.sigSeq++
 	seq := m.sigSeq
 	immediate := manual || trig.TriggerKind == lsp.SigTriggerChar
@@ -185,6 +239,11 @@ func (m *Model) requestSignatureHelp(manual bool, trig lsp.SignatureHelpContext)
 		return tea.Tick(sigDebounce, func(time.Time) tea.Msg {
 			return sigDebounceMsg{seq: seq, tab: tb, trig: trig}
 		})
+	}
+	if manual {
+		m.cancelCompetingLSPForSignature()
+		m.sigWant = defRequest{tab: m.tab, version: m.buf.Version, cur: m.cur}
+		m.status = sigWaiting
 	}
 	return m.dispatchSignatureHelp(c, seq, manual, trig)
 }
@@ -226,16 +285,22 @@ func (m *Model) applySignatureReply(msg signatureMsg) {
 	case errors.Is(msg.err, context.DeadlineExceeded):
 		if msg.manual {
 			m.status = "signature help failed: timed out"
+		} else if m.status == sigWaiting {
+			m.status = ""
 		}
 		m.sig = nil
 	case msg.err != nil:
 		if msg.manual {
 			m.status = "signature help failed: " + msg.err.Error()
+		} else if m.status == sigWaiting {
+			m.status = ""
 		}
 		m.sig = nil
 	case len(msg.help.Signatures) == 0:
 		if msg.manual {
 			m.status = "no signature help"
+		} else if m.status == sigWaiting {
+			m.status = ""
 		}
 		m.sig = nil
 	default:
@@ -249,7 +314,16 @@ func (m *Model) applySignatureReply(msg signatureMsg) {
 			help:   msg.help,
 			active: active,
 		}
-		if msg.manual && m.status == chordWaiting {
+		if msg.tab != nil && msg.tab.buf != nil {
+			msg.tab.sigCache = sigCacheEntry{
+				version: msg.tab.buf.Version,
+				pos:     m.cur,
+				help:    msg.help,
+				active:  active,
+				valid:   true,
+			}
+		}
+		if m.status == sigWaiting || (msg.manual && m.status == chordWaiting) {
 			m.status = ""
 		}
 	}
@@ -329,6 +403,9 @@ func (m *Model) cycleSignature(delta int) bool {
 	}
 	n := len(m.sig.help.Signatures)
 	m.sig.active = ((m.sig.active+delta)%n + n) % n
+	if m.tab != nil && m.tab.sigCache.valid && m.tab.sigCache.version == m.buf.Version && m.tab.sigCache.pos == m.cur {
+		m.tab.sigCache.active = m.sig.active
+	}
 	return true
 }
 

@@ -615,3 +615,73 @@ func TestAIChatUnfocusesWhileStreamingAndCompletesInBackground(t *testing.T) {
 		t.Fatalf("expected completed reply visible in pinned popup:\n%s", viewText(m))
 	}
 }
+
+func TestMentorPopupAutoHidesForOtherPopupsAndRestores(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("MANGO_CONFIG_DIR", cfgDir)
+
+	m, dir := newTestModel(t, map[string]string{
+		"main.go":  "package main\n\nfunc main() {}\n",
+		"other.go": "package main\n\nfunc helper() {}\n",
+	})
+	m = update(t, m, tea.WindowSizeMsg{Width: 110, Height: 28})
+	m = openFile(t, m, dir, "main.go")
+
+	// Open AI Chat and populate a message so we can verify state survives yielding.
+	m = press(t, m, "alt+g")
+	m.ensureMentorWorkspace().genericMsgs = []mentor.Message{
+		{Role: "user", Content: "Keep this chat"},
+		{Role: "assistant", Content: "UNIQUE_CHAT_PAYLOAD"},
+	}
+	if !strings.Contains(viewText(m), "UNIQUE_CHAT_PAYLOAD") {
+		t.Fatalf("expected AI Chat visible before invoking another popup:\n%s", viewText(m))
+	}
+
+	// 1) Pressing Ctrl+K (Which-Key) hides AI Chat cleanly so Which-Key renders alone.
+	m = press(t, m, "ctrl+k")
+	if !m.mentorPopupYielded() {
+		t.Fatal("expected mentorPopupYielded() true while Ctrl+K Which-Key is open")
+	}
+	wkView := viewText(m)
+	if strings.Contains(wkView, "UNIQUE_CHAT_PAYLOAD") {
+		t.Fatalf("AI Chat must auto-hide while Which-Key is open:\n%s", wkView)
+	}
+
+	// 2) Invoking Quick Open (Ctrl+K p) keeps AI Chat hidden AND routes typing straight to Quick Open!
+	m = press(t, m, "p")
+	if m.quick == nil || !m.mentorPopupYielded() {
+		t.Fatalf("expected Quick Open active and AI Chat yielded: quick=%v yielded=%v", m.quick != nil, m.mentorPopupYielded())
+	}
+	m = typeText(t, m, "other")
+	qoView := viewText(m)
+	if strings.Contains(qoView, "UNIQUE_CHAT_PAYLOAD") || !strings.Contains(qoView, "other.go") {
+		t.Fatalf("expected Quick Open cleanly visible without AI Chat blocking it:\n%s", qoView)
+	}
+	if !strings.Contains(qoView, "◆ AI") {
+		t.Fatalf("expected subtle ◆ AI status badge while yielded:\n%s", qoView)
+	}
+
+	// 3) Closing Quick Open with Esc automatically restores AI Chat with its full state intact!
+	m = press(t, m, "esc")
+	if m.quick != nil || m.mentorPopupYielded() {
+		t.Fatalf("expected Quick Open closed and AI Chat restored: quick=%v yielded=%v", m.quick != nil, m.mentorPopupYielded())
+	}
+	restored := viewText(m)
+	if !strings.Contains(restored, "UNIQUE_CHAT_PAYLOAD") {
+		t.Fatalf("expected AI Chat automatically restored after closing Quick Open:\n%s", restored)
+	}
+
+	// 4) Same for Find (Ctrl+K f) while AI Chat is pinned: Find takes keys, AI Chat hides, Esc restores!
+	m = press(t, m, "esc", "esc") // unfocus/pin AI Chat
+	m = press(t, m, "ctrl+k", "f")
+	if m.find == nil || !m.mentorPopupYielded() {
+		t.Fatalf("expected Find active and pinned AI Chat yielded: find=%v yielded=%v", m.find != nil, m.mentorPopupYielded())
+	}
+	if strings.Contains(viewText(m), "UNIQUE_CHAT_PAYLOAD") {
+		t.Fatalf("pinned AI Chat must auto-hide while Find bar is open:\n%s", viewText(m))
+	}
+	m = press(t, m, "esc")
+	if !strings.Contains(viewText(m), "UNIQUE_CHAT_PAYLOAD") {
+		t.Fatalf("pinned AI Chat must restore automatically when Find closes:\n%s", viewText(m))
+	}
+}

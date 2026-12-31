@@ -56,10 +56,11 @@ type tab struct {
 	inlayTo            int                     // fetched range end (0-based line, exclusive)
 	inlaySeq           int                     // sequence for stale reply filtering
 	inlayPending       bool
-	mentorVersion      int          // last buffer version synced to Mentor line-drift tracker
-	reloadFlashLines   map[int]bool // 0-based lines modified by the most recent external auto-reload
-	reloadFlashUntil   time.Time    // when the brief reload highlight expires
-	reloadFlashVersion int          // buffer version reloadFlashLines applies to
+	sigCache           sigCacheEntry // last signature help reply for instant Ctrl+P re-trigger
+	mentorVersion      int           // last buffer version synced to Mentor line-drift tracker
+	reloadFlashLines   map[int]bool  // 0-based lines modified by the most recent external auto-reload
+	reloadFlashUntil   time.Time     // when the brief reload highlight expires
+	reloadFlashVersion int           // buffer version reloadFlashLines applies to
 }
 
 // activate makes tab i the active one. Out of range (or no tabs) leaves an

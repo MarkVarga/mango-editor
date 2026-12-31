@@ -93,6 +93,7 @@ type Model struct {
 	rename          *renameBox      // open rename input box; nil when closed
 	sigTimeout      time.Duration   // how long signatureHelp waits for the server
 	sigSeq          int             // number of the newest signatureHelp request
+	sigWant         defRequest      // where the editor was when a manual Ctrl+P was sent
 	sig             *signatureBox   // open signature help popup; nil when closed
 	actionTimeout   time.Duration   // how long codeAction waits for the server
 	actionSeq       int             // number of the newest codeAction request
@@ -483,7 +484,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.handleMentorPickerKey("", msg.Content)
 			return m, nil
 		}
-		if m.mentorPop != nil && m.mentorPop.focused {
+		if m.mentorPop != nil && m.mentorPop.focused && !m.mentorPopupYielded() {
 			if m.mentorPop.mode == mentorModeAgent && m.mentorPop.typing {
 				if s, _ := m.findAgentSessionByID(m.mentorPop.agentSessionID); s != nil {
 					m.mentorPop.agentScroll = 0
@@ -608,7 +609,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.handleMentorPickerKey("", msg.Content)
 			return m, nil
 		}
-		if m.mentorPop != nil && m.mentorPop.focused {
+		if m.mentorPop != nil && m.mentorPop.focused && !m.mentorPopupYielded() {
 			if m.mentorPop.mode == mentorModeAgent && m.mentorPop.typing {
 				if s, _ := m.findAgentSessionByID(m.mentorPop.agentSessionID); s != nil {
 					m.mentorPop.agentScroll = 0
@@ -989,6 +990,7 @@ func (m Model) render() string {
 	}
 	totalW := m.totalEditorWidth()
 	editorLines := m.renderEditorArea(h, totalW)
+	editorLines = m.overlayMentorPopup(editorLines, totalW)
 	editorLines = m.overlayPick(editorLines, totalW)
 	editorLines = m.overlayHover(editorLines, totalW)
 	editorLines = m.overlayDiagPopup(editorLines, totalW)
@@ -1011,7 +1013,6 @@ func (m Model) render() string {
 	editorLines = m.overlayProjectPicker(editorLines, totalW)
 	editorLines = m.overlaySymbolPicker(editorLines, totalW)
 	editorLines = m.overlayCommandPalette(editorLines, totalW)
-	editorLines = m.overlayMentorPopup(editorLines, totalW)
 	editorLines = m.overlayMentorPicker(editorLines, totalW)
 	editorLines = m.overlayDiagTransient(editorLines, totalW)
 	editorLines = m.overlayTreeHelp(editorLines, totalW)

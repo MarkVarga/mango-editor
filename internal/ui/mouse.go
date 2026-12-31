@@ -188,7 +188,7 @@ func (m Model) handleEditorMouseClick(x, bodyY int, btn tea.MouseButton, mod tea
 	m.actions = nil
 	m.pick = nil
 
-	if m.mentorPop != nil {
+	if m.mentorPop != nil && !m.mentorPopupYielded() {
 		editorX := x
 		inEditorCol := true
 		if m.treeVisible {
@@ -466,7 +466,7 @@ func runeColAtVisual(line []rune, targetVis int) int {
 }
 
 func (m *Model) handleEditorMouseWheel(x, bodyY, delta int) {
-	if m.mentorPop != nil {
+	if m.mentorPop != nil && !m.mentorPopupYielded() {
 		if m.mentorPop.focused {
 			m.scrollMentorPopup(delta)
 			return

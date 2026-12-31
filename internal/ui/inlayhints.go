@@ -61,7 +61,7 @@ func (m *Model) toggleInlayHints() tea.Cmd {
 // syncInlayHints fetches LSP inlay hints for the visible viewport of the
 // active tab whenever inlay hints are enabled and the server supports them.
 func (m *Model) syncInlayHints() tea.Cmd {
-	if !m.cfg.InlayHints || m.buf == nil || m.tab == nil || m.lsp == nil || m.workspace != wsEditor {
+	if !m.cfg.InlayHints || m.buf == nil || m.tab == nil || m.lsp == nil || m.workspace != wsEditor || m.status == sigWaiting {
 		return nil
 	}
 	spec, ok := lsp.ForFile(m.buf.Path)

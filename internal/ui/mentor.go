@@ -492,10 +492,47 @@ func (m Model) mentorProgress() (done, total int) {
 
 func (m Model) mentorStatusBadge() string {
 	done, total := m.mentorProgress()
+	if m.mentorPop != nil && m.mentorPopupYielded() {
+		streaming, _, _ := m.isMentorStreamingMark(m.mentorPop.markID)
+		if total > 0 {
+			if streaming {
+				return mentorBadgeStyle.Render(fmt.Sprintf(" ◆ %d/%d ● ", done, total))
+			}
+			return mentorBadgeStyle.Render(fmt.Sprintf(" ◆ %d/%d ", done, total))
+		}
+		if streaming {
+			return mentorBadgeStyle.Render(" ◆ AI ● ")
+		}
+		return mentorBadgeStyle.Render(" ◆ AI ")
+	}
 	if total == 0 {
 		return ""
 	}
 	return mentorBadgeStyle.Render(fmt.Sprintf(" ◆ %d/%d ", done, total))
+}
+
+// mentorPopupYielded reports whether another popup or modal is currently open,
+// in which case the AI Chat / Mentor popup temporarily hides (yielding screen
+// space and input focus) and automatically reappears once that popup closes.
+// Inline code completion and parameter hints are intentionally excluded so they
+// can coexist near the cursor while a pinned popup sits elsewhere.
+func (m Model) mentorPopupYielded() bool {
+	if m.mentorPop == nil {
+		return false
+	}
+	if m.pick != nil || m.hover != nil || m.diagPop != nil || m.diagMode ||
+		m.hunkPop != nil || m.actions != nil || m.rename != nil || m.find != nil ||
+		m.quick != nil || m.search != nil || m.diagList != nil || m.treeOp != nil ||
+		m.themePick != nil || m.tabPick != nil || m.lspCfg != nil || m.fmtPick != nil ||
+		m.lintPick != nil || m.projectPick != nil || m.symPick != nil || m.cmdPal != nil ||
+		m.mentorPick != nil || m.treeHelp || m.chordArmed || m.lspPopOpen ||
+		m.helpOpen || m.jump != nil || m.confirmPopupVisible() {
+		return true
+	}
+	if _, ok := m.pendingInstall(); ok {
+		return true
+	}
+	return false
 }
 
 func (m *Model) closeMentorOverlays() {
@@ -1624,6 +1661,10 @@ func (m *Model) scrollMentorPopup(delta int) {
 func (m Model) overlayMentorPopup(lines []string, w int) []string {
 	mp := m.mentorPop
 	if mp == nil || w < 24 || len(lines) < 7 {
+		return lines
+	}
+	if m.mentorPopupYielded() {
+		mp.rectX, mp.rectY, mp.rectW, mp.rectH = 0, 0, 0, 0
 		return lines
 	}
 	if mp.mode == mentorModeAgent {
